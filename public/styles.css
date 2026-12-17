@@ -1527,8 +1527,14 @@ svg {
   overflow-wrap: break-word;
 }
 
+/* Paths and hashes inside a table cell must be allowed to wrap, otherwise a
+   single long `code` value forces its column wide and crushes its neighbours.
+   `break-word` (not `anywhere`) is deliberate: `anywhere` also shrinks the
+   column's min-content width to one character, which lets a short token like
+   APPROVED break mid-word. */
 .table td code {
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
 .table td .xsmall,
@@ -2792,12 +2798,6 @@ svg {
   margin: var(--spacing-16) 0;
 }
 
-/* Documentation tables keep a readable minimum width and scroll inside their
-   own frame on narrow screens rather than crushing columns to one character. */
-.doc-body .table {
-  min-width: 520px;
-}
-
 .doc-body .code-block {
   margin: var(--spacing-16) 0;
 }
@@ -3208,6 +3208,13 @@ body.modal-open {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* Below the tablet breakpoint a nowrap header row can sum wider than its
+     frame, which crushes the last column to one character. Let headers wrap
+     so the table fits its container before falling back to inner scrolling. */
+  .table th {
+    white-space: normal;
+  }
+
   .kv {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -3369,22 +3376,33 @@ body.modal-open {
   .table td {
     padding: var(--spacing-8);
   }
-
-  /* On a phone a multi-column table is more usable scrolled inside its own
-     frame than crushed into one-character columns. */
-  .table-wrap .table {
-    min-width: 560px;
-  }
-
-  .doc-body .table-wrap .table {
-    min-width: 520px;
-  }
 }
 
-/* Wide tables stay readable on narrow screens by scrolling inside their own
-   frame rather than the page. */
+/* A table wider than its frame scrolls inside the frame, never the page. The
+   scrollbar is styled in the palette so the affordance is visible on a phone
+   without introducing a platform accent colour. */
 .table-wrap {
   -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: var(--mid) transparent;
+}
+
+.table-wrap::-webkit-scrollbar {
+  height: 10px;
+}
+
+.table-wrap::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.table-wrap::-webkit-scrollbar-thumb {
+  background: var(--hairline);
+  border: 2px solid var(--paper);
+  border-radius: 6px;
+}
+
+.table-wrap:hover::-webkit-scrollbar-thumb {
+  background: var(--mid);
 }
 
 @media (prefers-reduced-motion: reduce) {
