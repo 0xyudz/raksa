@@ -1294,9 +1294,7 @@
     const quotaSym = net && net.sponsorQuotaDenomination ? String(net.sponsorQuotaDenomination) : 'the sponsor quota denomination';
     const out = [];
 
-    /* The default view answers three questions and nothing else: what is this,
-     * where do I start, and what happens next. Everything else is one click
-     * away in the secondary sections below. */
+    /* Header: what this is, and the one action that starts it. */
     out.push(
       '<div class="dash-hero">' +
         '<h1>Check before you send.</h1>' +
@@ -1304,43 +1302,55 @@
         '<div class="dash-hero-actions">' +
         `<a class="btn btn-primary btn-lg" href="#/preflight">${ICONS.arrow}<span>Start Preflight</span></a>` +
         '</div>' +
-        '<ol class="flow-steps">' +
-        '<li><span class="flow-num">1</span><span class="flow-text">Paste transaction.</span></li>' +
-        '<li><span class="flow-num">2</span><span class="flow-text">Run preflight.</span></li>' +
-        '<li><span class="flow-num">3</span><span class="flow-text">Review result.</span></li>' +
-        '</ol>' +
         '</div>',
     );
 
-    /* System health as a small, unobtrusive status strip rather than a panel. */
-    const status = [];
-    if (healthR.error) {
-      status.push(
-        '<span class="status-item"><span class="status-dot bad"></span><strong>Local API</strong> unreachable</span>',
-      );
-    } else if (healthR.data) {
-      const h = healthR.data;
-      status.push(
-        `<span class="status-item"><span class="status-dot ${h.status === 'ok' ? 'good' : 'warn'}"></span><strong>Local API</strong> ${esc(dash(h.status))}</span>`,
-      );
-    } else {
-      status.push('<span class="status-item"><span class="status-dot"></span><strong>Local API</strong> checking&hellip;</span>');
-    }
-    if (net) {
-      status.push(
-        `<span class="status-item"><span class="status-dot"></span><strong>Network</strong> ${esc(dash(net.chainName))} &middot; chain ${esc(dash(net.chainId))}</span>`,
-      );
-    } else if (cfgR.error) {
-      status.push('<span class="status-item"><span class="status-dot warn"></span><strong>Network</strong> configuration unavailable</span>');
-    }
-    if (cfg) {
-      status.push(
-        `<span class="status-item"><span class="status-dot ${liveEnabled ? 'good' : 'warn'}"></span><strong>Live preflight</strong> ${liveEnabled ? 'enabled &middot; read-only' : 'disabled'}</span>`,
-      );
-    }
-    if (status.length) {
-      out.push(`<div class="status-strip">${status.join('')}</div>`);
-    }
+    /* Primary workspace + system status, side by side on desktop. */
+    const h = healthR.data && isObj(healthR.data) ? healthR.data : null;
+
+    const localApi =
+      healthR.error
+        ? '<span class="status-item"><span class="status-dot bad"></span><span class="si-body"><strong>Local API</strong> unreachable<span class="si-note">The local RAKSA server did not answer. Nothing on this page is live.</span></span></span>'
+        : h
+          ? `<span class="status-item"><span class="status-dot ${h.status === 'ok' ? 'good' : 'warn'}"></span><span class="si-body"><strong>Local API</strong> ${esc(dash(h.status))}<span class="si-note">Scope <span class="mono">${esc(dash(h.scope))}</span> &middot; this process only, not the chain.</span></span></span>`
+          : '<span class="status-item"><span class="status-dot"></span><span class="si-body"><strong>Local API</strong> checking&hellip;</span></span>';
+
+    const networkItem = net
+      ? `<span class="status-item"><span class="status-dot"></span><span class="si-body"><strong>Network</strong> ${esc(dash(net.chainName))} &middot; chain <span class="mono">${esc(dash(net.chainId))}</span><span class="si-note">Configured in <span class="mono">GET /api/config</span>. Rendering this page performs no chain read.</span></span></span>`
+      : cfgR.error
+        ? '<span class="status-item"><span class="status-dot warn"></span><span class="si-body"><strong>Network</strong> configuration unavailable<span class="si-note">No chain name or chain ID could be read from the local server.</span></span></span>'
+        : '<span class="status-item"><span class="status-dot"></span><span class="si-body"><strong>Network</strong> checking&hellip;</span></span>';
+
+    const modeItem = cfg
+      ? `<span class="status-item"><span class="status-dot good"></span><span class="si-body"><strong>Offline verification</strong> available<span class="si-note">Local verification and policy evaluation with zero network I/O.</span></span></span>` +
+        `<span class="status-item"><span class="status-dot ${liveEnabled ? 'good' : 'warn'}"></span><span class="si-body"><strong>Live verification</strong> ${liveEnabled ? 'enabled &middot; read-only' : 'disabled'}<span class="si-note">${liveEnabled ? 'A read-only chain read pinned to one block per request; nothing is signed or broadcast.' : 'Set <code>RAKSA_LIVE_PREFLIGHT=1</code> on the server to enable the read-only chain read.'}</span></span></span>`
+      : '<span class="status-item"><span class="status-dot warn"></span><span class="si-body"><strong>Verification modes</strong> unavailable<span class="si-note">Mode availability is read from <span class="mono">GET /api/config</span>.</span></span></span>';
+
+    out.push(
+      '<div class="dash-split">' +
+        '<section class="card card-emphasis dash-entry" aria-labelledby="dash-workspace-title">' +
+        '<span class="eyebrow">Primary workspace</span>' +
+        '<h2 id="dash-workspace-title">Evaluate a signed transaction envelope</h2>' +
+        '<p>RAKSA evaluates a signed transaction envelope before submission. It recovers the sender, verifies the <code>' +
+        esc((sdk && sdk.transactionType) || '0x53') +
+        '</code> envelope, and applies a server-owned policy to decide whether the transaction would be sponsored. Nothing is signed, submitted or broadcast.</p>' +
+        '<ol class="flow-steps">' +
+        '<li><span class="flow-num">1</span><span class="flow-text"><strong>Prepare</strong> &mdash; paste the already-signed transaction, or load a recorded example. Never paste a private key.</span></li>' +
+        '<li><span class="flow-num">2</span><span class="flow-text"><strong>Preflight</strong> &mdash; run offline verification, or a read-only live chain read when the operator enabled it.</span></li>' +
+        '<li><span class="flow-num">3</span><span class="flow-text"><strong>Review</strong> &mdash; read the verdict, the deciding check and the reason, then export the exact response.</span></li>' +
+        '</ol>' +
+        '<div class="dash-entry-actions">' +
+        `<a class="btn btn-sm" href="#/preflight">${ICONS.arrow}<span>Open Preflight Check</span></a>` +
+        '<a class="btn btn-sm btn-ghost" href="#/docs/preflight-workflow">Preflight workflow docs</a>' +
+        '</div>' +
+        '</section>' +
+        '<section class="card" aria-labelledby="dash-status-title">' +
+        '<div class="card-head"><h2 id="dash-status-title">System status</h2></div>' +
+        '<p class="card-note">What this console can see right now, and what it cannot.</p>' +
+        `<div class="status-strip">${localApi}${networkItem}${modeItem}</div>` +
+        '</section>' +
+        '</div>',
+    );
 
     /* Everything technical stays available, but never in the default view. */
     const details = [];
@@ -1387,6 +1397,33 @@
 
     const onChainCount =
       evR.data && Array.isArray(evR.data.onChainExecutions) ? evR.data.onChainExecutions.length : null;
+    const histCount =
+      evR.data && Array.isArray(evR.data.historicalObservations) ? evR.data.historicalObservations.length : null;
+
+    /* Evidence overview: only the counts this build can actually prove. Every
+     * metric that would require stored history is labelled Unavailable. */
+    out.push(
+      '<section class="section" aria-labelledby="dash-evidence-title">' +
+        '<div class="section-head"><h2 id="dash-evidence-title">Evidence overview</h2>' +
+        '<a class="btn btn-sm btn-ghost" href="#/analytics">Open Analytics</a></div>' +
+        '<div class="card">' +
+        '<div class="stat-row">' +
+        `<div class="stat"><span class="stat-label">Recorded preflight decisions</span><span class="stat-value">${esc(String(EXAMPLES.length))}</span><span class="stat-note">Fixed sample in this repository &mdash; one signed transaction per record, not an approval rate.</span></div>` +
+        `<div class="stat"><span class="stat-label">Recorded external broadcasts</span><span class="stat-value">${esc(String(BROADCASTS.length))}</span><span class="stat-note">Signed and sent outside RAKSA. This build never signs, submits or broadcasts.</span></div>` +
+        `<div class="stat"><span class="stat-label">On-chain executions by this build</span><span class="stat-value">${onChainCount === null ? 'Unavailable' : esc(String(onChainCount))}</span><span class="stat-note">${onChainCount === null ? 'GET /api/evidence returned no on-chain execution list.' : 'GET /api/evidence lists no transaction submitted or broadcast by RAKSA.'}</span></div>` +
+        '<div class="stat"><span class="stat-label">Total preflights run</span><span class="stat-value is-unavailable">Unavailable</span><span class="stat-note">Nothing is stored: each evaluation is returned to the caller and discarded.</span></div>' +
+        '<div class="stat"><span class="stat-label">Approval rate &amp; trends</span><span class="stat-value is-unavailable">Unavailable</span><span class="stat-note">No history exists to aggregate, so no percentage or chart is shown.</span></div>' +
+        '<div class="stat"><span class="stat-label">Recent activity log</span><span class="stat-value is-unavailable">Unavailable</span><span class="stat-note">No event log, database or analytics endpoint exists in this build.</span></div>' +
+        '</div>' +
+        '<p class="card-note">Preflight decisions and on-chain execution records are different evidence sets. ' +
+        (histCount === null
+          ? 'Historical RPC observations could not be read from <code>GET /api/evidence</code>.'
+          : `${esc(String(histCount))} historical read-only RPC observations are also recorded; none of them is a live read.`) +
+        ' <a href="#/analytics">See Analytics for the full tables and reconciliation.</a></p>' +
+        '</div>' +
+        '</section>',
+    );
+
     const evidenceBody =
       evidencePanelHtml(evR) +
       '<div class="mt">' +
