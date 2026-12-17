@@ -1,0 +1,88 @@
+{
+    "ok":  true,
+    "result":  {
+                   "displayState":  "POLICY_APPROVED",
+                   "sdkOutcome":  "SUBMISSION_DISABLED",
+                   "sdkReason":  "submission is disabled: no transport was injected. The envelope verified and the policy approved, but nothing was submitted.",
+                   "verification":  {
+                                        "state":  "VERIFIED",
+                                        "sender":  "0xee860b6c3bc592459f3566dfbcc376cc057330bc",
+                                        "transactionHash":  "0x2147fd9e0283f68cb3f2950b2c7fdfa9649f5aa82dbf45f919a8b454a9c40f5f",
+                                        "senderDigest":  "0x416da2ac1adc7e03b923d59ac2cb08cb92debc10ad2306a570d1297bc6e8d560",
+                                        "transaction":  {
+                                                            "chainId":  "688689",
+                                                            "nonce":  "2",
+                                                            "maxPriorityFeePerGas":  "0",
+                                                            "maxFeePerGas":  "10000000000",
+                                                            "gasLimit":  "150000",
+                                                            "to":  "0x8c8bd92385a2945b1c9dc3e6e33b4b24e09c0983",
+                                                            "value":  "0",
+                                                            "dataByteLength":  36,
+                                                            "accessListLength":  0,
+                                                            "payer":  "0xfa219f1493d5ee63cebc266327e40f0a299d431b",
+                                                            "payerDataByteLength":  0,
+                                                            "transactionType":  "0x53"
+                                                        }
+                                    },
+                   "policy":  {
+                                  "state":  "POLICY_APPROVED",
+                                  "passed":  true,
+                                  "conclusive":  true,
+                                  "explanation":  "All policy requirements met",
+                                  "ruleResults":  [
+                                                      {
+                                                          "ruleId":  "gas-ceiling",
+                                                          "ruleType":  "GAS_LIMIT",
+                                                          "status":  "PASS",
+                                                          "message":  "Rule gas-ceiling passed",
+                                                          "enforcement":  "ONCHAIN",
+                                                          "passed":  true
+                                                      },
+                                                      {
+                                                          "ruleId":  "value-ceiling",
+                                                          "ruleType":  "VALUE_LIMIT",
+                                                          "status":  "PASS",
+                                                          "message":  "Rule value-ceiling passed",
+                                                          "enforcement":  "ONCHAIN",
+                                                          "passed":  true
+                                                      }
+                                                  ],
+                                  "blockingRuleIds":  [
+
+                                                      ],
+                                  "mandatoryIndeterminateRuleIds":  [
+
+                                                                    ],
+                                  "verdictSource":  "SDK_RESULT"
+                              },
+                   "evaluatedRules":  [
+                                          {
+                                              "ruleId":  "gas-ceiling",
+                                              "type":  "GAS_LIMIT",
+                                              "enforcementLayer":  "ONCHAIN",
+                                              "isMandatory":  true,
+                                              "description":  "Gas limit must not exceed the sponsorship ceiling"
+                                          },
+                                          {
+                                              "ruleId":  "value-ceiling",
+                                              "type":  "VALUE_LIMIT",
+                                              "enforcementLayer":  "ONCHAIN",
+                                              "isMandatory":  true,
+                                              "description":  "Transferred value must not exceed the sponsorship ceiling"
+                                          }
+                                      ],
+                   "chainProfile":  {
+                                        "id":  "atlantic",
+                                        "label":  "Pharos Atlantic Testnet",
+                                        "chainId":  "688689",
+                                        "isProductionBaseline":  true
+                                    },
+                   "policyPreset":  {
+                                        "id":  "standard",
+                                        "label":  "Standard sponsorship"
+                                    },
+                   "approved":  true,
+                   "submitted":  false,
+                   "interpretation":  "The envelope decoded as a 0x53 transaction, the sender signature was verified against the recovered address, and the pinned production policy composition approved it. NOTHING was submitted: this build injects no transport, so no transaction was sent, broadcast, sponsored, or executed. Approval is a local preflight verdict only."
+               }
+}

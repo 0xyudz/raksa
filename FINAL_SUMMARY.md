@@ -1,5 +1,13 @@
 # RAKSA — FINAL DELIVERY SUMMARY
 
+> **Historical document.** This summary records the R16.0 → R18.1 session and
+> its test counts at that time. It is **superseded** by the final submission
+> package: start at [`reports/FINAL-SUBMISSION/README.md`](reports/FINAL-SUBMISSION/README.md)
+> and [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md). Current measured figures:
+> **1,456/1,456 tests passing, 42/42 test files**, and Challenge 01 vectors
+> declined in live read-only sponsor preview (no receipt — blocked on an
+> organizer decision).
+
 **Session:** 2026-12-11 (R16.0 → R18.1)  
 **Status:** `EXECUTED ON ATLANTIC` — 3 transactions broadcast, 2 sponsored successes, 1 declined revert  
 **Evidence:** `reports/R18.1/ONCHAIN_EVIDENCE.md`

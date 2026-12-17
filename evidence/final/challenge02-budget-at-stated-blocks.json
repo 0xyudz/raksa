@@ -1,0 +1,81 @@
+{
+  "capturedAt": "2026-12-17T12:14:23.652Z",
+  "purpose": "Re-verification of remainingBudgetWei at stated historical block heights (before/after Challenge 02, and historical-state proof).",
+  "readOnly": true,
+  "rpc": "https://atlantic.dplabs-internal.com",
+  "sponsor": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+  "reads": [
+    {
+      "label": "A at block 34421068 (before R18.1 A tx)",
+      "account": "0xEE860B6c3bc592459f3566dfBCC376CC057330Bc",
+      "blockNumber": 34421068,
+      "blockTag": "0x20d394c",
+      "status": "OK",
+      "remainingWei": "20000000000000000",
+      "kind": null
+    },
+    {
+      "label": "A at block 34421069 (R18.1 A tx block)",
+      "account": "0xEE860B6c3bc592459f3566dfBCC376CC057330Bc",
+      "blockNumber": 34421069,
+      "blockTag": "0x20d394d",
+      "status": "OK",
+      "remainingWei": "18500000000000000",
+      "kind": null
+    },
+    {
+      "label": "A at block 34340864 (far earlier)",
+      "account": "0xEE860B6c3bc592459f3566dfBCC376CC057330Bc",
+      "blockNumber": 34340864,
+      "blockTag": "0x20c0000",
+      "status": "OK",
+      "remainingWei": "20000000000000000",
+      "kind": null
+    },
+    {
+      "label": "A at block 34436792 (Challenge 02 before)",
+      "account": "0xEE860B6c3bc592459f3566dfBCC376CC057330Bc",
+      "blockNumber": 34436792,
+      "blockTag": "0x20d76b8",
+      "status": "OK",
+      "remainingWei": "18500000000000000",
+      "kind": null
+    },
+    {
+      "label": "A at block 34436810 (Challenge 02 receipt block)",
+      "account": "0xEE860B6c3bc592459f3566dfBCC376CC057330Bc",
+      "blockNumber": 34436810,
+      "blockTag": "0x20d76ca",
+      "status": "OK",
+      "remainingWei": "17000000000000000",
+      "kind": null
+    },
+    {
+      "label": "A at block 34436947 (137 blocks after, refund check)",
+      "account": "0xEE860B6c3bc592459f3566dfBCC376CC057330Bc",
+      "blockNumber": 34436947,
+      "blockTag": "0x20d7753",
+      "status": "OK",
+      "remainingWei": "17000000000000000",
+      "kind": null
+    },
+    {
+      "label": "B at block 34436792 (independent of A)",
+      "account": "0x1ECF2e86407315b01D9F6FE78376852b9D8dF5b4",
+      "blockNumber": 34436792,
+      "blockTag": "0x20d76b8",
+      "status": "OK",
+      "remainingWei": "8500000000000000",
+      "kind": null
+    },
+    {
+      "label": "B at block 34436810 (independent of A)",
+      "account": "0x1ECF2e86407315b01D9F6FE78376852b9D8dF5b4",
+      "blockNumber": 34436810,
+      "blockTag": "0x20d76ca",
+      "status": "OK",
+      "remainingWei": "8500000000000000",
+      "kind": null
+    }
+  ]
+}

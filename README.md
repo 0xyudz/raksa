@@ -25,7 +25,7 @@ explicit `--broadcast` flag. See [`EXECUTION_GUIDE.md`](EXECUTION_GUIDE.md).
 | Item | State |
 | --- | --- |
 | Type-check / build | ✅ passing (`tsc --noEmit` and `tsc` both exit 0) |
-| Local regression suite | ✅ **1,454/1,454 passing, 0 fail** across **42 test files, 0 unreachable** |
+| Local regression suite | ✅ **1,456/1,456 passing, 0 fail** across **42 test files, 0 unreachable** |
 | Live Atlantic RPC validation | ✅ 7/7 checks passing (see `reports/R16.0/LIVE_NETWORK_EVIDENCE.md`) |
 | Production signing path | ✅ implemented (`application/challenge-wallets/signer.ts`) — contract-payer path, offline |
 | Submission transport | ✅ implemented (`application/pharos-0x53/transports/rpc-submission-transport.ts`) — one write method, no auto-retry |
@@ -38,12 +38,19 @@ explicit `--broadcast` flag. See [`EXECUTION_GUIDE.md`](EXECUTION_GUIDE.md).
 | **Wallet C** | ✅ **declined by sponsor, included and reverted (`status 0x0`)** — tx `0xb3b00898…`, block 34,421,140 |
 | Challenge 02 vector | ✅ **defined and verified on chain** — `run(0)` reverts with `ZeroInput()` (`0xaf458c07`); see `reports/STEP2/` |
 | **Challenge 02 execution** | ✅ **executed** — tx `0x7b30dce5…`, block 34,436,810, `status 0x0`; quota −1.5e15 wei, sponsor paid 34,233e9 wei, sender paid 0 |
+| **Challenge 01 vectors** | ⚠️ **declined in live read-only sponsor preview; not broadcast** — C `payerData` spoof → `InsufficientBudget` (9), A `value=1` → `NonZeroValue` (6); no receipt (see `reports/FINAL-SUBMISSION/CHALLENGE_01.md`) |
 | Production readiness | ❌ not claimed |
 
 **Latest revision: R18.2 (dashboard live preflight + `--policy` file bound recovery).**
 
 See `reports/R18.1/ONCHAIN_EVIDENCE.md` for the transactions, receipts, and
 measured quota impact, and `reports/R18.2/` for the R18.2 implementation record.
+
+**Final submission package:** [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) at the
+repository root, and the full package under
+[`reports/FINAL-SUBMISSION/`](reports/FINAL-SUBMISSION/README.md) — start at its
+`README.md`. Note that `reports/` is gitignored, so that directory is present in
+the working tree but not in Git history.
 
 The build identifies itself as revision `R14.0` and reports
 `liveNetworkVerified: false` in `BUILD_INFO`. That flag describes the SDK's own
@@ -233,6 +240,9 @@ examples/                      offline runnable examples
 docs/                          developer documentation (this revision)
 reports/R18.1/                 on-chain execution evidence
 reports/R18.2/                 live dashboard path + policy-file bound recovery
+reports/FINAL-SUBMISSION/      final submission package (gitignored; working tree only)
+evidence/                      tracked on-chain and preflight evidence
+SUBMISSION_PROOF.md            organizer-required boundary & fee attribution proof
 ```
 
 ---
@@ -261,6 +271,15 @@ grant of rights and must be confirmed by the owner before redistribution.
 
 ## Remaining blockers
 
+- **Challenge 01 on-chain receipts are not executed.** Both official vectors
+  were declined by the live ChallengeSponsor `checkPayment` view (C `payerData`
+  spoof → `InsufficientBudget`, index 9; A `value = 1` → `NonZeroValue`, index 6),
+  but neither was broadcast, so no receipt exists. Broadcasting requires an
+  organizer decision about the challenge keys that were exposed earlier in the
+  project session; those keys are treated as compromised and no broadcast was
+  performed with them. Full record and the exact decision needed:
+  `reports/FINAL-SUBMISSION/CHALLENGE_01.md` and
+  `ORGANIZER_UNBLOCKING_CHECKLIST.md`.
 - **Challenge 02 is executed, with one documented disagreement.** Tx
   `0x7b30dce599051cb7273015b42a2915a22f209c4899056ef872ff93fa0bb1221c` (block
   34,436,810, `status 0x0`): ChallengeSponsor approved `run(0)`, the target

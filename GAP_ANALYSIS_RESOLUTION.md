@@ -1,7 +1,13 @@
 # Gap Analysis & Resolution — R16.0 / R17.2
 
+> **Historical document.** Records gaps identified in the R16.0/R17.2 session and
+> how they were resolved at that time. It is **superseded** by the final
+> submission package: start at
+> [`reports/FINAL-SUBMISSION/README.md`](reports/FINAL-SUBMISSION/README.md) and
+> [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md).
+
 **Date:** 2026-12-11T05:18:14Z
-**Status:** All identified gaps resolved.
+**Status:** All identified gaps resolved at that time (superseded).
 
 ---
 

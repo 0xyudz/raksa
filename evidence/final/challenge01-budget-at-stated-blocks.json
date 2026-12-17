@@ -1,0 +1,55 @@
+{
+  "capturedAt": "2026-12-17T12:21:34.210Z",
+  "purpose": "Historical remainingBudgetWei around the R18.1 wallet C included-reverted transaction (block 34421140), showing A and B budgets were not touched by a declined C attempt.",
+  "readOnly": true,
+  "rpc": "https://atlantic.dplabs-internal.com",
+  "sponsor": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+  "cTransactionHash": "0xb3b0089899764cebf3a1e95bcdaeb84f9219e63ba4d3130f44fe4c7a964b7f35",
+  "reads": [
+    {
+      "label": "A before C transaction (block 34421139)",
+      "account": "0xEE860B6c3bc592459f3566dfBCC376CC057330Bc",
+      "blockNumber": 34421139,
+      "blockTag": "0x20d3993",
+      "status": "OK",
+      "remainingWei": "18500000000000000",
+      "kind": null
+    },
+    {
+      "label": "A at C transaction block (34421140)",
+      "account": "0xEE860B6c3bc592459f3566dfBCC376CC057330Bc",
+      "blockNumber": 34421140,
+      "blockTag": "0x20d3994",
+      "status": "OK",
+      "remainingWei": "18500000000000000",
+      "kind": null
+    },
+    {
+      "label": "B before C transaction (block 34421139)",
+      "account": "0x1ECF2e86407315b01D9F6FE78376852b9D8dF5b4",
+      "blockNumber": 34421139,
+      "blockTag": "0x20d3993",
+      "status": "OK",
+      "remainingWei": "8500000000000000",
+      "kind": null
+    },
+    {
+      "label": "B at C transaction block (34421140)",
+      "account": "0x1ECF2e86407315b01D9F6FE78376852b9D8dF5b4",
+      "blockNumber": 34421140,
+      "blockTag": "0x20d3994",
+      "status": "OK",
+      "remainingWei": "8500000000000000",
+      "kind": null
+    },
+    {
+      "label": "C at C transaction block (34421140)",
+      "account": "0xDF25bca3F4F3E5DC05e5aA76C7F2955a344cC81E",
+      "blockNumber": 34421140,
+      "blockTag": "0x20d3994",
+      "status": "OK",
+      "remainingWei": "0",
+      "kind": null
+    }
+  ]
+}

@@ -1,0 +1,217 @@
+{
+  "capturedAt": "2026-12-17T12:16:25.308Z",
+  "purpose": "RAKSA CLI read-only preflight output, captured verbatim.",
+  "command": "node dist/application/preflight/cli.js preflight --envelope <recorded-example:run1> --policy evidence/step2/policy-standard.json --sponsor-role challenge --json",
+  "exitCode": 0,
+  "result": {
+    "outcome": "APPROVED",
+    "reasonCode": "ALL_CHECKS_PASSED",
+    "reason": "Every mandatory check passed at block 34857529: the envelope is canonical, the sender signature recovered to 0xee860b6c3bc592459f3566dfbcc376cc057330bc, payer authorization is delegated to and satisfied by the sponsor preview, policy passed, chain identity matched, sponsor state was read, gas was sufficient, the target call simulated successfully, and the sponsor preview approved. This is a PREFLIGHT: nothing was signed, broadcast, or included, and state may change before any submission.",
+    "checks": [
+      {
+        "name": "ENVELOPE_DECODE",
+        "status": "PASS",
+        "mandatory": true,
+        "detail": "Decoded, statically validated, canonically re-encoded and re-hashed to the same digest. Transaction hash 0x2147fd9e0283f68cb3f2950b2c7fdfa9649f5aa82dbf45f919a8b454a9c40f5f.",
+        "code": null
+      },
+      {
+        "name": "SENDER_SIGNATURE",
+        "status": "PASS",
+        "mandatory": true,
+        "detail": "Sender signature recovered to 0xee860b6c3bc592459f3566dfbcc376cc057330bc over sender_digest 0x416da2ac1adc7e03b923d59ac2cb08cb92debc10ad2306a570d1297bc6e8d560. The sender is derived from the signature, not supplied.",
+        "code": null
+      },
+      {
+        "name": "PAYER_AUTHORIZATION",
+        "status": "DELEGATED",
+        "mandatory": true,
+        "delegatedTo": "SPONSOR_PREVIEW",
+        "detail": "payerData is 0 bytes, not a 65-byte EOA signature, so the payer is a contract account. Contract-payer authorization cannot be verified locally and is delegated to the sponsor's own checkPayment preview, which must pass for approval.",
+        "code": "CONTRACT_PAYER_DELEGATED"
+      },
+      {
+        "name": "POLICY",
+        "status": "PASS",
+        "mandatory": true,
+        "detail": "The policy engine passed all 2 rule(s) against the VERIFIED transaction and the recovered sender 0xee860b6c3bc592459f3566dfbcc376cc057330bc.",
+        "code": null
+      },
+      {
+        "name": "CHAIN_IDENTITY",
+        "status": "PASS",
+        "mandatory": true,
+        "detail": "The envelope is bound to chain 688689, which matches the requested chain. Identity is taken from the DECODED envelope, never from configuration.",
+        "code": null
+      },
+      {
+        "name": "SPONSOR_ROLE",
+        "status": "PASS",
+        "mandatory": true,
+        "detail": "Sponsor role \"challenge\" resolved to 0xfa219f1493d5ee63cebc266327e40f0a299d431b, verified against the canonical role table. No substitution occurred.",
+        "code": null
+      },
+      {
+        "name": "SNAPSHOT",
+        "status": "PASS",
+        "mandatory": true,
+        "detail": "One block was pinned before the first read and reused for every observation: block 34857529 (0x89d3ebc62adeaae217de3f9696a623b469e3a7a461f2f66975c74d976bd1568d). Reads therefore describe a single consistent state, not a sequence of drifting ones.",
+        "code": null
+      },
+      {
+        "name": "SPONSOR_STATE",
+        "status": "PASS",
+        "mandatory": true,
+        "detail": "Sponsor configuration read at block 34857529: not paused, allowedTarget 0x8c8bd92385a2945b1c9dc3e6e33b4b24e09c0983, allowedSelector 0xa444f5e9, maxGasLimitPerTx 300000. Gas-price cap: proposed maxFeePerGas 10000000000 wei is within the on-chain cap 20000000000 wei (headroom 10000000000 wei). Per-sender budget: VERIFIED_NON_ZERO. Watermark: UNKNOWN (No sponsor watermark threshold is defined in the authoritative sources, so no comparison is made).",
+        "code": null
+      },
+      {
+        "name": "SENDER_ACTIVATION",
+        "status": "UNAVAILABLE",
+        "mandatory": false,
+        "detail": "Sender activation cannot be read: no authoritative Pharos method, selector, storage layout, or activation rule is defined in the pinned sources. The protocol documents automatic activation on the first sponsored transaction, so activation is not treated as a mandatory precondition. This state is UNKNOWN — not ACTIVE, and not INACTIVE.",
+        "code": "NO_AUTHORITATIVE_METHOD"
+      },
+      {
+        "name": "GAS",
+        "status": "PASS",
+        "mandatory": true,
+        "detail": "The requested gas limit 150000 covers the node's estimate 29022 (no safety margin applied: the product defines none). This is an estimate at one block, not a guarantee of execution.",
+        "code": null
+      },
+      {
+        "name": "TARGET_SIMULATION",
+        "status": "PASS",
+        "mandatory": true,
+        "detail": "The target call executed against the pinned block without reverting. This is execution simulation only: it is not inclusion, not a gas guarantee, and not proof the transaction will be mined.",
+        "code": null
+      },
+      {
+        "name": "SPONSOR_PREVIEW",
+        "status": "PASS",
+        "mandatory": true,
+        "detail": "checkPayment returned Approved at block 34857529; reserve 1500000000000000 wei, available 17000000000000000 wei. This preview is also the authoritative contract-payer authorization check.",
+        "code": null
+      }
+    ],
+    "evidence": {
+      "transactionHash": "0x2147fd9e0283f68cb3f2950b2c7fdfa9649f5aa82dbf45f919a8b454a9c40f5f",
+      "senderDigest": "0x416da2ac1adc7e03b923d59ac2cb08cb92debc10ad2306a570d1297bc6e8d560",
+      "sender": "0xee860b6c3bc592459f3566dfbcc376cc057330bc",
+      "payer": "0xfa219f1493d5ee63cebc266327e40f0a299d431b",
+      "payerRecovered": null,
+      "chainId": "688689",
+      "serializedEnvelope": "0x53f8a5830a823102808502540be400830249f0948c8bd92385a2945b1c9dc3e6e33b4b24e09c098380a4a444f5e90000000000000000000000000000000000000000000000000000000000000001c094fa219f1493d5ee63cebc266327e40f0a299d431b8080a0cd4aac6394819eec1bb00b0879ccb155e1c05261986efb9c7fe387974b4f844fa04697143dfce7464d6159ae74ef9c8e3d1133ad1da1ecd4d98a0d10712675dd89",
+      "blockTag": "0x213e239",
+      "blockNumber": "34857529",
+      "blockHash": "0x89d3ebc62adeaae217de3f9696a623b469e3a7a461f2f66975c74d976bd1568d",
+      "snapshotAtomic": true,
+      "gas": {
+        "requestedGasLimit": "150000",
+        "safetyMarginBps": 0,
+        "verdict": "SUFFICIENT",
+        "estimatedGas": "29022",
+        "requiredGasWithMargin": "29022",
+        "failureKind": null,
+        "explanation": "The requested gas limit 150000 covers the node's estimate 29022 (no safety margin applied: the product defines none). This is an estimate at one block, not a guarantee of execution."
+      },
+      "simulation": {
+        "verdict": "SUCCEEDED",
+        "transactionHash": "0x2147fd9e0283f68cb3f2950b2c7fdfa9649f5aa82dbf45f919a8b454a9c40f5f",
+        "blockTag": "0x213e239",
+        "returnData": "0x0000000000000000000000000000000000000000000000000000000000000001",
+        "failureKind": null,
+        "explanation": "The target call executed against the pinned block without reverting. This is execution simulation only: it is not inclusion, not a gas guarantee, and not proof the transaction will be mined."
+      },
+      "activation": {
+        "status": "UNKNOWN",
+        "authoritative": false,
+        "unknownReason": "NO_AUTHORITATIVE_METHOD",
+        "blocking": false,
+        "blockTag": "0x213e239",
+        "explanation": "Sender activation cannot be read: no authoritative Pharos method, selector, storage layout, or activation rule is defined in the pinned sources. The protocol documents automatic activation on the first sponsored transaction, so activation is not treated as a mandatory precondition. This state is UNKNOWN — not ACTIVE, and not INACTIVE."
+      },
+      "watermark": {
+        "verdict": "UNKNOWN",
+        "blocking": false,
+        "observedLockedWei": "409988421987000000000",
+        "thresholdWei": null,
+        "blockTag": "0x213e239",
+        "explanation": "No sponsor watermark threshold is defined in the authoritative sources, so no comparison is made. The observed locked balance is reported for diagnostics only. This condition is UNKNOWN — not \"sufficient\" and not \"insufficient\". The authoritative per-call answer is the sponsor's own checkPayment preview."
+      },
+      "senderVerified": true
+    },
+    "sponsorObservations": [
+      {
+        "state": "VERIFIED_ZERO",
+        "value": false,
+        "verified": true,
+        "blockTag": "0x213e239",
+        "failureKind": null,
+        "explanation": "The contract answered and the decoded value is exactly zero."
+      },
+      {
+        "state": "VERIFIED_NON_ZERO",
+        "value": "0x8c8bd92385a2945b1c9dc3e6e33b4b24e09c0983",
+        "verified": true,
+        "blockTag": "0x213e239",
+        "failureKind": null,
+        "explanation": "The contract answered and the decoded value is non-zero."
+      },
+      {
+        "state": "VERIFIED_NON_ZERO",
+        "value": "0xa444f5e9",
+        "verified": true,
+        "blockTag": "0x213e239",
+        "failureKind": null,
+        "explanation": "The contract answered and the decoded value is non-zero."
+      },
+      {
+        "state": "VERIFIED_NON_ZERO",
+        "value": "300000",
+        "verified": true,
+        "blockTag": "0x213e239",
+        "failureKind": null,
+        "explanation": "The contract answered and the decoded value is non-zero."
+      },
+      {
+        "state": "VERIFIED_NON_ZERO",
+        "value": {
+          "lockedWei": "409988421987000000000",
+          "maxGasPriceWei": "20000000000",
+          "pendingExitWei": "0",
+          "exitReadyBlock": "0"
+        },
+        "verified": true,
+        "blockTag": "0x213e239",
+        "failureKind": null,
+        "explanation": "The contract answered and the decoded value is non-zero."
+      },
+      {
+        "state": "VERIFIED_NON_ZERO",
+        "value": true,
+        "verified": true,
+        "blockTag": "0x213e239",
+        "failureKind": null,
+        "explanation": "The contract answered and the decoded value is non-zero."
+      },
+      {
+        "state": "VERIFIED_NON_ZERO",
+        "value": "17000000000000000",
+        "verified": true,
+        "blockTag": "0x213e239",
+        "failureKind": null,
+        "explanation": "The contract answered and the decoded value is non-zero."
+      }
+    ],
+    "guarantees": {
+      "senderSignatureVerified": true,
+      "evidenceBoundToTransaction": true,
+      "signed": false,
+      "broadcast": false,
+      "willPayInvoked": false,
+      "guaranteesInclusion": false,
+      "stateMayChangeAfterPreflight": true
+    }
+  }
+}

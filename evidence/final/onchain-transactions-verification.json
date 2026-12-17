@@ -1,0 +1,155 @@
+{
+  "capturedAt": "2026-12-17T12:13:34.036Z",
+  "purpose": "Consolidated read-only re-verification of the four executed Pharos Atlantic 0x53 transactions.",
+  "readOnly": true,
+  "rpc": "https://atlantic.dplabs-internal.com",
+  "chainId": "0xa8231",
+  "transactions": [
+    {
+      "role": "A",
+      "hash": "0x43109054c4406e7a4ec7273b5a2e080abab008b0633e79ddb90ea505c3cec61d",
+      "sender": "0xee860b6c3bc592459f3566dfbcc376cc057330bc",
+      "label": "R18.1 wallet A sponsored run(1)",
+      "blockNumber": "34421069",
+      "blockNumberHex": "0x20d394d",
+      "blockHash": "0xb4803c2a2c534cc1fe6e6ced0ddfe7bef7ae80384d1b5de6eb3340520feabc16",
+      "status": "0x1",
+      "type": "0x53",
+      "from": "0xee860b6c3bc592459f3566dfbcc376cc057330bc",
+      "to": "0x8c8bd92385a2945b1c9dc3e6e33b4b24e09c0983",
+      "payer": "0xfa219f1493d5ee63cebc266327e40f0a299d431b",
+      "gasUsed": "34266",
+      "effectiveGasPriceWei": "1000000000",
+      "actualFeeWei": "34266000000000",
+      "input": "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001",
+      "valueWei": "0",
+      "nonce": "1",
+      "txPayerData": "0x",
+      "txPayer": "0xfa219f1493d5ee63cebc266327e40f0a299d431b",
+      "senderBalanceBeforeWei": "19979000000000000",
+      "senderBalanceAfterWei": "19979000000000000",
+      "senderDeltaWei": "0",
+      "senderPaidOwnGas": false,
+      "senderDeltaZero": true,
+      "logCount": 1,
+      "logs": [
+        {
+          "address": "0xfa219f1493d5ee63cebc266327e40f0a299d431b",
+          "topics": [
+            "0x4efe7c07b1c032b2c32c584cfba83ea44201aebdfc312825258a9961cceba599",
+            "0x000000000000000000000000ee860b6c3bc592459f3566dfbcc376cc057330bc",
+            "0x0000000000000000000000000000000000000000000000000000000000000001"
+          ],
+          "data": "0x0000000000000000000000000000000000000000000000000005543df729c0000000000000000000000000000000000000000000000000000041b9a6e8584000"
+        }
+      ]
+    },
+    {
+      "role": "B",
+      "hash": "0xb9dfb9b8c37db4b2bc0698c1a7148c7501e8f3e936cb907c43d581212ec3b24d",
+      "sender": "0x1ecf2e86407315b01d9f6fe78376852b9d8df5b4",
+      "label": "R18.1 wallet B clean control run(1)",
+      "blockNumber": "34421113",
+      "blockNumberHex": "0x20d3979",
+      "blockHash": "0xbee089340680f5503683539be68a2d567038a29b1ea2e2d928eaf66514131f2e",
+      "status": "0x1",
+      "type": "0x53",
+      "from": "0x1ecf2e86407315b01d9f6fe78376852b9d8df5b4",
+      "to": "0x8c8bd92385a2945b1c9dc3e6e33b4b24e09c0983",
+      "payer": "0xfa219f1493d5ee63cebc266327e40f0a299d431b",
+      "gasUsed": "34266",
+      "effectiveGasPriceWei": "1000000000",
+      "actualFeeWei": "34266000000000",
+      "input": "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001",
+      "valueWei": "0",
+      "nonce": "1",
+      "txPayerData": "0x",
+      "txPayer": "0xfa219f1493d5ee63cebc266327e40f0a299d431b",
+      "senderBalanceBeforeWei": "19979000000000000",
+      "senderBalanceAfterWei": "19979000000000000",
+      "senderDeltaWei": "0",
+      "senderPaidOwnGas": false,
+      "senderDeltaZero": true,
+      "logCount": 1,
+      "logs": [
+        {
+          "address": "0xfa219f1493d5ee63cebc266327e40f0a299d431b",
+          "topics": [
+            "0x4efe7c07b1c032b2c32c584cfba83ea44201aebdfc312825258a9961cceba599",
+            "0x0000000000000000000000001ecf2e86407315b01d9f6fe78376852b9d8df5b4",
+            "0x0000000000000000000000000000000000000000000000000000000000000001"
+          ],
+          "data": "0x0000000000000000000000000000000000000000000000000005543df729c000000000000000000000000000000000000000000000000000001e32b478974000"
+        }
+      ]
+    },
+    {
+      "role": "C",
+      "hash": "0xb3b0089899764cebf3a1e95bcdaeb84f9219e63ba4d3130f44fe4c7a964b7f35",
+      "sender": "0xdf25bca3f4f3e5dc05e5aa76c7f2955a344cc81e",
+      "label": "R18.1 wallet C zero-quota decline (incidental revert, NOT Challenge 02)",
+      "blockNumber": "34421140",
+      "blockNumberHex": "0x20d3994",
+      "blockHash": "0x3d51ca4c92d88f151ec9b3cd7a7169481eb4b438e1256aab6f56d336b6be54ad",
+      "status": "0x0",
+      "type": "0x53",
+      "from": "0xdf25bca3f4f3e5dc05e5aa76c7f2955a344cc81e",
+      "to": "0x8c8bd92385a2945b1c9dc3e6e33b4b24e09c0983",
+      "payer": "0xfa219f1493d5ee63cebc266327e40f0a299d431b",
+      "gasUsed": "28612",
+      "effectiveGasPriceWei": "1000000000",
+      "actualFeeWei": "28612000000000",
+      "input": "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001",
+      "valueWei": "0",
+      "nonce": "1",
+      "txPayerData": "0x",
+      "txPayer": "0xfa219f1493d5ee63cebc266327e40f0a299d431b",
+      "senderBalanceBeforeWei": "19979000000000000",
+      "senderBalanceAfterWei": "19950388000000000",
+      "senderDeltaWei": "-28612000000000",
+      "senderPaidOwnGas": true,
+      "senderDeltaZero": false,
+      "logCount": 0,
+      "logs": []
+    },
+    {
+      "role": "Challenge02",
+      "hash": "0x7b30dce599051cb7273015b42a2915a22f209c4899056ef872ff93fa0bb1221c",
+      "sender": "0xee860b6c3bc592459f3566dfbcc376cc057330bc",
+      "label": "STEP2 Challenge 02 approved run(0) target revert",
+      "blockNumber": "34436810",
+      "blockNumberHex": "0x20d76ca",
+      "blockHash": "0x3038469021a2a74dc1c615c5a6b262ecdcf1da586ea810778911ee3da154ae47",
+      "status": "0x0",
+      "type": "0x53",
+      "from": "0xee860b6c3bc592459f3566dfbcc376cc057330bc",
+      "to": "0x8c8bd92385a2945b1c9dc3e6e33b4b24e09c0983",
+      "payer": "0xfa219f1493d5ee63cebc266327e40f0a299d431b",
+      "gasUsed": "34233",
+      "effectiveGasPriceWei": "1000000000",
+      "actualFeeWei": "34233000000000",
+      "input": "0xa444f5e90000000000000000000000000000000000000000000000000000000000000000",
+      "valueWei": "0",
+      "nonce": "2",
+      "txPayerData": "0x",
+      "txPayer": "0xfa219f1493d5ee63cebc266327e40f0a299d431b",
+      "senderBalanceBeforeWei": "19979000000000000",
+      "senderBalanceAfterWei": "19979000000000000",
+      "senderDeltaWei": "0",
+      "senderPaidOwnGas": false,
+      "senderDeltaZero": true,
+      "logCount": 1,
+      "logs": [
+        {
+          "address": "0xfa219f1493d5ee63cebc266327e40f0a299d431b",
+          "topics": [
+            "0x4efe7c07b1c032b2c32c584cfba83ea44201aebdfc312825258a9961cceba599",
+            "0x000000000000000000000000ee860b6c3bc592459f3566dfbcc376cc057330bc",
+            "0x0000000000000000000000000000000000000000000000000000000000000002"
+          ],
+          "data": "0x0000000000000000000000000000000000000000000000000005543df729c000000000000000000000000000000000000000000000000000003c6568f12e8000"
+        }
+      ]
+    }
+  ]
+}
