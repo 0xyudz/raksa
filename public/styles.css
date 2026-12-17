@@ -289,6 +289,45 @@ kbd {
   opacity: 1;
 }
 
+/* Navigation grouping: the three workflow routes come first, the remaining
+   four sit under a quiet "More" label so the primary path stays obvious. */
+.nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.nav-group-label {
+  padding: 0 11px 4px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.nav-group-secondary {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.nav-link-primary {
+  font-weight: 600;
+  color: var(--text-soft);
+}
+
+.nav-group-secondary .nav-link {
+  font-size: 13px;
+  padding: 8px 11px;
+}
+
+.nav-group-secondary .nav-link svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+}
+
 .sidebar-foot {
   margin-top: auto;
   display: flex;
@@ -927,6 +966,19 @@ kbd {
   border-radius: 8px;
 }
 
+/* Single prominent call to action per page (Dashboard hero, Preflight submit). */
+.btn-lg {
+  min-height: 46px;
+  padding: 12px 22px;
+  font-size: 14.5px;
+  border-radius: 11px;
+}
+
+.btn-lg svg {
+  width: 17px;
+  height: 17px;
+}
+
 .btn-icon svg,
 .btn svg {
   width: 15px;
@@ -1548,6 +1600,111 @@ kbd {
   font-size: 12px;
   color: #cfe0ff;
   overflow-wrap: anywhere;
+}
+
+/* --------------------------------------------------------------------------
+   Expandable detail card
+   Secondary detail lives in a <details> card so the default view of a page
+   stays short: a summary row with a caret, and the body one click away.
+   -------------------------------------------------------------------------- */
+
+.details-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.details-summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  padding: 12px 15px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  transition: background-color 0.15s ease;
+}
+
+.details-summary::-webkit-details-marker {
+  display: none;
+}
+
+.details-summary:hover {
+  background: rgba(96, 165, 250, 0.05);
+}
+
+.details-summary:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+}
+
+.details-caret {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  fill: none;
+  stroke: var(--text-dim);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.15s ease;
+}
+
+.details-card[open] .details-caret {
+  transform: rotate(90deg);
+}
+
+.details-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.details-sub {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.details-body {
+  padding: 2px 15px 14px;
+  border-top: 1px solid var(--border);
+  min-width: 0;
+}
+
+.details-body > :first-child {
+  margin-top: 12px;
+}
+
+/* --------------------------------------------------------------------------
+   Preflight form
+   The envelope input is the single dominant control; policy, chain profile
+   and mode sit in a collapsed detail card below it.
+   -------------------------------------------------------------------------- */
+
+.pf-card {
+  padding: 18px;
+}
+
+.pf-label {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.pf-textarea {
+  min-height: 168px;
+  font-size: 12.5px;
+}
+
+.pf-actions {
+  align-items: center;
+}
+
+.pf-config-details {
+  margin-top: 14px;
+  background: rgba(8, 13, 27, 0.42);
+  box-shadow: none;
 }
 
 /* --------------------------------------------------------------------------
@@ -2287,6 +2444,22 @@ kbd {
 
   .check-detail {
     padding-left: 12px;
+  }
+
+  .btn-lg {
+    width: 100%;
+  }
+
+  .details-summary {
+    padding: 11px 13px;
+  }
+
+  .details-body {
+    padding: 2px 13px 12px;
+  }
+
+  .pf-card {
+    padding: 14px;
   }
 
   .search-foot span:last-child {

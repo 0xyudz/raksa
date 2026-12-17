@@ -43,54 +43,60 @@
         </div>
 
         <nav class="nav" aria-label="Primary">
-          <a class="nav-link" href="#/dashboard" data-route="dashboard">
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <path d="M4 10.5 12 4l8 6.5V20h-5v-6H9v6H4v-9.5Z" />
-            </svg>
-            <span>Dashboard</span>
-          </a>
-          <a class="nav-link" href="#/preflight" data-route="preflight">
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <path d="M12 3 20 6v5.5c0 4.8-3.2 8.1-8 9.7-4.8-1.6-8-4.9-8-9.7V6l8-3Z" />
-              <path d="m8.7 12.2 2.3 2.3 4.4-4.9" />
-            </svg>
-            <span>Preflight Check</span>
-          </a>
-          <a class="nav-link" href="#/studio" data-route="studio">
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <path d="m8.5 7-4.5 5 4.5 5M15.5 7l4.5 5-4.5 5M13.5 5l-3 14" />
-            </svg>
-            <span>Transaction Studio</span>
-          </a>
-          <a class="nav-link" href="#/analytics" data-route="analytics">
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <path d="M5 20V11M12 20V4M19 20v-6" />
-            </svg>
-            <span>Analytics</span>
-          </a>
-          <a class="nav-link" href="#/deployments" data-route="deployments">
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z" />
-              <path d="m4.4 7.7 7.6 4.4 7.6-4.4M12 12.1V21" />
-            </svg>
-            <span>Deployments</span>
-          </a>
-          <a class="nav-link" href="#/settings" data-route="settings">
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <circle cx="12" cy="12" r="3" />
-              <path
-                d="M12 3v2.2M12 18.8V21M4.9 6.3l1.8 1.3M17.3 16.4l1.8 1.3M3 12h2.2M18.8 12H21M4.9 17.7l1.8-1.3M17.3 7.6l1.8-1.3"
-              />
-            </svg>
-            <span>Settings</span>
-          </a>
-          <a class="nav-link" href="#/docs" data-route="docs">
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15.5H6.5A2.5 2.5 0 0 0 4 21V5.5Z" />
-              <path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H20M8 7.5h8M8 11h5" />
-            </svg>
-            <span>Documentation</span>
-          </a>
+          <div class="nav-group">
+            <div class="nav-group-label">Workflow</div>
+            <a class="nav-link nav-link-primary" href="#/dashboard" data-route="dashboard">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path d="M4 10.5 12 4l8 6.5V20h-5v-6H9v6H4v-9.5Z" />
+              </svg>
+              <span>Dashboard</span>
+            </a>
+            <a class="nav-link nav-link-primary" href="#/preflight" data-route="preflight">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path d="M12 3 20 6v5.5c0 4.8-3.2 8.1-8 9.7-4.8-1.6-8-4.9-8-9.7V6l8-3Z" />
+                <path d="m8.7 12.2 2.3 2.3 4.4-4.9" />
+              </svg>
+              <span>Preflight Check</span>
+            </a>
+            <a class="nav-link nav-link-primary" href="#/studio" data-route="studio">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path d="m8.5 7-4.5 5 4.5 5M15.5 7l4.5 5-4.5 5M13.5 5l-3 14" />
+              </svg>
+              <span>Transaction Studio</span>
+            </a>
+          </div>
+          <div class="nav-group nav-group-secondary">
+            <div class="nav-group-label">More</div>
+            <a class="nav-link" href="#/analytics" data-route="analytics">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path d="M5 20V11M12 20V4M19 20v-6" />
+              </svg>
+              <span>Analytics</span>
+            </a>
+            <a class="nav-link" href="#/deployments" data-route="deployments">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z" />
+                <path d="m4.4 7.7 7.6 4.4 7.6-4.4M12 12.1V21" />
+              </svg>
+              <span>Deployments</span>
+            </a>
+            <a class="nav-link" href="#/settings" data-route="settings">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <circle cx="12" cy="12" r="3" />
+                <path
+                  d="M12 3v2.2M12 18.8V21M4.9 6.3l1.8 1.3M17.3 16.4l1.8 1.3M3 12h2.2M18.8 12H21M4.9 17.7l1.8-1.3M17.3 7.6l1.8-1.3"
+                />
+              </svg>
+              <span>Settings</span>
+            </a>
+            <a class="nav-link" href="#/docs" data-route="docs">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15.5H6.5A2.5 2.5 0 0 0 4 21V5.5Z" />
+                <path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H20M8 7.5h8M8 11h5" />
+              </svg>
+              <span>Documentation</span>
+            </a>
+          </div>
         </nav>
 
         <div class="sidebar-foot">

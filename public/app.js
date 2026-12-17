@@ -46,43 +46,43 @@
       id: 'dashboard',
       label: 'Dashboard',
       href: '#/dashboard',
-      blurb: 'Read-only overview of this build, its configured network profile, local API health and labelled recorded evidence.',
+      blurb: 'Overview of this build, its network profile and labelled recorded evidence.',
     },
     {
       id: 'preflight',
       label: 'Preflight Check',
       href: '#/preflight',
-      blurb: 'Evaluate one signed 0x53 envelope through the authoritative engine, offline or opt-in live, and export the result.',
+      blurb: 'Check one signed 0x53 envelope offline or (when enabled) with a read-only chain read.',
     },
     {
       id: 'studio',
       label: 'Transaction Studio',
       href: '#/studio',
-      blurb: 'Inspect the two verified ReferenceApp recorded examples, copy their envelopes and hand one to Preflight Check.',
+      blurb: 'Advanced view of the two verified recorded examples. Not required before Preflight Check.',
     },
     {
       id: 'analytics',
       label: 'Analytics',
       href: '#/analytics',
-      blurb: 'Why usage analytics are Unavailable in a stateless tool, plus the recorded preflight and external broadcast evidence.',
+      blurb: 'Recorded preflight and broadcast evidence, and why usage metrics are Unavailable.',
     },
     {
       id: 'deployments',
       label: 'Deployments',
       href: '#/deployments',
-      blurb: 'Build facts, chain profile facts and integration guidance for connecting to this local tool.',
+      blurb: 'Build facts, chain profile and how to call this local tool.',
     },
     {
       id: 'settings',
       label: 'Settings',
       href: '#/settings',
-      blurb: 'Read-only view of server-owned chain profiles, policy presets, network values and live-preflight configuration.',
+      blurb: 'Read-only view of server-owned chain profiles, policy presets and limits.',
     },
     {
       id: 'docs',
       label: 'Documentation',
       href: '#/docs/introduction',
-      blurb: 'Fifteen static reference documents covering SDK, CLI, API, policy, security and troubleshooting.',
+      blurb: 'Static reference documents covering SDK, CLI, API, policy and security.',
     },
   ];
   const ROUTE_BY_ID = Object.fromEntries(ROUTES.map((r) => [r.id, r]));
@@ -329,6 +329,23 @@
       `<summary class="small muted">${esc(title)}</summary>` +
       `<div class="code-block json-block mt-sm"><div class="code-head"><span>application/json</span></div>` +
       `<pre><code>${esc(JSON.stringify(value, null, 2))}</code></pre></div></details>`
+    );
+  }
+
+  /* Collapsible container for secondary detail: keeps the default view short
+   * while leaving every fact one click away. `sub` is optional helper text. */
+  function detailsCardHtml(title, bodyHtml, options = {}) {
+    const open = options.open === true ? ' open' : '';
+    const cls = options.className ? ` ${options.className}` : '';
+    const sub = options.sub ? `<span class="details-sub">${options.sub}</span>` : '';
+    return (
+      `<details class="card card-tight details-card${cls}"${open}>` +
+      `<summary class="details-summary">` +
+      `<svg class="details-caret" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6" /></svg>` +
+      `<span class="details-title">${esc(title)}</span>${sub}` +
+      '</summary>' +
+      `<div class="details-body">${bodyHtml}</div>` +
+      '</details>'
     );
   }
 
@@ -1268,216 +1285,187 @@
         '<div class="page-header-row">' +
         '<div><span class="eyebrow">Overview</span><h1>Dashboard</h1></div>' +
         '<div class="page-actions">' +
-        `<button class="btn" type="button" data-action="refresh">${ICONS.refresh}<span>Refresh local data</span></button>` +
-        '<a class="btn btn-primary" href="#/preflight">Open Preflight Check</a>' +
+        `<button class="btn btn-sm btn-ghost" type="button" data-action="refresh" title="Re-read GET /api/health, /api/config and /api/evidence from the local server">${ICONS.refresh}<span>Refresh</span></button>` +
         '</div></div>' +
-        '<p class="lede">Read-only overview of this build, its configured network profile, local API reachability and labelled recorded evidence. Rendering this page performs no network chain read and shows no invented usage metrics.</p>' +
         '</div>',
     );
 
-    let heroLine;
-    if (!cfg) {
-      heroLine = 'Live preflight capability cannot be shown because GET /api/config could not be read.';
-    } else if (liveEnabled) {
-      heroLine = `Live preflight is enabled on this server (${live.endpoint}) as a read-only chain read, pinned to one block per request. It never signs or broadcasts, and submitted is always false.`;
-    } else {
-      heroLine = 'Live preflight is disabled on this server. Start the process with RAKSA_LIVE_PREFLIGHT=1 to opt in to the read-only live path; until then POST /api/preflight/live is absent.';
-    }
     out.push(
       '<section class="hero-panel">' +
         '<div>' +
-        `<h2>${net ? esc(`${net.chainName} \u00b7 chain ${net.chainId}`) : 'Local preflight console for sponsored transactions'}</h2>` +
-        `<p>RAKSA answers one question from the signed bytes of a ${esc(txType)} envelope: would this exact transaction be sponsored under a fixed policy at one pinned snapshot? ${esc(heroLine)}</p>` +
+        `<h2>Check a sponsored transaction before it is sent</h2>` +
+        `<p>RAKSA answers one question from the signed bytes of a ${esc(txType)} envelope: would this exact transaction be sponsored under a fixed policy at one pinned snapshot? Read-only &mdash; no wallet, no signing, no broadcast.</p>` +
         '</div>' +
         '<div class="page-actions">' +
-        '<a class="btn btn-primary" href="#/preflight">Run a preflight</a>' +
-        '<a class="btn" href="#/studio">Browse recorded examples</a>' +
+        `<a class="btn btn-primary btn-lg" href="#/preflight">${ICONS.arrow}<span>Start Preflight</span></a>` +
         '</div>' +
         '</section>',
     );
 
-    /* This build */
-    out.push(
-      '<section class="section"><div class="section-head"><h2>This build</h2>' +
-        '<span class="section-sub">Build facts reported by GET /api/config \u00b7 not chain observations</span></div>',
-    );
-    if (!cfg) out.push(resourceErrorHtml('GET /api/config', cfgR.error));
-    else out.push(`<div class="card">${buildFactGrid(cfg, liveEnabled)}</div>`);
-    out.push('</section>');
-
-    /* Local process health */
-    out.push(
-      '<section class="section"><div class="section-head"><h2>Local API health</h2>' +
-        '<span class="section-sub">GET /api/health \u00b7 local process scope only</span></div>',
-    );
+    /* System summary — the few facts worth seeing before acting. */
+    const statusFacts = [];
+    if (net) {
+      statusFacts.push(factHtml('Network', `${esc(dash(net.chainName))} <span class="muted xsmall">chain ${esc(dash(net.chainId))}</span>`, 'Configured profile, not a live chain read'));
+    } else {
+      statusFacts.push(factHtml('Network', chip('Config unavailable', 'warn')));
+    }
     if (healthR.error) {
-      out.push(resourceErrorHtml('GET /api/health', healthR.error));
+      statusFacts.push(factHtml('Local API', chip('Unreachable', 'bad'), (healthR.error && healthR.error.code) || 'error'));
     } else if (healthR.data) {
       const h = healthR.data;
+      statusFacts.push(
+        factHtml(
+          'Local API',
+          `<span class="chip ${h.status === 'ok' ? 'chip-good' : 'chip-warn'}">${esc(dash(h.status))}</span>`,
+          `Local process only · uptime ${durationText(h.uptimeSeconds)}`,
+        ),
+      );
+    } else {
+      statusFacts.push(factHtml('Local API', chip('Checking', 'neutral')));
+    }
+    if (cfg) {
+      statusFacts.push(
+        factHtml(
+          'Live preflight',
+          liveEnabled ? chip('Enabled (read-only)', 'good') : chip('Disabled', 'warn'),
+          liveEnabled ? 'Read-only chain read, pinned to one block' : 'Opt in with RAKSA_LIVE_PREFLIGHT=1',
+        ),
+      );
+      statusFacts.push(factHtml('Policy presets', `<span class="mono">${esc(String(Array.isArray(cfg.policyPresets) ? cfg.policyPresets.length : 0))}</span>`, 'Server-owned, shown in Settings'));
+    }
+    if (statusFacts.length) {
       out.push(
-        '<div class="card">' +
-          '<div class="fact-grid">' +
-          factHtml('Process status', `<span class="chip ${h.status === 'ok' ? 'chip-good' : 'chip-warn'}">${esc(dash(h.status))}</span>`) +
-          factHtml('Service', `<span class="mono">${esc(dash(h.service))}</span>`) +
-          factHtml('Process uptime', `${esc(durationText(h.uptimeSeconds))}`, `uptimeSeconds: ${esc(dash(h.uptimeSeconds))} (reported at fetch time)`) +
-          factHtml('Scope', codeChip(dash(h.scope)), 'Statement covers the local Node process only') +
-          factHtml('Network observed', boolChip(h.networkObserved), 'false means this check read nothing from the chain') +
-          factHtml('SDK loaded', boolChip(h.sdkLoaded)) +
-          '</div>' +
+        '<section class="section"><div class="section-head"><h2>System status</h2>' +
+          '<span class="section-sub">Local API and configuration &middot; no chain read on render</span></div>' +
+          `<div class="card"><div class="fact-grid">${statusFacts.join('')}</div>` +
           '<div class="mt">' +
           noticeHtml(
             'info',
-            '<strong>Local process only.</strong> This is a statement about the Node process serving this page, not a statement about chain health, sponsor readiness or any account. The health endpoint reports <code>networkObserved: false</code>.',
+            '<strong>Read-only by design.</strong> This page performs no chain read and shows no invented metrics. Local API health covers the Node process only; network values are configuration.',
           ) +
-          '</div></div>',
+          '</div></div></section>',
       );
-    }
-    out.push('</section>');
-
-    /* Configured network profile */
-    out.push(
-      '<section class="section"><div class="section-head"><h2>Configured network profile</h2>' +
-        '<span class="section-sub">Configured values from GET /api/config \u00b7 no network I/O on render</span></div>',
-    );
-    if (!net) {
-      out.push('<p class="small muted">Network configuration is unavailable until GET /api/config succeeds.</p>');
     } else {
-      const sponsors = isObj(net.sponsorAddresses) ? net.sponsorAddresses : {};
-      out.push(
-        '<div class="card">' +
-          '<div class="fact-grid">' +
-          factHtml('Chain name', esc(dash(net.chainName))) +
-          factHtml('Chain ID', `<span class="mono">${esc(dash(net.chainId))}</span>`) +
-          factHtml('Sponsored transaction type', `<span class="mono">${esc(dash(net.sponsoredTransactionType))}</span>`) +
-          factHtml('Native gas token', `<span class="mono">${esc(dash(net.nativeToken))}</span>`, 'Gas on Pharos Atlantic is paid in this token') +
-          factHtml('Sponsor quota denomination', `<span class="mono">${esc(dash(net.sponsorQuotaDenomination))}</span>`, 'Denomination of the ChallengeSponsor per-sender quota') +
-          factHtml('Reference app', `<span class="mono break">${esc(dash(net.referenceApp))}</span>`) +
-          '</div>' +
-          '<div class="mt">' +
-          kvHtml([
-            ['RPC endpoint', `<span class="mono break">${esc(dash(net.rpcUrl))}</span>`],
-            ['Explorer', `<span class="mono break">${esc(dash(net.explorerUrl))}</span>`],
-            ['Faucet sponsor', `<span class="mono break">${esc(dash(sponsors.faucet))}</span>`],
-            ['Challenge sponsor', `<span class="mono break">${esc(dash(sponsors.challenge))}</span>`],
-            ['Targeted sponsor', `<span class="mono break">${esc(dash(sponsors.targeted))}</span>`],
-          ]) +
-          '</div>' +
-          '<div class="mt">' +
-          noticeHtml(
-            'info',
-            `<strong>${esc(nativeSym)} is not ${esc(quotaSym)}.</strong> ${esc(nativeSym)} is the chain's native gas token. ${esc(quotaSym)} is the denomination of the ChallengeSponsor per-sender sponsor quota. All values above are configuration, never live chain observations; the explorer link is shown as text and is not contacted by this page.`,
-          ) +
-          '</div>' +
-          '<div class="page-actions mt">' +
-          '<a class="btn btn-sm" href="#/settings">Open read-only Settings</a>' +
-          '<a class="btn btn-sm btn-ghost" href="#/docs/chain-configuration">Chain configuration docs</a>' +
-          '</div>' +
-          '</div>',
-      );
+      out.push('<section class="section">' + resourceErrorHtml('GET /api/config', cfgR.error) + '</section>');
     }
-    out.push('</section>');
 
-    /* Live preflight capability */
+    /* Recent recorded evidence — the two short tables, historical only. */
     out.push(
-      '<section class="section"><div class="section-head"><h2>Live preflight capability</h2>' +
-        '<span class="section-sub">Build capability flag \u00b7 read-only, opt-in</span></div>',
-    );
-    if (!live) {
-      out.push('<p class="small muted">Live preflight capability is unavailable until GET /api/config succeeds.</p>');
-    } else {
-      const supported = Array.isArray(live.supportedSponsorRoles) ? live.supportedSponsorRoles : [];
-      const selectable = Array.isArray(live.selectableSponsorRoles) ? live.selectableSponsorRoles : [];
-      out.push(
-        '<div class="card">' +
-          '<div class="fact-grid">' +
-          factHtml('Live preflight', liveEnabled ? chip('Enabled', 'good') : chip('Disabled (404 when absent)', 'warn'), 'Set RAKSA_LIVE_PREFLIGHT=1 before server start') +
-          factHtml('Endpoint', liveEnabled ? `<span class="mono">${esc(live.endpoint)}</span>` : '\u2014 (absent while disabled)') +
-          factHtml('Target chain ID', `<span class="mono">${esc(dash(live.chainId))}</span>`) +
-          factHtml('Read-only', boolChip(live.readOnly)) +
-          factHtml('RPC endpoint', `<span class="mono break xsmall">${esc(dash(live.rpcUrl))}</span>`) +
-          factHtml('Supported sponsor roles', supported.length ? supported.map((r) => codeChip(r)).join(' ') : '\u2014') +
-          factHtml('Selectable sponsor roles', selectable.length ? selectable.map((r) => codeChip(r)).join(' ') : '\u2014') +
-          '</div>' +
-          '<div class="mt">' +
-          (liveEnabled
-            ? noticeHtml(
-                'info',
-                '<strong>Enabled and read-only.</strong> A live preflight reads sponsor state at one pinned block and returns the unified engine decision. It never signs, broadcasts or submits; <code>submitted</code> is always <code>false</code>. Only roles listed under supported sponsor roles have a live read path; any other selectable role is answered honestly with <code>INCONCLUSIVE</code> / <code>SPONSOR_ROLE_UNSUPPORTED</code>.',
-              )
-            : noticeHtml(
-                'warn',
-                '<strong>Live preflight is disabled.</strong> <code>POST /api/preflight/live</code> returns <code>404 NOT_FOUND</code> while the server runs without <code>RAKSA_LIVE_PREFLIGHT=1</code>. Offline <code>POST /api/preflight</code> stays available and performs zero network I/O. The capability flag is a build statement, not an observation.',
-              )) +
-          '</div></div>',
-      );
-    }
-    out.push('</section>');
-
-    /* Recorded evidence */
-    out.push(
-      '<section class="section"><div class="section-head"><h2>Recorded preflight examples (historical)</h2>' +
-        `<span class="section-sub">${EXAMPLES.length} recorded result${EXAMPLES.length === 1 ? '' : 's'} from repository evidence \u00b7 not live state</span></div>` +
+      '<section class="section"><div class="section-head"><h2>Recent recorded evidence</h2>' +
+        `<span class="section-sub">${EXAMPLES.length} recorded preflight result${EXAMPLES.length === 1 ? '' : 's'} &middot; ${BROADCASTS.length} recorded external broadcast${BROADCASTS.length === 1 ? '' : 's'}</span></div>` +
         '<div class="card">' +
         recordedExamplesTableHtml() +
         '<div class="mt">' +
-        noticeHtml(
-          'warn',
-          '<strong>Recorded, not live.</strong> These are two historical preflight results produced earlier against pinned blocks. They are not a usage counter, not an approval rate and not current chain state. Run Preflight Check for a fresh evaluation of the same signed bytes.',
-        ) +
-        '</div></div>' +
-        '</section>',
-    );
-
-    out.push(
-      '<section class="section"><div class="section-head"><h2>Recorded external broadcasts (on-chain)</h2>' +
-        `<span class="section-sub">${BROADCASTS.length} recorded broadcast${BROADCASTS.length === 1 ? '' : 's'} executed outside RAKSA \u00b7 labelled historical</span></div>` +
-        '<div class="card">' +
         broadcastsTableHtml() +
+        '</div>' +
         '<div class="mt">' +
         noticeHtml(
           'warn',
-          '<strong>Executed externally, not by RAKSA.</strong> These transactions were signed and broadcast outside this tool after explicit owner authorization. RAKSA web never signs, submits or broadcasts. They are historical records, not a live chain feed, and they are kept separate from preflight decisions.',
+          '<strong>Recorded, not live.</strong> These are historical results from repository evidence, not a usage counter, not an approval rate and not current chain state. The external broadcasts were signed and sent outside RAKSA. Run <a href="#/preflight">Preflight Check</a> for a fresh evaluation.',
         ) +
-        '</div></div>' +
-        '</section>',
+        '</div></div></section>',
     );
 
-    out.push(
-      '<section class="section"><div class="section-head"><h2>Static evidence payload</h2>' +
-        '<span class="section-sub">GET /api/evidence \u00b7 historical capture and on-chain execution state</span></div>' +
-        `<div class="card">${evidencePanelHtml(evR)}</div>` +
-        '</section>',
-    );
+    /* Everything else is one click away. */
+    const details = [];
+
+    const buildBody =
+      (cfg ? buildFactGrid(cfg, liveEnabled) : resourceErrorHtml('GET /api/config', cfgR.error)) +
+      (net
+        ? '<div class="mt">' +
+          kvHtml([
+            ['Chain name', esc(dash(net.chainName))],
+            ['Chain ID', `<span class="mono">${esc(dash(net.chainId))}</span>`],
+            ['Sponsored transaction type', `<span class="mono">${esc(dash(net.sponsoredTransactionType))}</span>`],
+            ['Native gas token', `<span class="mono">${esc(dash(net.nativeToken))}</span>`],
+            ['Sponsor quota denomination', `<span class="mono">${esc(dash(net.sponsorQuotaDenomination))}</span>`],
+            ['Reference app', `<span class="mono break">${esc(dash(net.referenceApp))}</span>`],
+            ['RPC endpoint', `<span class="mono break">${esc(dash(net.rpcUrl))}</span>`],
+            ['Explorer', `<span class="mono break">${esc(dash(net.explorerUrl))}</span>`],
+            ['Faucet sponsor', `<span class="mono break">${esc(dash(isObj(net.sponsorAddresses) ? net.sponsorAddresses.faucet : null))}</span>`],
+            ['Challenge sponsor', `<span class="mono break">${esc(dash(isObj(net.sponsorAddresses) ? net.sponsorAddresses.challenge : null))}</span>`],
+            ['Targeted sponsor', `<span class="mono break">${esc(dash(isObj(net.sponsorAddresses) ? net.sponsorAddresses.targeted : null))}</span>`],
+          ]) +
+          '<div class="mt">' +
+          noticeHtml(
+            'info',
+            `<strong>${esc(nativeSym)} is not ${esc(quotaSym)}.</strong> ${esc(nativeSym)} pays gas; ${esc(quotaSym)} denominates the ChallengeSponsor per-sender quota. These are configured values, never live chain observations.`,
+          ) +
+          '</div></div>'
+        : '') +
+      '<div class="mt">' +
+      kvHtml([
+        ['Process uptime', healthR.data ? esc(durationText(healthR.data.uptimeSeconds)) : '—'],
+        ['Scope', healthR.data ? codeChip(dash(healthR.data.scope)) : '—'],
+        ['Network observed', healthR.data ? boolChip(healthR.data.networkObserved) : '—'],
+        ['SDK loaded', healthR.data ? boolChip(healthR.data.sdkLoaded) : '—'],
+      ]) +
+      '</div>' +
+      (healthR.error ? '<div class="mt">' + resourceErrorHtml('GET /api/health', healthR.error) + '</div>' : '');
+    details.push(detailsCardHtml('Build, network and local API details', buildBody, { sub: 'GET /api/config &middot; GET /api/health' }));
+
+    if (live) {
+      const supported = Array.isArray(live.supportedSponsorRoles) ? live.supportedSponsorRoles : [];
+      const selectable = Array.isArray(live.selectableSponsorRoles) ? live.selectableSponsorRoles : [];
+      const liveBody =
+        '<div class="fact-grid">' +
+        factHtml('Live preflight', liveEnabled ? chip('Enabled', 'good') : chip('Disabled (404 when absent)', 'warn'), 'Set RAKSA_LIVE_PREFLIGHT=1 before server start') +
+        factHtml('Endpoint', liveEnabled ? `<span class="mono">${esc(live.endpoint)}</span>` : '— (absent while disabled)') +
+        factHtml('Target chain ID', `<span class="mono">${esc(dash(live.chainId))}</span>`) +
+        factHtml('Read-only', boolChip(live.readOnly)) +
+        factHtml('RPC endpoint', `<span class="mono break xsmall">${esc(dash(live.rpcUrl))}</span>`) +
+        factHtml('Supported sponsor roles', supported.length ? supported.map((r) => codeChip(r)).join(' ') : '—') +
+        factHtml('Selectable sponsor roles', selectable.length ? selectable.map((r) => codeChip(r)).join(' ') : '—') +
+        '</div>' +
+        '<div class="mt">' +
+        (liveEnabled
+          ? noticeHtml(
+              'info',
+              '<strong>Enabled and read-only.</strong> A live preflight reads sponsor state at one pinned block and returns the unified engine decision. It never signs, broadcasts or submits; <code>submitted</code> is always <code>false</code>. Roles without a live read path answer <code>INCONCLUSIVE</code> / <code>SPONSOR_ROLE_UNSUPPORTED</code>.',
+            )
+          : noticeHtml(
+              'warn',
+              '<strong>Live preflight is disabled.</strong> <code>POST /api/preflight/live</code> returns <code>404 NOT_FOUND</code> without <code>RAKSA_LIVE_PREFLIGHT=1</code>. Offline <code>POST /api/preflight</code> stays available with zero network I/O.',
+            )) +
+        '</div>';
+      details.push(detailsCardHtml('Live preflight capability', liveBody, { sub: 'read-only, operator opt-in' }));
+    }
+
+    details.push(detailsCardHtml('Static evidence payload', evidencePanelHtml(evR), { sub: 'GET /api/evidence &middot; historical capture' }));
 
     /* Not available */
     const onChainCount =
       evR.data && Array.isArray(evR.data.onChainExecutions) ? evR.data.onChainExecutions.length : null;
-    out.push(
-      '<section class="section"><div class="section-head"><h2>Not available from this build</h2>' +
-        '<span class="section-sub">Explicit UNKNOWN / Unavailable instead of invented metrics</span></div>' +
+    details.push(
+      detailsCardHtml(
+        'Not available from this build',
         '<div class="fact-grid">' +
-        factHtml('Total preflights run', chip('Unavailable', 'warn'), 'No results or counters are stored. Every evaluation is returned to the caller and discarded.') +
-        factHtml('Approval rate / trends', chip('Unavailable', 'warn'), 'No history exists to aggregate, so no percentage or chart is shown.') +
-        factHtml('Average gas used', chip('Unavailable', 'warn'), 'Gas estimates appear only inside one live preflight result at its pinned block.') +
-        factHtml('Live block height on render', chip('Unavailable', 'warn'), 'Rendering this page performs no chain read; live block numbers come only from a live preflight you run.') +
-        factHtml('Sponsor quota on render', chip('Unavailable', 'warn'), 'Quota is observed only inside a live preflight sponsor preview at one pinned block.') +
-        factHtml('Recent activity log', chip('Unavailable', 'warn'), 'No event log, database or analytics endpoint exists.') +
-        factHtml(
-          'Transactions submitted by this build',
-          onChainCount === null ? chip('Unavailable', 'warn') : `<span class="mono">${esc(String(onChainCount))}</span>`,
-          'The web build has no signing, submit or broadcast path; GET /api/evidence lists no on-chain executions by RAKSA.',
-        ) +
-        '</div></section>',
+          factHtml('Total preflights run', chip('Unavailable', 'warn'), 'No results or counters are stored. Every evaluation is returned to the caller and discarded.') +
+          factHtml('Approval rate / trends', chip('Unavailable', 'warn'), 'No history exists to aggregate, so no percentage or chart is shown.') +
+          factHtml('Average gas used', chip('Unavailable', 'warn'), 'Gas estimates appear only inside one live preflight result at its pinned block.') +
+          factHtml('Live block height on render', chip('Unavailable', 'warn'), 'Rendering this page performs no chain read; live block numbers come only from a live preflight you run.') +
+          factHtml('Sponsor quota on render', chip('Unavailable', 'warn'), 'Quota is observed only inside a live preflight sponsor preview at one pinned block.') +
+          factHtml('Recent activity log', chip('Unavailable', 'warn'), 'No event log, database or analytics endpoint exists.') +
+          factHtml(
+            'Transactions submitted by this build',
+            onChainCount === null ? chip('Unavailable', 'warn') : `<span class="mono">${esc(String(onChainCount))}</span>`,
+            'The web build has no signing, submit or broadcast path; GET /api/evidence lists no on-chain executions by RAKSA.',
+          ) +
+          '</div>',
+        { sub: 'explicit Unavailable instead of invented metrics' },
+      ),
     );
+
+    out.push(`<section class="section stack">${details.join('')}</section>`);
 
     out.push(
       '<section class="section"><div class="card card-tight"><div class="row row-between">' +
-        '<div><strong>Continue exploring</strong><div class="small muted">Analytics explains the stateless data boundary. Settings lists every configured value. Documentation covers the SDK, CLI and API.</div></div>' +
+        '<div><strong>Need the details?</strong><div class="small muted">Analytics explains the stateless data boundary. Settings lists every configured value. Documentation covers the SDK, CLI and API.</div></div>' +
         '<div class="page-actions">' +
-        '<a class="btn btn-sm" href="#/analytics">Analytics</a>' +
-        '<a class="btn btn-sm" href="#/deployments">Deployments</a>' +
-        '<a class="btn btn-sm" href="#/settings">Settings</a>' +
-        '<a class="btn btn-sm" href="#/docs/introduction">Documentation</a>' +
+        '<a class="btn btn-sm btn-ghost" href="#/analytics">Analytics</a>' +
+        '<a class="btn btn-sm btn-ghost" href="#/deployments">Deployments</a>' +
+        '<a class="btn btn-sm btn-ghost" href="#/settings">Settings</a>' +
+        '<a class="btn btn-sm btn-ghost" href="#/docs/introduction">Documentation</a>' +
         '</div></div></div></section>',
     );
 
@@ -1523,11 +1511,11 @@
       if (ex) {
         return noticeHtml(
           'info',
-          `<strong>Recorded example loaded: ${esc(ex.title)}.</strong> ${esc(ex.purpose)} <span class="muted">${esc(ex.note)}</span> <a href="#/studio">Open in Transaction Studio</a>`,
+          `<strong>Recorded example loaded: ${esc(ex.title)}.</strong> <span class="muted">${esc(ex.note)}</span> <a href="#/studio">Open in Transaction Studio</a>`,
         );
       }
     }
-    return '<p class="xsmall muted">Pasted envelope. This browser performs no hex, prefix, length or chain checks &mdash; the server validates the request and the SDK evaluates the envelope.</p>';
+    return '<p class="xsmall muted">Pasted envelope. The browser performs no format checks &mdash; the server validates and the SDK evaluates.</p>';
   }
 
   function pfSelectionInfoHtml() {
@@ -1545,14 +1533,12 @@
     const live = pfLiveContext();
     const liveEnabled = pfLiveEnabled();
     if (pf.mode === 'live' && liveEnabled) {
-      return `Sends <code>sponsorRole</code> and performs read-only chain reads through <code>${esc(live.endpoint)}</code>, pinned to one block per request. Nothing is signed or broadcast.`;
+      return `Read-only chain read through <code>${esc(live.endpoint)}</code>, pinned to one block per request. Nothing is signed or broadcast.`;
     }
-    const disabledNote = liveEnabled
-      ? ''
-      : ' Live mode is disabled on this server: <code>GET /api/config</code> reports <code>livePreflight.enabled: false</code> (operator flag <code>RAKSA_LIVE_PREFLIGHT=1</code> not set).';
-    return `Offline mode posts to <code>POST /api/preflight</code> and performs <strong>zero network I/O</strong>.${disabledNote}`;
+    return liveEnabled
+      ? 'Offline posts to <code>POST /api/preflight</code> with <strong>zero network I/O</strong>.'
+      : 'Offline posts to <code>POST /api/preflight</code> with <strong>zero network I/O</strong>. Live mode is disabled on this server (<code>RAKSA_LIVE_PREFLIGHT=1</code> not set).';
   }
-
   function pfRoleHelpHtml() {
     const pf = state.preflight;
     const live = pfLiveContext();
@@ -1578,7 +1564,7 @@
     };
     if (live) shape.sponsorRole = pf.sponsorRole;
     return (
-      '<div class="row"><h2>Request preview</h2>' +
+      '<div class="row">' +
       chip(`POST ${endpoint}`, 'info') +
       chip(live ? 'live · read-only chain read' : 'offline · zero network I/O', live ? 'info' : 'neutral') +
       chip(`browser timeout ${live ? TIMEOUTS.live / 1000 : TIMEOUTS.offline / 1000}s`, 'neutral') +
@@ -1621,19 +1607,16 @@
       )
       .join('');
     return (
-      '<div class="card card-emphasis">' +
-        '<div class="card-head"><div><h2>Signed envelope preflight</h2>' +
-        `<div class="card-note">One input: the signed ${esc((cfg && cfg.sdk && cfg.sdk.transactionType) || '0x53')} envelope. The envelope is the transaction &mdash; target, selector, calldata, value, gas, fees, chain ID, nonce, sender and payer all live inside its bytes. No editable duplicate fields are offered.</div></div>` +
+      '<div class="card card-emphasis pf-card">' +
+        '<div class="card-head"><div><h2>Signed transaction envelope</h2>' +
+        `<div class="card-note">One input: the signed ${esc((cfg && cfg.sdk && cfg.sdk.transactionType) || '0x53')} envelope. Target, calldata, value, gas, fees, chain ID, nonce, sender and payer all live inside its bytes.</div></div>` +
         '<div class="row">' +
         chip(pf.mode === 'live' ? 'Live \u00b7 read-only' : 'Offline \u00b7 no network I/O', pf.mode === 'live' ? 'info' : 'neutral') +
         '</div></div>' +
-        noticeHtml(
-          'info',
-          '<strong>The browser never builds, signs, simulates in-app, or broadcasts.</strong> It posts the envelope to the local RAKSA API; the authoritative engine decides; this page renders the returned fields verbatim and can export them client-side.',
-        ) +
         '<div class="field mt">' +
-        '<label class="field-label" for="pf-envelope"><span>Signed envelope (hex)</span><span class="optional" id="pf-envelope-meta"></span></label>' +
-        '<textarea class="textarea" id="pf-envelope" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="0x&hellip; signed 0x53 transaction envelope"></textarea>' +
+        '<label class="field-label pf-label" for="pf-envelope"><span>Signed envelope (hex)</span><span class="optional" id="pf-envelope-meta"></span></label>' +
+        '<textarea class="textarea pf-textarea" id="pf-envelope" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="0x&hellip; paste the signed 0x53 transaction envelope (hex, starting with 0x)"></textarea>' +
+        '<div class="field-help">Expected format: one hex string starting with <code>0x</code> &mdash; the already-signed transaction, not a private key or an unsigned transaction.</div>' +
         '<div class="row mt-sm">' +
         '<button class="btn btn-sm" type="button" id="pf-load-run1">Load run(1) example</button>' +
         '<button class="btn btn-sm" type="button" id="pf-load-run0">Load run(0) example</button>' +
@@ -1643,35 +1626,40 @@
         '<div class="field-error" id="pf-envelope-error" hidden></div>' +
         '<div id="pf-source-note" class="mt-sm"></div>' +
         '</div>' +
-        '<div class="form-grid mt">' +
-        '<div class="field"><label class="field-label" for="pf-preset">Policy preset</label>' +
-        `<select class="select" id="pf-preset"${presets.length ? '' : ' disabled'}>${presetOptions || '<option value="">No presets available</option>'}</select>` +
-        '<div class="field-help">Server-owned preset from <code>GET /api/config</code>. Its actual rule values are shown below.</div></div>' +
-        '<div class="field"><label class="field-label" for="pf-chain">Chain profile</label>' +
-        `<select class="select" id="pf-chain"${profiles.length ? '' : ' disabled'}>${profileOptions || '<option value="">No profiles available</option>'}</select>` +
-        '<div class="field-help">Sent as <code>chainProfileId</code>. Only <code>atlantic</code> is the production baseline.</div></div>' +
-        '</div>' +
-        '<div id="pf-selection-info" class="mt"></div>' +
-        '<div class="form-grid mt">' +
-        '<div class="field">' +
-        '<span class="field-label" id="pf-mode-label">Evaluation mode</span>' +
-        '<div class="segmented" role="group" aria-labelledby="pf-mode-label">' +
-        `<button class="segmented-btn${pf.mode === 'offline' ? ' is-active' : ''}" type="button" data-pf-mode="offline" aria-pressed="${pf.mode === 'offline'}">Offline</button>` +
-        `<button class="segmented-btn${pf.mode === 'live' ? ' is-active' : ''}" type="button" data-pf-mode="live" aria-pressed="${pf.mode === 'live'}"${liveEnabled ? '' : ' disabled title="Requires RAKSA_LIVE_PREFLIGHT=1 on the server"'}>Live (read-only chain read)</button>` +
-        '</div>' +
-        '<div class="field-help" id="pf-mode-help"></div>' +
-        '</div>' +
-        `<div class="field" id="pf-role-field"${pf.mode === 'live' ? '' : ' hidden'}>` +
-        '<label class="field-label" for="pf-role">Sponsor role <span class="optional">live request only</span></label>' +
-        `<select class="select" id="pf-role"${liveEnabled ? '' : ' disabled'}>${roleOptions || '<option value="">No selectable roles reported</option>'}</select>` +
-        '<div class="field-help" id="pf-role-help"></div>' +
-        '</div>' +
-        '</div>' +
-        '<div class="page-actions mt">' +
-        '<button class="btn btn-primary" type="submit" id="pf-submit">Run offline preflight</button>' +
+        '<div class="page-actions mt pf-actions">' +
+        '<button class="btn btn-primary btn-lg" type="submit" id="pf-submit">Check Transaction</button>' +
         '<button class="btn" type="button" id="pf-cancel" hidden>Cancel request</button>' +
         '<span class="small muted" id="pf-form-status" role="status"></span>' +
         '</div>' +
+        '<p class="xsmall muted mt-sm">The browser never builds, signs, simulates in-app or broadcasts. It posts the envelope to the local RAKSA API; the authoritative engine decides; this page renders the returned fields verbatim.</p>' +
+        detailsCardHtml(
+          'Policy & chain configuration',
+          '<div class="form-grid">' +
+            '<div class="field"><label class="field-label" for="pf-preset">Policy preset</label>' +
+            `<select class="select" id="pf-preset"${presets.length ? '' : ' disabled'}>${presetOptions || '<option value="">No presets available</option>'}</select>` +
+            '<div class="field-help">Server-owned preset from <code>GET /api/config</code>. Its actual rule values are shown below.</div></div>' +
+            '<div class="field"><label class="field-label" for="pf-chain">Chain profile</label>' +
+            `<select class="select" id="pf-chain"${profiles.length ? '' : ' disabled'}>${profileOptions || '<option value="">No profiles available</option>'}</select>` +
+            '<div class="field-help">Sent as <code>chainProfileId</code>. Only <code>atlantic</code> is the production baseline.</div></div>' +
+            '</div>' +
+            '<div id="pf-selection-info" class="mt"></div>' +
+            '<div class="form-grid mt">' +
+            '<div class="field">' +
+            '<span class="field-label" id="pf-mode-label">Evaluation mode</span>' +
+            '<div class="segmented" role="group" aria-labelledby="pf-mode-label">' +
+            `<button class="segmented-btn${pf.mode === 'offline' ? ' is-active' : ''}" type="button" data-pf-mode="offline" aria-pressed="${pf.mode === 'offline'}">Offline</button>` +
+            `<button class="segmented-btn${pf.mode === 'live' ? ' is-active' : ''}" type="button" data-pf-mode="live" aria-pressed="${pf.mode === 'live'}"${liveEnabled ? '' : ' disabled title="Requires RAKSA_LIVE_PREFLIGHT=1 on the server"'}>Live (read-only chain read)</button>` +
+            '</div>' +
+            '<div class="field-help" id="pf-mode-help"></div>' +
+            '</div>' +
+            `<div class="field" id="pf-role-field"${pf.mode === 'live' ? '' : ' hidden'}>` +
+            '<label class="field-label" for="pf-role">Sponsor role <span class="optional">live request only</span></label>' +
+            `<select class="select" id="pf-role"${liveEnabled ? '' : ' disabled'}>${roleOptions || '<option value="">No selectable roles reported</option>'}</select>` +
+            '<div class="field-help" id="pf-role-help"></div>' +
+            '</div>' +
+            '</div>',
+          { sub: '<span id="pf-config-summary"></span>', className: 'pf-config-details' },
+        ) +
         '</div>'
     );
   }
@@ -1716,10 +1704,18 @@
     if (submit) {
       submit.disabled = pf.loading || !configData();
       submit.innerHTML = pf.loading
-        ? '<span class="spin" aria-hidden="true"></span><span>Running preflight&hellip;</span>'
-        : pf.mode === 'live'
-          ? 'Run live preflight'
-          : 'Run offline preflight';
+        ? '<span class="spin" aria-hidden="true"></span><span>Checking&hellip;</span>'
+        : 'Check Transaction';
+    }
+    const configSummary = $('pf-config-summary');
+    if (configSummary) {
+      const preset = findPreset(pf.presetId);
+      const profile = findProfile(pf.chainId);
+      const parts = [];
+      if (preset) parts.push(`${esc(preset.label)}`);
+      if (profile) parts.push(`${esc(profile.label)}`);
+      parts.push(pf.mode === 'live' ? 'live &middot; read-only' : 'offline');
+      configSummary.innerHTML = parts.join(' &middot; ');
     }
     const cancel = $('pf-cancel');
     if (cancel) {
@@ -1853,15 +1849,24 @@
       '<div class="page-header">' +
       '<div class="page-header-row"><div><span class="eyebrow">Evaluate</span><h1>Preflight Check</h1></div>' +
       '<div class="page-actions"><a class="btn btn-sm btn-ghost" href="#/docs/preflight-workflow">Preflight workflow docs</a></div></div>' +
-      `<p class="lede">Evaluate one signed ${esc(txType)} envelope through the authoritative engine. Offline mode verifies and applies policy with zero network I/O. Live mode, when the operator enables it, adds a read-only chain read at one pinned block. Neither mode signs, submits or broadcasts anything.</p>` +
+      `<p class="lede">Paste one signed ${esc(txType)} envelope and check whether it would be sponsored under the selected policy. Read-only: nothing is signed, submitted or broadcast.</p>` +
       '</div>' +
       configNotice +
       `<form id="pf-form" novalidate>${preflightFormHtml()}</form>` +
-      '<div class="card card-tight mt" id="pf-request-preview"></div>' +
       '<section class="section">' +
-      '<div class="section-head"><h2 id="pf-result-title">Result</h2><span class="section-sub">Returned by the local API &middot; kept in memory only &middot; never stored</span></div>' +
+      '<div class="section-head"><h2 id="pf-result-title">Evaluation result</h2><span class="section-sub">Returned by the local API &middot; kept in memory only &middot; never stored</span></div>' +
       '<div id="pf-stale" class="notice notice-warn" hidden><div><strong>Inputs changed since this result.</strong> The result below is still for the earlier request shown in its metadata; run preflight again to evaluate the current inputs.</div></div>' +
       '<div id="pf-result-region" class="mt-sm"></div>' +
+      '</section>' +
+      '<section class="section">' +
+      '<details class="card card-tight details-card">' +
+      '<summary class="details-summary">' +
+      '<svg class="details-caret" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6" /></svg>' +
+      '<span class="details-title">Request preview</span>' +
+      '<span class="details-sub">POST body shape and timeouts</span>' +
+      '</summary>' +
+      '<div class="details-body" id="pf-request-preview"></div>' +
+      '</details>' +
       '</section>';
     bindPreflightEvents();
     syncPreflightForm();
@@ -2061,10 +2066,10 @@
       return (
         '<div class="card card-tight">' +
         '<div class="loading-row" role="status"><span class="spinner" aria-hidden="true"></span>' +
-        `<span><strong>${live ? 'Running live preflight…' : 'Running offline preflight…'}</strong> ` +
+        `<span><strong>${live ? 'Running live preflight…' : 'Checking transaction…'}</strong> ` +
         `${live ? `POST ${esc((pfLiveContext() && pfLiveContext().endpoint) || '/api/preflight/live')} — read-only chain read pinned to one block; this can take several seconds.` : 'POST /api/preflight — local verification and policy evaluation with zero network I/O.'} ` +
         'Nothing is signed or broadcast.</span></div>' +
-        `<p class="xsmall muted mt-sm">Waiting on the local server. You can cancel the browser request with Cancel request; a cancelled request returns no verdict. ${live ? `Browser timeout: ${TIMEOUTS.live / 1000} seconds.` : `Browser timeout: ${TIMEOUTS.offline / 1000} seconds.`}</p>` +
+        `<p class="xsmall muted mt-sm">Waiting on the local server. Cancel with Cancel request; a cancelled request returns no verdict. ${live ? `Browser timeout: ${TIMEOUTS.live / 1000} seconds.` : `Browser timeout: ${TIMEOUTS.offline / 1000} seconds.`}</p>` +
         '</div>'
       );
     }
@@ -2072,8 +2077,8 @@
     if (pf.notice) return noticeHtml(pf.notice.tone, pf.notice.html);
     if (pf.result) return preflightResultHtml(pf.result);
     return emptyStateHtml(
-      'No preflight result yet',
-      "Paste a signed 0x53 envelope above, or load the recorded <code>run(1)</code> example, then run preflight. The engine's response will appear here verbatim: display state, verification, policy rules and raw JSON. Nothing is stored between page loads.",
+      'No result yet',
+      "Paste a signed 0x53 envelope above, or load the recorded <code>run(1)</code> example, then press <strong>Check Transaction</strong>. The engine's response appears here verbatim. Nothing is stored between page loads.",
       ICONS.shield,
     );
   }
@@ -2265,6 +2270,31 @@
     );
   }
 
+  /* Compact, always-visible summary of an offline result: the identifiers a
+   * reader needs to interpret the verdict. Full detail stays in the
+   * expandable sections below it. */
+  function offlineKeyFactsHtml(env) {
+    const v = isObj(env.verification) ? env.verification : {};
+    const p = isObj(env.policy) ? env.policy : {};
+    const rows = [['Verification state', v.state !== undefined ? displayStateBadge(v.state) : '—']];
+    if (v.sender !== undefined) rows.push(['Recovered sender', `<span class="mono break">${esc(dash(v.sender))}</span>`]);
+    if (v.transactionHash !== undefined) rows.push(['Transaction hash', `<span class="mono break">${esc(dash(v.transactionHash))}</span>`]);
+    if (v.code !== undefined) rows.push(['Failure code', `<span class="mono">${esc(dash(v.code))}</span>`]);
+    rows.push(['Policy state', p.state !== undefined ? displayStateBadge(p.state) : '—']);
+    const ruleResults = Array.isArray(p.ruleResults) ? p.ruleResults : [];
+    if (ruleResults.length) {
+      rows.push([
+        'Rules evaluated',
+        `<span class="mono">${ruleResults.length}</span> ${ruleResults.map((rr) => checkStatusBadge(rr && rr.status)).join(' ')}`,
+      ]);
+    }
+    const blocking = Array.isArray(p.blockingRuleIds) ? p.blockingRuleIds : [];
+    if (blocking.length) rows.push(['Blocking rule IDs', blocking.map((id) => codeChip(id)).join(' ')]);
+    const indeterminate = Array.isArray(p.mandatoryIndeterminateRuleIds) ? p.mandatoryIndeterminateRuleIds : [];
+    if (indeterminate.length) rows.push(['Mandatory indeterminate rule IDs', indeterminate.map((id) => codeChip(id)).join(' ')]);
+    return kvHtml(rows);
+  }
+
   function offlineResultHtml(record) {
     const env = isObj(record.response) && isObj(record.response.result) ? record.response.result : null;
     if (!env) {
@@ -2316,31 +2346,38 @@
       );
     }
     out.push(
-      '<div class="card mt">' +
-        '<div class="card-head"><h2>SDK outcome</h2><span class="section-sub">Returned by POST /api/preflight</span></div>' +
+      '<div class="card card-tight mt" id="pf-key-facts">' +
+        '<div class="card-head"><h3>Key facts</h3><span class="section-sub">from the returned response</span></div>' +
+        offlineKeyFactsHtml(env) +
+        '</div>',
+    );
+    const detailCards = [];
+    detailCards.push(
+      detailsCardHtml(
+        'Envelope verification',
+        offlineVerificationHtml(env.verification),
+        { sub: 'verification' },
+      ),
+    );
+    detailCards.push(
+      detailsCardHtml('Policy evaluation', offlinePolicyHtml(env.policy), { sub: 'policy' }),
+    );
+    const evalHtml = offlineEvaluatedRulesHtml(env.evaluatedRules, preset);
+    if (evalHtml) detailCards.push(detailsCardHtml('Evaluated rules', evalHtml, { sub: 'evaluatedRules' }));
+    detailCards.push(
+      detailsCardHtml(
+        'SDK outcome',
         kvHtml([
           ['sdkOutcome', `<span class="mono">${esc(dash(env.sdkOutcome))}</span>`],
           ['sdkReason', esc(dash(env.sdkReason))],
         ]) +
-        (env.sdkOutcome === 'SUBMISSION_DISABLED'
-          ? '<p class="small muted mt-sm"><code>SUBMISSION_DISABLED</code> means this build injects no transport: nothing was signed, submitted, broadcast or executed, even when policy approved.</p>'
-          : '') +
-        '</div>',
+          (env.sdkOutcome === 'SUBMISSION_DISABLED'
+            ? '<p class="small muted mt-sm"><code>SUBMISSION_DISABLED</code> means this build injects no transport: nothing was signed, submitted, broadcast or executed, even when policy approved.</p>'
+            : ''),
+        { sub: 'returned by POST /api/preflight' },
+      ),
     );
-    out.push(
-      '<div class="card mt">' +
-        '<div class="card-head"><h2>Envelope verification</h2><span class="section-sub">verification</span></div>' +
-        offlineVerificationHtml(env.verification) +
-        '</div>',
-    );
-    out.push(
-      '<div class="card mt">' +
-        '<div class="card-head"><h2>Policy evaluation</h2><span class="section-sub">policy</span></div>' +
-        offlinePolicyHtml(env.policy) +
-        '</div>',
-    );
-    const evalHtml = offlineEvaluatedRulesHtml(env.evaluatedRules, preset);
-    if (evalHtml) out.push('<div class="card mt">' + evalHtml + '</div>');
+    out.push(`<div class="stack mt">${detailCards.join('')}</div>`);
     out.push(
       '<div class="mt">' +
         rawJsonDetails(`Raw API response (exact JSON returned by POST ${req.endpoint || '/api/preflight'})`, record.response) +
@@ -2608,28 +2645,29 @@
     }
     out.push(
       '<div class="card mt">' +
-        '<div class="card-head"><h2>Preflight guarantees</h2><span class="section-sub">result.guarantees</span></div>' +
-        liveGuaranteesHtml(res.guarantees) +
-        '</div>',
-    );
-    out.push(
-      '<div class="card mt">' +
-        '<div class="card-head"><h2>Outcome identifiers</h2><span class="section-sub">null values are shown as not produced, never filled in</span></div>' +
-        liveIdentifiersHtml(res) +
-        '</div>',
-    );
-    out.push(
-      '<div class="card mt">' +
         '<div class="card-head"><h2>Ordered checks</h2><span class="section-sub">result.checks &middot; expanded unless PASS</span></div>' +
         liveChecksHtml(res.checks) +
         '</div>',
     );
-    out.push(
-      '<div class="card mt">' +
-        '<div class="card-head"><h2>Snapshot observations</h2><span class="section-sub">result.observations &middot; point-in-time reads at the pinned block</span></div>' +
-        liveObservationsHtml(res.observations) +
-        '</div>',
+    const liveDetails = [];
+    liveDetails.push(
+      detailsCardHtml('Preflight guarantees', liveGuaranteesHtml(res.guarantees), { sub: 'result.guarantees' }),
     );
+    liveDetails.push(
+      detailsCardHtml(
+        'Outcome identifiers',
+        liveIdentifiersHtml(res),
+        { sub: 'null values are shown as not produced, never filled in' },
+      ),
+    );
+    liveDetails.push(
+      detailsCardHtml(
+        'Snapshot observations',
+        liveObservationsHtml(res.observations),
+        { sub: 'result.observations &middot; point-in-time reads at the pinned block' },
+      ),
+    );
+    out.push(`<div class="stack mt">${liveDetails.join('')}</div>`);
     out.push(
       '<div class="mt">' +
         rawJsonDetails(`Raw API response (exact JSON returned by POST ${(record.request && record.request.endpoint) || '/api/preflight/live'})`, record.response) +
@@ -2736,35 +2774,28 @@
     const out = [];
     out.push(
       '<div class="page-header">' +
-        '<div class="page-header-row"><div><span class="eyebrow">Reference examples</span><h1>Transaction Studio</h1></div>' +
+        '<div class="page-header-row"><div><span class="eyebrow">Advanced &middot; reference examples</span><h1>Transaction Studio</h1></div>' +
         '<div class="page-actions">' +
-        '<a class="btn btn-sm" href="#/preflight">Open Preflight Check</a>' +
         '<a class="btn btn-sm btn-ghost" href="#/docs/integration-examples">Integration examples docs</a>' +
         '</div></div>' +
-        '<p class="lede">Inspect the two verified ChallengeSponsor ReferenceApp test vectors recorded in this repository, copy a signed envelope, or hand one to Preflight Check. Studio never builds, signs, simulates or broadcasts a transaction &mdash; the signed envelope is the only preflight input.</p>' +
+        '<p class="lede">An advanced view of the two verified ReferenceApp test vectors: inspect the recorded evidence, copy a signed envelope, or hand one to Preflight Check. Not required &mdash; you can paste any signed envelope straight into <a href="#/preflight">Preflight Check</a>.</p>' +
         '</div>',
     );
     if (!cfg) out.push(resourceErrorHtml('GET /api/config', cfgR.error));
     out.push(
       '<div class="card card-emphasis">' +
         '<div class="card-head"><div><h2>Only verified call: <span class="mono">run(uint256)</span></h2>' +
-        '<div class="card-note">This repository contains no verified DEX, swap, liquidity or other contract template, so no other function or target is offered. Both recorded examples call <span class="mono">run(uint256)</span> on the ChallengeSponsor ReferenceApp; the selector applies to that function only.</div></div>' +
+        '<div class="card-note">No other function or target is verified in this repository. Both recorded examples call <span class="mono">run(uint256)</span> on the ChallengeSponsor ReferenceApp.</div></div>' +
         (selector ? `<span class="row">${codeChip(selector)}${chip('run(uint256)', 'info')}</span>` : '') +
         '</div>' +
         '<div class="fact-grid">' +
         factHtml('ReferenceApp target', target ? `<span class="mono break">${esc(target)}</span>` : '—', 'Configured allowed target from GET /api/config') +
-        factHtml('Verified function', '<span class="mono">run(uint256)</span>', 'Only call exercised by the recorded vectors') +
         factHtml('Function selector', selector ? `<span class="mono">${esc(selector)}</span>` : '—', 'First 4 bytes of keccak256("run(uint256)")') +
-        factHtml('Signed envelope size', byteSizes.length ? `${esc(byteSizes.map(String).join(' / '))} bytes${envelopeChars ? ` · ${esc(envelopeChars)} hex chars` : ''}` : '—', 'EIP-7702-style 0x53 envelope, hex encoded with 0x prefix') +
+        factHtml('Signed envelope size', byteSizes.length ? `${esc(byteSizes.map(String).join(' / '))} bytes${envelopeChars ? ` · ${esc(envelopeChars)} hex chars` : ''}` : '—', '0x53 envelope, hex encoded with 0x prefix') +
         factHtml('Transaction type', txType ? `<span class="mono">${esc(txType)}</span>` : '—', 'Sponsored transaction type from server configuration') +
         factHtml('Verified examples loaded', String(EXAMPLES.length), 'Generated from evidence/step2 by the repository script') +
         '</div>' +
-        '<div class="mt">' +
-        noticeHtml(
-          'info',
-          '<strong>The browser never builds, signs, simulates or broadcasts.</strong> Studio offers no calldata encoder, no parameter form, no wallet connection and no submit button. The only actions are reading the recorded data, copying an envelope string, and handing an envelope to Preflight Check in memory.',
-        ) +
-        '</div>' +
+        '<p class="xsmall muted mt">Studio never builds, signs, simulates or broadcasts; the signed envelope is the only preflight input.</p>' +
         '</div>',
     );
     out.push(
@@ -2780,29 +2811,31 @@
     out.push('</section>');
 
     out.push(
-      '<section class="section"><div class="grid grid-2">' +
-        '<div class="card"><div class="card-head"><h2>What Studio will not do</h2></div>' +
-        '<ul class="list-clean stack-sm">' +
-        '<li>Build a transaction, encode calldata, or edit a call, gas, fee, nonce or chain field. There is no in-app transaction builder.</li>' +
-        '<li>Connect a wallet, request keys, sign, simulate, submit or broadcast anything. Nothing on this page sends a transaction.</li>' +
-        '<li>Offer DEX, swap, liquidity, token-transfer or arbitrary-contract templates. No deployed pool or other contract is verified in this repository.</li>' +
-        '<li>Turn a recorded outcome into a promise about the future. <span class="mono">run(1)</span> was approved at one earlier block; <span class="mono">run(0)</span> stopped at gas because its target call reverts and remains <span class="mono">INCONCLUSIVE</span>.</li>' +
-        '</ul></div>' +
-        '<div class="card"><div class="card-head"><h2>From an example to a fresh verdict</h2></div>' +
-        '<ol class="steps">' +
-        '<li><div><strong>Use &amp; inspect the signed bytes</strong><span>Use in Preflight Check fills the envelope field in memory, or copy the envelope. You can also load either example directly from the Preflight Check form.</span></div></li>' +
-        '<li><div><strong>Choose mode, preset and chain profile</strong><span>Offline performs verification and policy evaluation with zero network I/O. Live (only when the operator enabled it) performs a read-only chain read pinned to one block.</span></div></li>' +
-        '<li><div><strong>Run preflight and read the engine result</strong><span>Offline returns a display state such as <span class="mono">POLICY_APPROVED</span>; live returns <span class="mono">APPROVED</span>, <span class="mono">REJECTED</span> or <span class="mono">INCONCLUSIVE</span>. Neither signs, submits or broadcasts.</span></div></li>' +
-        '<li><div><strong>Export the exact response</strong><span>Download the request metadata and exact API response as JSON, or copy it to the clipboard, entirely client-side.</span></div></li>' +
-        '</ol>' +
-        '<div class="page-actions mt">' +
-        '<a class="btn btn-sm btn-primary" href="#/preflight">Open Preflight Check</a>' +
-        '<a class="btn btn-sm btn-ghost" href="#/docs/sdk-usage">SDK usage</a>' +
-        '<a class="btn btn-sm btn-ghost" href="#/docs/preflight-workflow">Preflight workflow</a>' +
-        '<a class="btn btn-sm btn-ghost" href="#/docs/offline-vs-live">Offline vs live</a>' +
-        '</div>' +
-        '</div>' +
-        '</div></section>',
+      '<section class="section stack">' +
+        detailsCardHtml(
+          'What Studio will not do',
+          '<ul class="list-clean stack-sm">' +
+            '<li>Build a transaction, encode calldata, or edit a call, gas, fee, nonce or chain field. There is no in-app transaction builder.</li>' +
+            '<li>Connect a wallet, request keys, sign, simulate, submit or broadcast anything. Nothing on this page sends a transaction.</li>' +
+            '<li>Offer DEX, swap, liquidity, token-transfer or arbitrary-contract templates. No deployed pool or other contract is verified in this repository.</li>' +
+            '<li>Turn a recorded outcome into a promise about the future. <span class="mono">run(1)</span> was approved at one earlier block; <span class="mono">run(0)</span> stopped at gas because its target call reverts and remains <span class="mono">INCONCLUSIVE</span>.</li>' +
+            '</ul>',
+        ) +
+        detailsCardHtml(
+          'From an example to a fresh verdict',
+          '<ol class="steps">' +
+            '<li><div><strong>Use the signed bytes</strong><span>Use in Preflight Check fills the envelope field in memory, or copy the envelope. You can also load either example directly from the Preflight Check form.</span></div></li>' +
+            '<li><div><strong>Choose mode, preset and chain profile</strong><span>Offline performs verification and policy evaluation with zero network I/O. Live (only when the operator enabled it) performs a read-only chain read pinned to one block.</span></div></li>' +
+            '<li><div><strong>Check the transaction and read the engine result</strong><span>Offline returns a display state such as <span class="mono">POLICY_APPROVED</span>; live returns <span class="mono">APPROVED</span>, <span class="mono">REJECTED</span> or <span class="mono">INCONCLUSIVE</span>. Neither signs, submits or broadcasts.</span></div></li>' +
+            '<li><div><strong>Export the exact response</strong><span>Download the request metadata and exact API response as JSON, or copy it to the clipboard, entirely client-side.</span></div></li>' +
+            '</ol>' +
+            '<div class="page-actions mt">' +
+            '<a class="btn btn-sm btn-ghost" href="#/docs/sdk-usage">SDK usage</a>' +
+            '<a class="btn btn-sm btn-ghost" href="#/docs/preflight-workflow">Preflight workflow</a>' +
+            '<a class="btn btn-sm btn-ghost" href="#/docs/offline-vs-live">Offline vs live</a>' +
+            '</div>',
+        ) +
+        '</section>',
     );
     $('view').innerHTML = out.join('');
     scrollToTop();
@@ -2818,34 +2851,38 @@
     if (token !== state.renderSeq) return;
     const cfg = configData();
     const out = [];
+    const details = [];
     out.push(
       '<div class="page-header">' +
         '<div class="page-header-row"><div><span class="eyebrow">Evidence</span><h1>Analytics</h1></div>' +
         '<div class="page-actions">' +
-        '<a class="btn btn-sm" href="#/dashboard">Dashboard evidence</a>' +
         '<a class="btn btn-sm btn-ghost" href="#/docs/offline-vs-live">Offline vs live docs</a>' +
         '</div></div>' +
-        '<p class="lede">RAKSA keeps no usage analytics. This page explains why counters, rates, trends and charts are unavailable, then shows only verified recorded evidence: preflight decisions, external broadcasts, and point-in-time sponsor observations at pinned blocks.</p>' +
+        `<p class="lede">Recorded evidence from this repository: ${EXAMPLES.length} preflight decisions and ${BROADCASTS.length} external broadcasts. RAKSA is stateless, so usage counters, rates and charts are Unavailable rather than invented.</p>` +
         '</div>',
     );
 
     out.push(
-      '<section class="section"><div class="section-head"><h2>Usage metrics</h2><span class="section-sub">Stateless by design &middot; no counters, history or charts</span></div>' +
+      '<section class="section"><div class="section-head"><h2>At a glance</h2><span class="section-sub">Recorded evidence only &middot; not usage telemetry</span></div>' +
         '<div class="card">' +
         '<div class="fact-grid">' +
-        factHtml('Total preflights run', chip('Unavailable', 'warn')) +
-        factHtml('Approval / rejection rate', chip('Unavailable', 'warn')) +
-        factHtml('Time-series trends', chip('Unavailable', 'warn')) +
-        factHtml('Unique users / wallets', chip('Unavailable', 'warn')) +
-        factHtml('Stored result history', chip('Unavailable', 'warn')) +
-        factHtml('Latency or uptime statistics', chip('Unavailable', 'warn')) +
+        factHtml('Recorded preflight decisions', `<span class="mono">${EXAMPLES.length}</span>`, 'Fixed evidence sample, not a usage count') +
+        factHtml('Recorded external broadcasts', `<span class="mono">${BROADCASTS.length}</span>`, 'Executed outside RAKSA by the owner') +
+        factHtml('Total preflights run', chip('Unavailable', 'warn'), 'No result is stored, so nothing can be counted') +
+        factHtml('Approval / rejection rate', chip('Unavailable', 'warn'), 'No history exists to aggregate') +
+        factHtml('Time-series trends', chip('Unavailable', 'warn'), 'No time series is recorded') +
+        factHtml('Unique users / wallets', chip('Unavailable', 'warn'), 'No accounts, sessions or cookies exist') +
         '</div>' +
-        '<div class="mt">' +
-        noticeHtml(
-          'info',
-          '<strong>Why these are unavailable.</strong> RAKSA is a stateless, single-user local tool. Each <code>POST /api/preflight</code> or <code>POST /api/preflight/live</code> request is evaluated and returned to the caller; the server writes no database, log of results, cookie or analytics store, and this page writes nothing to browser storage. With no history there is nothing to count, average or plot, so this page deliberately renders <strong>no charts, counters, percentages or recent-activity feed</strong>. The tables below are labelled historical records read from generated repository evidence, not live telemetry.',
-        ) +
-        '</div></div></section>',
+        '<p class="small muted mt">Each preflight is evaluated and returned to the caller, then discarded &mdash; no database, log or browser storage is written. With no history there is nothing to count, average or plot, so no counter, percentage, trend or chart is shown. <a href="#/docs/offline-vs-live">Offline vs live preflight</a></p>' +
+        '</div></section>',
+    );
+
+    details.push(
+      detailsCardHtml(
+        'Why usage metrics are Unavailable',
+        '<p class="small">RAKSA is a stateless, single-user local tool. Each <code>POST /api/preflight</code> or <code>POST /api/preflight/live</code> request is evaluated and returned to the caller; the server writes no database, log of results, cookie or analytics store, and this page writes nothing to browser storage. The tables below are labelled historical records read from generated repository evidence, not live telemetry.</p>',
+        { sub: 'stateless by design' },
+      ),
     );
 
     out.push(
@@ -2862,17 +2899,13 @@
         `<span class="section-sub">${BROADCASTS.length} on-chain execution record${BROADCASTS.length === 1 ? '' : 's'} &middot; executed outside RAKSA</span></div>` +
         '<div class="card">' +
         broadcastsTableHtml() +
-        '<div class="mt">' +
-        noticeHtml(
-          'warn',
-          '<strong>Decisions are not executions.</strong> A preflight decision is what the engine answered about one signed envelope at one pinned block; RAKSA never signs, submits or broadcasts. The broadcasts above were signed and sent externally by the owner after explicit authorization, and RAKSA web only displays the recorded receipts. A preflight prediction and a later on-chain receipt are kept as separate records with separate block numbers.',
-        ) +
-        '</div></div></section>',
+        '<p class="xsmall muted mt-sm"><strong>Decisions are not executions.</strong> A preflight decision is what the engine answered about one signed envelope at one pinned block; RAKSA never signs, submits or broadcasts. These receipts were signed and sent externally by the owner and are kept as separate records with separate block numbers.</p>' +
+        '</div></section>',
     );
 
-    out.push(
-      '<section class="section"><div class="section-head"><h2>Evidence record reconciliation</h2><span class="section-sub">R17.2 vs R18.1 vs STEP2 &middot; existing records only</span></div>' +
-        '<div class="card">' +
+    details.push(
+      detailsCardHtml(
+        'Evidence record reconciliation (R17.2 vs R18.1 vs STEP2)',
         '<div class="table-wrap"><table class="table"><thead><tr><th>Record set</th><th>What it recorded</th><th>Execution records it contains</th><th>How it relates to the others</th></tr></thead><tbody>' +
         '<tr>' +
         '<td><strong>R17.2</strong><div class="xsmall muted">reports/R17.2/ONCHAIN_EVIDENCE.md</div></td>' +
@@ -2893,12 +2926,44 @@
         '<td>Executed later still, at a higher block than A/B/C. Its preflight decision (<span class="mono">INCONCLUSIVE</span> / <span class="mono">GAS_UNVERIFIABLE</span> at block 34,435,830) is kept as a separate decision record and is not rewritten by the receipt.</td>' +
         '</tr>' +
         '</tbody></table></div>' +
-        '<div class="mt">' +
+          '<div class="mt">' +
+          noticeHtml(
+            'info',
+            '<strong>Why these records look contradictory, and why they are not.</strong> R17.2 (and R18.0, which carried the same blocked state) describe a moment when no wallet-reuse authorization existed, so no transaction was signed or broadcast. R18.1 records the later, explicitly authorized broadcasts of A, B and C, and STEP2 Challenge 02 was executed later still. The records are chronological rather than conflicting: no transaction hash, block number or receipt status in one record disagrees with another, and none of the earlier records has been altered.',
+          ) +
+          '</div>',
+        { sub: 'existing records only &middot; chronological, not conflicting' },
+      ),
+    );
+
+    out.push(
+      '<section class="section"><div class="section-head"><h2>Decision record vs execution record</h2><span class="section-sub">Two different kinds of evidence</span></div>' +
+        '<div class="grid grid-2">' +
+        '<div class="card"><div class="card-head"><h2>Preflight decision</h2><span class="chip chip-info">off-chain</span></div>' +
+        kvHtml([
+          ['Question answered', 'Would this exact signed envelope be sponsored under the configured policy at one pinned block?'],
+          ['Outcome vocabulary', '<span class="mono">APPROVED</span> / <span class="mono">REJECTED</span> / <span class="mono">INCONCLUSIVE</span> (live); offline SDK display states such as <span class="mono">POLICY_APPROVED</span>.'],
+          ['What it proves', 'The engine\'s verdict from the returned evidence: verification, policy rules, sponsor reads and preview at that block.'],
+          ['What it never does', 'Sign, submit, broadcast or guarantee inclusion. <span class="mono">submitted: false</span>, <span class="mono">signed: false</span>, <span class="mono">broadcast: false</span>.'],
+          ['Recorded examples', 'run(1): <span class="mono">APPROVED</span> / <span class="mono">ALL_CHECKS_PASSED</span> at block 34,435,842. run(0): <span class="mono">INCONCLUSIVE</span> / <span class="mono">GAS_UNVERIFIABLE</span> at block 34,435,830.'],
+        ], { oneCol: true }) +
+        '</div>' +
+        '<div class="card"><div class="card-head"><h2>On-chain execution</h2><span class="chip chip-violet">external</span></div>' +
+        kvHtml([
+          ['Question answered', 'What happened when a transaction was actually included in a block?'],
+          ['Recorded fields', 'Receipt status <span class="mono">0x1</span> (success) or <span class="mono">0x0</span> (included and reverted), block number, gas used, transaction hash.'],
+          ['What it proves', 'Only what the recorded receipt says about that one transaction at that block; gas used is receipt data, not a preflight estimate.'],
+          ['Who broadcast', 'The owner, externally, after explicit authorization. Never the RAKSA web build.'],
+          ['Recorded examples', `A, B and C in blocks 34,421,069 / 34,421,113 / 34,421,140; plus Challenge 02 (run(0) bytes) included and reverted at block 34,436,810, where the sponsor paid and the sender paid nothing.`],
+        ], { oneCol: true }) +
+        '</div>' +
+        '</div>' +
+        '<div class="card card-tight mt">' +
         noticeHtml(
           'info',
-          '<strong>Why these records look contradictory, and why they are not.</strong> R17.2 (and R18.0, which carried the same blocked state) describe a moment when no wallet-reuse authorization existed, so no transaction was signed or broadcast. R18.1 records the later, explicitly authorized broadcasts of A, B and C, and STEP2 Challenge 02 was executed later still. The records are chronological rather than conflicting: no transaction hash, block number or receipt status in one record disagrees with another, and none of the earlier records has been altered. This page shows the R18.1 and STEP2 execution records and keeps the R17.2 zero-transaction statement as the historical status it was.',
+          '<strong>The recorded run(0) pair is the clearest illustration.</strong> The run(0) preflight decision was <span class="mono">INCONCLUSIVE</span> / <span class="mono">GAS_UNVERIFIABLE</span> at block 34,435,830 because gas estimation reverted. The same signed bytes were later broadcast externally as Challenge 02 and included with receipt status <span class="mono">0x0</span> at block 34,436,810, gas used 34,233. The preflight never claimed the transaction would succeed, and the execution record does not rewrite the preflight decision. The per-sender sponsor budget moved from 0.0185 PROS to 0.017 PROS across that external broadcast.',
         ) +
-        '</div></div></section>',
+        '</div></section>',
     );
 
     out.push(
@@ -2966,7 +3031,7 @@
       '<section class="section"><div class="section-head"><h2>Point-in-time sponsor observations</h2>' +
         '<span class="section-sub">Recorded snapshots at pinned blocks &middot; not current chain state</span></div>' +
         '<div class="card">' +
-        '<p class="small muted">The two recorded preflight runs each captured an ordered set of seven sponsor-state reads at one block. They are point-in-time observations only: no RPC call is made when this page renders, and nothing here should be read as the sponsor\'s present paused flag, allowlist, vault balance or remaining budget.</p>' +
+        '<p class="small muted">Each recorded run captured an ordered set of seven sponsor-state reads at one block. These are point-in-time observations only: no RPC call is made when this page renders, and nothing here is the sponsor\'s present paused flag, allowlist, vault balance or remaining budget.</p>' +
         '<div class="table-wrap mt"><table class="table table-compact"><thead><tr><th>Recorded run</th><th>Snapshot block</th><th>Block tag</th><th>Ordered sponsor reads</th><th>Outcome at that block</th></tr></thead><tbody>' +
         EXAMPLES.map((ex) => {
           const r = isObj(ex.recorded) ? ex.recorded : {};
@@ -2983,17 +3048,26 @@
         }).join('') +
         '</tbody></table></div>' +
         '</div>' +
-        '<div class="card mt">' +
-        `<div class="card-head"><h2>run(1) snapshot at block ${fmtInt(run1 && run1.recorded ? run1.recorded.blockNumber : null)}</h2>${run1 && run1.recorded && run1.recorded.blockTag ? codeChip(`blockTag ${run1.recorded.blockTag}`) : ''}</div>` +
-        snapshotHtml(run1) +
-        '<p class="xsmall muted mt-sm"><strong>Units:</strong> <code>remaining</code> is denominated in the sponsor quota denomination from configuration (PROS at the time of recording); <code>vault.lockedWei</code> and <code>pendingExitWei</code> are in wei of the chain\'s native gas token PHRS; <code>maxGasPriceWei</code> is shown in wei and gwei; <code>maxGasLimitPerTx</code> is in gas units. <strong>PHRS and PROS are different units</strong> and are never added or compared here.</p>' +
-        '<div class="mt">' +
-        noticeHtml(
-          'warn',
-          '<strong>What changed afterwards.</strong> These reads were recorded at block 34,435,842. The recorded run(0) snapshot at block 34,435,830 shows the same remaining budget of 18,500,000,000,000,000 wei (0.0185 PROS). After the external Challenge 02 broadcast (transaction <span class="mono break">0x7b30dce599051cb7273015b42a2915a22f209c4899056ef872ff93fa0bb1221c</span>, included and reverted at block 34,436,810, sponsor paid), the recorded per-sender remaining budget moved from 0.0185 PROS to 0.017 PROS. The vault locked balance recorded in these snapshots is 409,995,033,081,000,000,000 wei (409.995033081 PHRS), with maxGasPriceWei 20 gwei. All of these are historical observations at their pinned blocks, not a live reading of the sponsor now.',
+        '<div class="stack mt">' +
+        detailsCardHtml(
+          `run(1) snapshot at block ${fmtInt(run1 && run1.recorded ? run1.recorded.blockNumber : null)}`,
+          snapshotHtml(run1) +
+            '<p class="xsmall muted mt-sm"><strong>Units:</strong> <code>remaining</code> is denominated in the sponsor quota denomination from configuration (PROS at the time of recording); <code>vault.lockedWei</code> and <code>pendingExitWei</code> are in wei of the chain\'s native gas token PHRS; <code>maxGasPriceWei</code> is shown in wei and gwei; <code>maxGasLimitPerTx</code> is in gas units. <strong>PHRS and PROS are different units</strong> and are never added or compared here.</p>' +
+            '<div class="mt">' +
+            noticeHtml(
+              'warn',
+              '<strong>What changed afterwards.</strong> These reads were recorded at block 34,435,842. The recorded run(0) snapshot at block 34,435,830 shows the same remaining budget of 18,500,000,000,000,000 wei (0.0185 PROS). After the external Challenge 02 broadcast (transaction <span class="mono break">0x7b30dce599051cb7273015b42a2915a22f209c4899056ef872ff93fa0bb1221c</span>, included and reverted at block 34,436,810, sponsor paid), the recorded per-sender remaining budget moved from 0.0185 PROS to 0.017 PROS. The vault locked balance recorded in these snapshots is 409,995,033,081,000,000,000 wei (409.995033081 PHRS), with maxGasPriceWei 20 gwei. All of these are historical observations at their pinned blocks, not a live reading of the sponsor now.',
+            ) +
+            '</div>',
+          { sub: run1 && run1.recorded && run1.recorded.blockTag ? `blockTag ${esc(String(run1.recorded.blockTag))}` : 'recorded' },
         ) +
-        '</div>' +
-        (run0 ? '<div class="card card-tight mt"><div class="card-head"><h3>run(0) snapshot at block ' + fmtInt(run0.recorded ? run0.recorded.blockNumber : null) + '</h3>' + (run0.recorded && run0.recorded.blockTag ? codeChip('blockTag ' + run0.recorded.blockTag) : '') + '</div>' + snapshotHtml(run0) + '</div>' : '') +
+        (run0
+          ? detailsCardHtml(
+              `run(0) snapshot at block ${fmtInt(run0.recorded ? run0.recorded.blockNumber : null)}`,
+              snapshotHtml(run0),
+              { sub: run0.recorded && run0.recorded.blockTag ? `blockTag ${esc(String(run0.recorded.blockTag))}` : 'recorded' },
+            )
+          : '') +
         '</div></section>',
     );
 
@@ -3008,40 +3082,50 @@
       ['INVALID_TRANSACTION', 'Input was not a valid transaction envelope.'],
       ['INTERNAL_ERROR', 'The engine failed internally; no verdict exists.'],
     ];
-    out.push(
-      '<section class="section"><div class="section-head"><h2>Outcome and reason-code vocabulary</h2>' +
-        '<span class="section-sub">Only the engine\'s actual values &middot; full reference in Documentation</span></div>' +
-        '<div class="card">' +
+    details.push(
+      detailsCardHtml(
+        'Outcome and reason-code vocabulary',
         '<h3>Live preflight outcomes</h3>' +
-        '<div class="table-wrap mt-sm"><table class="table table-compact"><thead><tr><th>Outcome</th><th>Meaning</th><th>Recorded / returned example</th></tr></thead><tbody>' +
-        '<tr><td>' + outcomeBadge('APPROVED') + '</td><td>Every mandatory check passed at one pinned block. Nothing was signed or broadcast, and inclusion is not guaranteed.</td><td><span class="mono">ALL_CHECKS_PASSED</span> — recorded run(1) at block 34,435,842</td></tr>' +
-        '<tr><td>' + outcomeBadge('REJECTED') + '</td><td>Conclusive no for the configured policy at that pinned block. Not a statement that the transaction is invalid on chain.</td><td><span class="mono">POLICY_REJECTED</span> — e.g. live preflight with the <span class="mono">transfer-gas</span> preset</td></tr>' +
-        '<tr><td>' + outcomeBadge('INCONCLUSIVE') + '</td><td>Not an approval and not a denial: the evidence at this block was insufficient to decide.</td><td><span class="mono">GAS_UNVERIFIABLE</span> — recorded run(0) at block 34,435,830; <span class="mono">SPONSOR_ROLE_UNSUPPORTED</span> for a selectable role with no live read path</td></tr>' +
-        '</tbody></table></div>' +
-        '<h3 class="mt">Offline SDK display states</h3>' +
-        '<div class="table-wrap mt-sm"><table class="table table-compact"><thead><tr><th>displayState</th><th>Meaning</th></tr></thead><tbody>' +
-        offlineStates.map(([s, m]) => `<tr><td>${displayStateBadge(s)}</td><td>${esc(m)}</td></tr>`).join('') +
-        '</tbody></table></div>' +
-        '<p class="xsmall muted mt-sm">An offline policy approval is returned with <span class="mono">sdkOutcome: SUBMISSION_DISABLED</span> and <span class="mono">submitted: false</span>: this build injects no transport, so approval is a local verdict only. Per-check statuses use <span class="mono">PASS</span>, <span class="mono">FAIL</span>, <span class="mono">DELEGATED</span>, <span class="mono">UNAVAILABLE</span> and <span class="mono">INDETERMINATE</span>; <span class="mono">DELEGATED</span> (payer authorization handed to the sponsor preview) is not a failure, and <span class="mono">UNAVAILABLE</span> (for example sender activation) is not a pass. The complete closed sets and decision rule are documented in <a href="#/docs/statuses-and-reason-codes">Statuses &amp; reason codes</a> and <a href="#/docs/preflight-workflow">Preflight workflow</a>.</p>' +
-        '</div></section>',
+          '<div class="table-wrap mt-sm"><table class="table table-compact"><thead><tr><th>Outcome</th><th>Meaning</th><th>Recorded / returned example</th></tr></thead><tbody>' +
+          '<tr><td>' + outcomeBadge('APPROVED') + '</td><td>Every mandatory check passed at one pinned block. Nothing was signed or broadcast, and inclusion is not guaranteed.</td><td><span class="mono">ALL_CHECKS_PASSED</span> — recorded run(1) at block 34,435,842</td></tr>' +
+          '<tr><td>' + outcomeBadge('REJECTED') + '</td><td>Conclusive no for the configured policy at that pinned block. Not a statement that the transaction is invalid on chain.</td><td><span class="mono">POLICY_REJECTED</span> — e.g. live preflight with the <span class="mono">transfer-gas</span> preset</td></tr>' +
+          '<tr><td>' + outcomeBadge('INCONCLUSIVE') + '</td><td>Not an approval and not a denial: the evidence at this block was insufficient to decide.</td><td><span class="mono">GAS_UNVERIFIABLE</span> — recorded run(0) at block 34,435,830; <span class="mono">SPONSOR_ROLE_UNSUPPORTED</span> for a selectable role with no live read path</td></tr>' +
+          '</tbody></table></div>' +
+          '<h3 class="mt">Offline SDK display states</h3>' +
+          '<div class="table-wrap mt-sm"><table class="table table-compact"><thead><tr><th>displayState</th><th>Meaning</th></tr></thead><tbody>' +
+          offlineStates.map(([s, m]) => `<tr><td>${displayStateBadge(s)}</td><td>${esc(m)}</td></tr>`).join('') +
+          '</tbody></table></div>' +
+          '<p class="xsmall muted mt-sm">An offline policy approval is returned with <span class="mono">sdkOutcome: SUBMISSION_DISABLED</span> and <span class="mono">submitted: false</span>: this build injects no transport, so approval is a local verdict only. Per-check statuses use <span class="mono">PASS</span>, <span class="mono">FAIL</span>, <span class="mono">DELEGATED</span>, <span class="mono">UNAVAILABLE</span> and <span class="mono">INDETERMINATE</span>; <span class="mono">DELEGATED</span> (payer authorization handed to the sponsor preview) is not a failure, and <span class="mono">UNAVAILABLE</span> (for example sender activation) is not a pass. The complete closed sets and decision rule are documented in <a href="#/docs/statuses-and-reason-codes">Statuses &amp; reason codes</a> and <a href="#/docs/preflight-workflow">Preflight workflow</a>.</p>',
+        { sub: "only the engine's actual values &middot; full reference in Documentation" },
+      ),
     );
 
-    out.push(
-      '<section class="section"><div class="card card-tight"><div class="card-head"><h2>Reading these numbers honestly</h2></div>' +
+    details.push(
+      detailsCardHtml(
+        'Reading these numbers honestly',
         '<ul class="list-clean stack-sm">' +
-        '<li><strong>Fixed evidence sample, not statistics.</strong> Two recorded preflight decisions and four recorded external broadcasts cannot support rates, averages or trends, so none are computed or drawn.</li>' +
-        '<li><strong>Pinned blocks, not the present.</strong> Each value is labelled with the block at which it was observed. Chain state — sponsor paused flag, allowlists, vault, per-sender budget — may differ now.</li>' +
-        '<li><strong>Preflight is not inclusion.</strong> An <span class="mono">APPROVED</span> outcome at block N says every mandatory check passed at block N; it does not promise that a later transaction is mined, succeeds or is sponsored.</li>' +
-        '<li><strong>Gas figures have two sources.</strong> A preflight estimate (for example 29,022 gas for run(1)) is a node estimate at one block, not a guarantee. A receipt\'s gas used (for example 34,233 for Challenge 02) is recorded execution data.</li>' +
-        '<li><strong>Unknowns stay unknown.</strong> Sender activation and sponsor watermark were <span class="mono">UNKNOWN</span> in the recorded snapshots; no threshold was defined, so no comparison is shown.</li>' +
-        '<li><strong>Live results shown elsewhere are not analytics.</strong> A live preflight you run in Preflight Check is returned to your browser only, held in memory, and never added to this page.</li>' +
-        '</ul>' +
-        '<div class="page-actions mt">' +
+          '<li><strong>Fixed evidence sample, not statistics.</strong> Two recorded preflight decisions and four recorded external broadcasts cannot support rates, averages or trends, so none are computed or drawn.</li>' +
+          '<li><strong>Pinned blocks, not the present.</strong> Each value is labelled with the block at which it was observed. Chain state — sponsor paused flag, allowlists, vault, per-sender budget — may differ now.</li>' +
+          '<li><strong>Preflight is not inclusion.</strong> An <span class="mono">APPROVED</span> outcome at block N says every mandatory check passed at block N; it does not promise that a later transaction is mined, succeeds or is sponsored.</li>' +
+          '<li><strong>Gas figures have two sources.</strong> A preflight estimate (for example 29,022 gas for run(1)) is a node estimate at one block, not a guarantee. A receipt\'s gas used (for example 34,233 for Challenge 02) is recorded execution data.</li>' +
+          '<li><strong>Unknowns stay unknown.</strong> Sender activation and sponsor watermark were <span class="mono">UNKNOWN</span> in the recorded snapshots; no threshold was defined, so no comparison is shown.</li>' +
+          '<li><strong>Live results shown elsewhere are not analytics.</strong> A live preflight you run in Preflight Check is returned to your browser only, held in memory, and never added to this page.</li>' +
+          '</ul>',
+        { sub: 'limitations and reading rules' },
+      ),
+    );
+
+    out.push(`<section class="section stack">${details.join('')}</section>`);
+
+    out.push(
+      '<section class="section"><div class="card card-tight"><div class="row row-between">' +
+        '<div><strong>Related reference</strong><div class="small muted">The full vocabulary, statuses and security boundary are documented in Documentation.</div></div>' +
+        '<div class="page-actions">' +
         '<a class="btn btn-sm btn-ghost" href="#/docs/offline-vs-live">Offline vs live preflight</a>' +
         '<a class="btn btn-sm btn-ghost" href="#/docs/statuses-and-reason-codes">Statuses &amp; reason codes</a>' +
         '<a class="btn btn-sm btn-ghost" href="#/docs/security-model">Security model</a>' +
         '</div>' +
-        '</div></section>',
+        '</div></div></section>',
     );
 
     $('view').innerHTML = out.join('');
@@ -3067,18 +3151,11 @@
         '<button class="btn btn-sm" type="button" data-action="refresh">Refresh from server</button>' +
         '<a class="btn btn-sm btn-ghost" href="#/docs/installation">Installation docs</a>' +
         '</div></div>' +
-        '<p class="lede">An honest information centre for this build: package facts reported by the running server, the configured chain profile, and guidance for integrating the API, SDK and CLI locally. RAKSA is a local preflight tool &mdash; it has no application registry, deployment pipeline or uptime service to display.</p>' +
-        '</div>',
-    );
-    out.push(
-      '<div class="mt">' +
-        noticeHtml(
-          'info',
-          '<strong>There is no application registry in this build.</strong> No contracts or applications are deployed by the web console, no deployment records are tracked, and no deploy, rollback or restart controls exist. Everything below is either a fact reported by this running server (<code>GET /api/config</code>, <code>GET /api/health</code>), configuration from the repository, or static guidance.',
-        ) +
+        '<p class="lede">Build facts reported by the running server, the configured chain profile, and how to call this local tool. There is no application registry, deployment pipeline or uptime service in this build.</p>' +
         '</div>',
     );
 
+    const buildDetails = [];
     out.push(
       '<section class="section"><div class="section-head"><h2>This running build</h2>' +
         '<span class="section-sub">GET /api/config and GET /api/health &middot; local process facts</span></div>' +
@@ -3098,30 +3175,41 @@
         '<div class="fact-grid">' +
           factHtml('Package', `<span class="mono">${esc(dash(build.packageName))}@${esc(dash(build.packageVersion))}</span>`, 'build.packageName + build.packageVersion') +
           factHtml('Service', `<span class="mono">${esc(dash(build.service))}</span>`, 'HTTP service serving this page') +
-          factHtml('Submission protocol', `<span class="mono break">${esc(dash(sdk.submissionProtocol))}</span>`, 'sdk.submissionProtocol') +
           factHtml('Transaction type', `<span class="mono">${esc(dash(sdk.transactionType))}</span>`, 'Sponsored transaction type') +
-          factHtml('SDK Atlantic chain ID', `<span class="mono">${esc(dash(sdk.atlanticChainId))}</span>`, 'sdk.atlanticChainId') +
-          factHtml('Request body limit', esc(bytesText(limits.maxRequestBodyBytes)), 'limits.maxRequestBodyBytes - larger bodies are refused with 413') +
           factHtml('Live preflight', liveEnabled ? chip('Enabled · read-only', 'good') : chip('Disabled · opt-in via RAKSA_LIVE_PREFLIGHT=1', 'warn'), liveEnabled ? `Endpoint ${live.endpoint}` : 'POST /api/preflight/live is absent (404) while disabled') +
-          factHtml('Supported sponsor roles (live)', supported.length ? supported.map((r) => codeChip(r)).join(' ') : '—', 'Roles with a live read path') +
-          factHtml('Selectable sponsor roles', selectable.length ? selectable.map((r) => codeChip(r)).join(' ') : '—', 'Roles the live request accepts in sponsorRole') +
+          factHtml('Request body limit', esc(bytesText(limits.maxRequestBodyBytes)), 'limits.maxRequestBodyBytes - larger bodies are refused with 413') +
+          factHtml('SDK Atlantic chain ID', `<span class="mono">${esc(dash(sdk.atlanticChainId))}</span>`, 'sdk.atlanticChainId') +
         '</div>',
+      );
+      buildDetails.push(
+        detailsCardHtml(
+          'Submission protocol and live sponsor roles',
+          '<div class="fact-grid">' +
+            factHtml('Submission protocol', `<span class="mono break">${esc(dash(sdk.submissionProtocol))}</span>`, 'sdk.submissionProtocol') +
+            factHtml('Supported sponsor roles (live)', supported.length ? supported.map((r) => codeChip(r)).join(' ') : '—', 'Roles with a live read path') +
+            factHtml('Selectable sponsor roles', selectable.length ? selectable.map((r) => codeChip(r)).join(' ') : '—', 'Roles the live request accepts in sponsorRole') +
+            '</div>',
+          { sub: 'GET /api/config' },
+        ),
       );
       if (healthR.error) {
         out.push('<div class="mt">' + resourceErrorHtml('GET /api/health', healthR.error) + '</div>');
       } else if (isObj(healthR.data)) {
         const h = healthR.data;
-        out.push(
-          '<div class="mt">' +
+        buildDetails.push(
+          detailsCardHtml(
+            'Local API health',
             kvHtml([
               ['Process status', `<span class="chip ${h.status === 'ok' ? 'chip-good' : 'chip-warn'}">${esc(dash(h.status))}</span> <span class="muted xsmall">service ${esc(dash(h.service))}</span>`],
               ['Process uptime', `${esc(durationText(h.uptimeSeconds))} <span class="muted xsmall">uptimeSeconds: ${esc(dash(h.uptimeSeconds))} — local Node process time since start, not deployment or network uptime</span>`],
               ['Scope', `${codeChip(dash(h.scope))} <span class="muted xsmall">networkObserved: ${esc(boolText(h.networkObserved))} · sdkLoaded: ${esc(boolText(h.sdkLoaded))} — a statement about this process only</span>`],
-            ]) +
-            '</div>',
+            ]),
+            { sub: 'GET /api/health &middot; local process only' },
+          ),
         );
       }
     }
+    if (buildDetails.length) out.push(`<div class="stack mt">${buildDetails.join('')}</div>`);
     out.push('</div></section>');
 
     out.push(
@@ -3146,13 +3234,17 @@
             factHtml('ReferenceApp target', `<span class="mono break">${esc(dash(net.referenceApp))}</span>`) +
             '</div>' +
             '<div class="mt">' +
-            kvHtml([
-              ['Configured RPC endpoint', `<span class="mono break">${esc(dash(net.rpcUrl))}</span> <span class="muted xsmall">— contacted only by an opted-in live preflight, never on render</span>`],
-              ['Configured explorer URL', `<span class="mono break">${esc(dash(net.explorerUrl))}</span> <span class="muted xsmall">— shown as text; never contacted by this console</span>`],
-              ['Faucet sponsor address', `<span class="mono break">${esc(dash(sponsors.faucet))}</span>`],
-              ['Challenge sponsor address', `<span class="mono break">${esc(dash(sponsors.challenge))}</span>`],
-              ['Targeted sponsor address', `<span class="mono break">${esc(dash(sponsors.targeted))}</span>`],
-            ]) +
+            detailsCardHtml(
+              'Configured endpoints and sponsor addresses',
+              kvHtml([
+                ['Configured RPC endpoint', `<span class="mono break">${esc(dash(net.rpcUrl))}</span> <span class="muted xsmall">— contacted only by an opted-in live preflight, never on render</span>`],
+                ['Configured explorer URL', `<span class="mono break">${esc(dash(net.explorerUrl))}</span> <span class="muted xsmall">— shown as text; never contacted by this console</span>`],
+                ['Faucet sponsor address', `<span class="mono break">${esc(dash(sponsors.faucet))}</span>`],
+                ['Challenge sponsor address', `<span class="mono break">${esc(dash(sponsors.challenge))}</span>`],
+                ['Targeted sponsor address', `<span class="mono break">${esc(dash(sponsors.targeted))}</span>`],
+              ]),
+              { sub: 'repository configuration' },
+            ) +
             '</div></div>',
         );
       } else {
@@ -3185,39 +3277,12 @@
     out.push(
       '<section class="section"><div class="section-head"><h2>Integration guidance</h2>' +
         '<span class="section-sub">How to run and call this build locally</span></div>' +
-        '<div class="grid grid-2">' +
-        '<div class="card"><div class="card-head"><h2>1. Build and start</h2><span class="chip chip-info">local only</span></div>' +
-        codeBlockHtml('bash', 'npm run build\nnode dist/web/server.js') +
-        '<p class="small mt">Serves the console and the API on <code>http://127.0.0.1:4173</code> (loopback). Set <code>RAKSA_PORT</code> to change the port. Live preflight stays disabled — and <code>POST /api/preflight/live</code> returns 404 — unless the process is started with <code>RAKSA_LIVE_PREFLIGHT=1</code>:</p>' +
-        codeBlockHtml('bash', 'RAKSA_LIVE_PREFLIGHT=1 node dist/web/server.js') +
-        '<p class="xsmall muted mt-sm">Loopback binding is the default. Binding a routable interface is refused unless <code>RAKSA_ALLOW_REMOTE=1</code> is set; that is not recommended because the server has no authentication.</p>' +
-        '</div>' +
-        '<div class="card"><div class="card-head"><h2>2. HTTP endpoints</h2><span class="chip chip-info">five routes</span></div>' +
-        '<div class="table-wrap"><table class="table table-compact"><thead><tr><th>Method &amp; path</th><th>Purpose</th></tr></thead><tbody>' +
-        '<tr><td class="mono">GET /api/health</td><td>Local Node process status only; <code>scope: local-process-only</code>, <code>networkObserved: false</code>.</td></tr>' +
-        '<tr><td class="mono">GET /api/config</td><td>Server-owned build facts, chain profiles, policy presets, limits and live-preflight capability.</td></tr>' +
-        '<tr><td class="mono">GET /api/evidence</td><td>Static historical capture evidence; lists no on-chain executions by RAKSA.</td></tr>' +
-        '<tr><td class="mono">POST /api/preflight</td><td>Offline verification and policy evaluation. Zero network I/O.</td></tr>' +
-        '<tr><td class="mono">POST /api/preflight/live</td><td>Opt-in read-only chain read pinned to one block. 404 unless <code>RAKSA_LIVE_PREFLIGHT=1</code>.</td></tr>' +
-        '</tbody></table></div>' +
-        '<p class="xsmall muted mt-sm">Evaluation responses use <code>{ "ok": true, "result": … }</code>; errors use <code>{ "ok": false, "error": "CODE", "message": "…" }</code>. Documented limits: request body up to 2 MiB (413), 600 requests per 60 seconds (429) and 64 in-flight requests (503). Requests carrying members such as <code>sender</code> or <code>verdict</code> are refused with 400 <code>REFUSED_MEMBER</code>.</p>' +
-        '</div>' +
-        '</div>' +
-        '<div class="card mt"><div class="card-head"><h2>3. Call the preflight endpoints</h2><span class="section-sub">Copy the command; replace <code>0x&lt;hex&gt;</code> with a signed envelope</span></div>' +
+        '<div class="card"><div class="card-head"><h2>Call the preflight endpoints</h2><span class="section-sub">Copy the command; replace <code>0x&lt;hex&gt;</code> with a signed envelope</span></div>' +
         codeBlockHtml('bash', "curl -sS -X POST http://127.0.0.1:4173/api/preflight \\\n  -H 'Content-Type: application/json' \\\n  -d '{\"envelope\":\"0x<hex>\",\"policyPresetId\":\"standard\",\"chainProfileId\":\"atlantic\"}'") +
         codeBlockHtml('bash', "curl -sS -X POST http://127.0.0.1:4173/api/preflight/live \\\n  -H 'Content-Type: application/json' \\\n  -d '{\"envelope\":\"0x<hex>\",\"policyPresetId\":\"standard\",\"chainProfileId\":\"atlantic\",\"sponsorRole\":\"challenge\"}'") +
         '<p class="small muted mt">Offline evaluates the SDK policy preset locally. Live accepts <code>sponsorRole</code> and performs read-only chain reads; with <code>faucet</code> or <code>targeted</code> it answers honestly with <code>INCONCLUSIVE</code> / <code>SPONSOR_ROLE_UNSUPPORTED</code> because only <code>challenge</code> has a live read path. Neither endpoint signs, submits or broadcasts, and <code>result.submitted</code> is always <code>false</code>.</p>' +
         '</div>' +
-        '<div class="grid grid-2 mt">' +
-        '<div class="card"><div class="card-head"><h2>4. SDK and CLI</h2></div>' +
-        '<p class="small">Import the SDK from the package exports (<code>raksa</code>, <code>raksa/preflight</code>, <code>raksa/pharos-0x53</code> and other declared subpaths; 45 named exports in the root barrel) for in-process verification and preflight with your own read-only transport or policy files.</p>' +
-        '<p class="small">The built CLI is a separate Node entry point: <code>node dist/application/preflight/cli.js &lt;command&gt;</code> with commands <code>preflight</code>, <code>sign</code>, <code>submit</code> and <code>receipt</code>. <code>submit</code> broadcasts only when <code>--broadcast</code> is explicitly passed; without it nothing is sent. Neither the web console nor the HTTP API invokes <code>sign</code> or <code>submit</code>.</p>' +
-        '<div class="page-actions">' +
-        '<a class="btn btn-sm" href="#/docs/sdk-usage">SDK usage docs</a>' +
-        '<a class="btn btn-sm" href="#/docs/cli-usage">CLI usage docs</a>' +
-        '<a class="btn btn-sm btn-ghost" href="#/docs/integration-examples">Integration examples</a>' +
-        '</div></div>' +
-        '<div class="card"><div class="card-head"><h2>5. Security boundary</h2></div>' +
+        '<div class="card mt"><div class="card-head"><h2>Security boundary</h2><span class="chip chip-info">visible by design</span></div>' +
         '<ul class="list-clean stack-sm">' +
         '<li><strong>Local, single-user, no authentication.</strong> Do not expose the port to untrusted networks or put it behind an unauthenticated reverse proxy.</li>' +
         '<li><strong>Strict browser CSP.</strong> Scripts and styles come only from this origin; there are no inline scripts, inline handlers or inline style attributes, and no third-party requests.</li>' +
@@ -3226,20 +3291,56 @@
         '</ul>' +
         '<div class="page-actions mt-sm"><a class="btn btn-sm btn-ghost" href="#/docs/security-model">Security model docs</a></div>' +
         '</div>' +
+        '<div class="stack mt">' +
+        detailsCardHtml(
+          'Build and start',
+          codeBlockHtml('bash', 'npm run build\nnode dist/web/server.js') +
+            '<p class="small mt">Serves the console and the API on <code>http://127.0.0.1:4173</code> (loopback). Set <code>RAKSA_PORT</code> to change the port. Live preflight stays disabled — and <code>POST /api/preflight/live</code> returns 404 — unless the process is started with <code>RAKSA_LIVE_PREFLIGHT=1</code>:</p>' +
+            codeBlockHtml('bash', 'RAKSA_LIVE_PREFLIGHT=1 node dist/web/server.js') +
+            '<p class="xsmall muted mt-sm">Loopback binding is the default. Binding a routable interface is refused unless <code>RAKSA_ALLOW_REMOTE=1</code> is set; that is not recommended because the server has no authentication.</p>',
+          { sub: 'local only' },
+        ) +
+        detailsCardHtml(
+          'HTTP endpoints',
+          '<div class="table-wrap"><table class="table table-compact"><thead><tr><th>Method &amp; path</th><th>Purpose</th></tr></thead><tbody>' +
+            '<tr><td class="mono">GET /api/health</td><td>Local Node process status only; <code>scope: local-process-only</code>, <code>networkObserved: false</code>.</td></tr>' +
+            '<tr><td class="mono">GET /api/config</td><td>Server-owned build facts, chain profiles, policy presets, limits and live-preflight capability.</td></tr>' +
+            '<tr><td class="mono">GET /api/evidence</td><td>Static historical capture evidence; lists no on-chain executions by RAKSA.</td></tr>' +
+            '<tr><td class="mono">POST /api/preflight</td><td>Offline verification and policy evaluation. Zero network I/O.</td></tr>' +
+            '<tr><td class="mono">POST /api/preflight/live</td><td>Opt-in read-only chain read pinned to one block. 404 unless <code>RAKSA_LIVE_PREFLIGHT=1</code>.</td></tr>' +
+            '</tbody></table></div>' +
+            '<p class="xsmall muted mt-sm">Evaluation responses use <code>{ "ok": true, "result": … }</code>; errors use <code>{ "ok": false, "error": "CODE", "message": "…" }</code>. Documented limits: request body up to 2 MiB (413), 600 requests per 60 seconds (429) and 64 in-flight requests (503). Requests carrying members such as <code>sender</code> or <code>verdict</code> are refused with 400 <code>REFUSED_MEMBER</code>.</p>',
+          { sub: 'five routes' },
+        ) +
+        detailsCardHtml(
+          'SDK and CLI',
+          '<p class="small">Import the SDK from the package exports (<code>raksa</code>, <code>raksa/preflight</code>, <code>raksa/pharos-0x53</code> and other declared subpaths; 45 named exports in the root barrel) for in-process verification and preflight with your own read-only transport or policy files.</p>' +
+            '<p class="small">The built CLI is a separate Node entry point: <code>node dist/application/preflight/cli.js &lt;command&gt;</code> with commands <code>preflight</code>, <code>sign</code>, <code>submit</code> and <code>receipt</code>. <code>submit</code> broadcasts only when <code>--broadcast</code> is explicitly passed; without it nothing is sent. Neither the web console nor the HTTP API invokes <code>sign</code> or <code>submit</code>.</p>' +
+            '<div class="page-actions">' +
+            '<a class="btn btn-sm" href="#/docs/sdk-usage">SDK usage docs</a>' +
+            '<a class="btn btn-sm" href="#/docs/cli-usage">CLI usage docs</a>' +
+            '<a class="btn btn-sm btn-ghost" href="#/docs/integration-examples">Integration examples</a>' +
+            '</div>',
+          { sub: 'in-process and CLI usage' },
+        ) +
         '</div></section>',
     );
 
     out.push(
-      '<section class="section"><div class="section-head"><h2>Not available in this build</h2>' +
-        '<span class="section-sub">Explicit Unavailable instead of invented deployment data</span></div>' +
-        '<div class="fact-grid">' +
-        factHtml('Application registry', chip('Unavailable', 'warn'), 'No registry of apps, contracts or deployments exists in this repository.') +
-        factHtml('Deployment history', chip('Unavailable', 'warn'), 'No deployment events are recorded or shown.') +
-        factHtml('Uptime monitoring / SLA', chip('Unavailable', 'warn'), 'The health endpoint reports local Node process time only; there is no monitoring or alerting.') +
-        factHtml('Version registry', chip('Unavailable', 'warn'), 'The only version shown is this server build\'s own package version from GET /api/config.') +
-        factHtml('Hosted / remote endpoint', chip('Unavailable', 'warn'), 'A local tool bound to loopback by default; no hosted service is documented or assumed.') +
-        factHtml('Deploy, rollback or restart controls', chip('Unavailable', 'warn'), 'The console cannot deploy, stop or restart the server; manage the Node process from its terminal.') +
-        '</div></section>',
+      '<section class="section stack">' +
+        detailsCardHtml(
+          'Not available in this build',
+          '<div class="fact-grid">' +
+            factHtml('Application registry', chip('Unavailable', 'warn'), 'No registry of apps, contracts or deployments exists in this repository.') +
+            factHtml('Deployment history', chip('Unavailable', 'warn'), 'No deployment events are recorded or shown.') +
+            factHtml('Uptime monitoring / SLA', chip('Unavailable', 'warn'), 'The health endpoint reports local Node process time only; there is no monitoring or alerting.') +
+            factHtml('Version registry', chip('Unavailable', 'warn'), 'The only version shown is this server build\'s own package version from GET /api/config.') +
+            factHtml('Hosted / remote endpoint', chip('Unavailable', 'warn'), 'A local tool bound to loopback by default; no hosted service is documented or assumed.') +
+            factHtml('Deploy, rollback or restart controls', chip('Unavailable', 'warn'), 'The console cannot deploy, stop or restart the server; manage the Node process from its terminal.') +
+            '</div>',
+          { sub: 'explicit Unavailable instead of invented deployment data' },
+        ) +
+        '</section>',
     );
 
     out.push(
@@ -3277,14 +3378,14 @@
         '<button class="btn btn-sm" type="button" data-action="refresh">Refresh from server</button>' +
         '<a class="btn btn-sm btn-ghost" href="#/docs/chain-configuration">Chain configuration docs</a>' +
         '</div></div>' +
-        '<p class="lede">A read-only viewer for the configuration owned by the RAKSA server and repository: network profiles, real RPC and explorer URLs, chain IDs, the four policy presets with their actual values, and the ChallengeSponsor limits recorded in evidence. There are no editable fields and no Save, Reset or Test Connection controls.</p>' +
+        '<p class="lede">Read-only view of the configuration owned by the RAKSA server and repository: chain profile, policy presets and ChallengeSponsor limits. There are no editable fields and no Save, Reset or Test Connection controls.</p>' +
         '</div>',
     );
     out.push(
       '<div class="mt">' +
         noticeHtml(
           'info',
-          '<strong>Read-only by design.</strong> Values on this page come from <code>GET /api/config</code> (server configuration, no network I/O) or are explicitly labelled as recorded evidence. Changing configuration means editing the repository configuration and restarting the local server. This build has no settings API, no API keys, no login and no in-app connection test.',
+          '<strong>Read-only by design.</strong> Values come from <code>GET /api/config</code> (server configuration, no network I/O) or are explicitly labelled as recorded evidence. Changing configuration means editing the repository configuration and restarting the local server. This build has no settings API, no API keys, no login and no in-app connection test.',
         ) +
         '</div>',
     );
@@ -3302,6 +3403,7 @@
     const quotaSym = net && net.sponsorQuotaDenomination ? String(net.sponsorQuotaDenomination) : 'PROS';
 
     /* Network & tokens */
+    const settingsDetails = [];
     out.push(
       '<section class="section"><div class="section-head"><h2>Network &amp; tokens</h2>' +
         '<span class="section-sub">Configured chain profile &middot; no network I/O on render</span></div>',
@@ -3326,20 +3428,26 @@
             `<strong>${esc(nativeSym)} is not ${esc(quotaSym)}.</strong> <code>${esc(nativeSym)}</code> is the chain's native gas token — gas prices, value and vault balances are denominated in it. <code>${esc(quotaSym)}</code> is the denomination of the ChallengeSponsor per-sender sponsor quota. They are different units; this console never adds, converts or compares one against the other.`,
           ) +
           '</div>' +
-          '<div class="mt">' +
+          '</div>',
+      );
+      settingsDetails.push(
+        detailsCardHtml(
+          'RPC, explorer and sponsor addresses',
           kvHtml([
             ['RPC URL', `<span class="mono break">${esc(dash(net.rpcUrl))}</span> <span class="muted xsmall">— configured; contacted only by an opted-in live preflight</span>`],
             ['Explorer URL', `<span class="mono break">${esc(dash(net.explorerUrl))}</span> <span class="muted xsmall">— configured; never contacted by this console</span>`],
             ['Faucet sponsor', `<span class="mono break">${esc(dash(sponsors.faucet))}</span>`],
             ['Challenge sponsor', `<span class="mono break">${esc(dash(sponsors.challenge))}</span>`],
             ['Targeted sponsor', `<span class="mono break">${esc(dash(sponsors.targeted))}</span>`],
-          ]) +
-          '</div></div>',
+          ]),
+          { sub: 'network.sponsorAddresses' },
+        ),
       );
       const configured = Array.isArray(net.configuredValues) ? net.configuredValues : [];
-      out.push(
-        '<div class="card mt"><div class="card-head"><h2>Configured values</h2><span class="section-sub">network.configuredValues from GET /api/config</span></div>' +
-          (configured.length
+      settingsDetails.push(
+        detailsCardHtml(
+          'Configured values',
+          configured.length
             ? '<div class="table-wrap"><table class="table table-compact"><thead><tr><th>Label</th><th>Value</th><th>Note</th></tr></thead><tbody>' +
               configured
                 .map(
@@ -3352,13 +3460,15 @@
                 )
                 .join('') +
               '</tbody></table></div>'
-            : '<p class="small muted">No configuredValues were returned.</p>') +
-          '</div>',
+            : '<p class="small muted">No configuredValues were returned.</p>',
+          { sub: 'network.configuredValues from GET /api/config' },
+        ),
       );
     }
     const profiles = Array.isArray(cfg.chainProfiles) ? cfg.chainProfiles : [];
-    out.push(
-      '<div class="card mt"><div class="card-head"><h2>Chain profiles</h2><span class="section-sub">chainProfiles &middot; selectable as <code>chainProfileId</code></span></div>' +
+    settingsDetails.push(
+      detailsCardHtml(
+        'Chain profiles',
         (profiles.length
           ? '<div class="table-wrap"><table class="table table-compact"><thead><tr><th>ID</th><th>Label</th><th>Chain ID</th><th>Baseline</th><th>Description</th></tr></thead><tbody>' +
             profiles
@@ -3375,8 +3485,11 @@
               .join('') +
             '</tbody></table></div>'
           : '<p class="small muted">No chain profiles were returned.</p>') +
-        '</div>',
+          '<p class="xsmall muted mt-sm">Only the <code>atlantic</code> profile reflects real Pharos Atlantic sponsorship eligibility. <code>local-test</code> (chain 1337) exercises the pipeline only.</p>',
+        { sub: 'selectable as chainProfileId' },
+      ),
     );
+    if (settingsDetails.length) out.push(`<div class="stack mt">${settingsDetails.join('')}</div>`);
     out.push('</section>');
 
     /* Policy presets */
@@ -3398,7 +3511,7 @@
                 '<div class="card-head"><div><h2>' + esc(dash(preset.label)) + ' <span class="mono muted small">' + esc(dash(preset.id)) + '</span></h2>' +
                 '<div class="card-note">' + esc(dash(preset.description)) + '</div></div>' +
                 '<div class="row">' + codeChip('policyPresetId: ' + dash(preset.id)) + chip('evaluationMode: ' + dash(preset.evaluationMode), 'info') + chip(rules.length + (rules.length === 1 ? ' rule' : ' rules'), 'neutral') + '</div></div>' +
-                rulesTableHtml(rules) +
+                detailsCardHtml('Rule values', rulesTableHtml(rules), { sub: `${rules.length} configured rule${rules.length === 1 ? '' : 's'}` }) +
                 '</div>'
               );
             })
@@ -3423,14 +3536,9 @@
         '<div class="card">' +
           '<div class="fact-grid">' +
           factHtml('Enabled', enabled ? chip('Enabled', 'good') : chip('Disabled', 'warn'), 'Set RAKSA_LIVE_PREFLIGHT=1 before starting the server') +
+          factHtml('Read-only', boolChip(live.readOnly)) +
           factHtml('Endpoint', live.endpoint ? `<span class="mono">${esc(live.endpoint)}</span>` : '— (absent while disabled)', enabled ? 'POST endpoint for the read-only live preflight' : 'POST /api/preflight/live answers 404 while disabled') +
           factHtml('Target chain ID', `<span class="mono">${esc(dash(live.chainId))}</span>`) +
-          factHtml('Read-only', boolChip(live.readOnly)) +
-          factHtml('Supported sponsor roles', supported.length ? supported.map((r) => codeChip(r)).join(' ') : '—', 'Roles with a live read path') +
-          factHtml('Selectable sponsor roles', selectable.length ? selectable.map((r) => codeChip(r)).join(' ') : '—', 'Accepted in sponsorRole; unsupported ones return INCONCLUSIVE / SPONSOR_ROLE_UNSUPPORTED') +
-          '</div>' +
-          '<div class="mt">' +
-          kvHtml([['RPC URL used by live preflight', `<span class="mono break">${esc(dash(live.rpcUrl))}</span>`]]) +
           '</div>' +
           '<div class="mt">' +
           (enabled
@@ -3442,6 +3550,19 @@
                 'warn',
                 '<strong>Live preflight is disabled.</strong> <code>POST /api/preflight/live</code> returns 404 until the server process is started with <code>RAKSA_LIVE_PREFLIGHT=1</code>. Offline <code>POST /api/preflight</code> remains available with zero network I/O.',
               )) +
+          '</div>' +
+          '<div class="mt">' +
+          detailsCardHtml(
+            'Sponsor roles and RPC endpoint',
+            '<div class="fact-grid">' +
+              factHtml('Supported sponsor roles', supported.length ? supported.map((r) => codeChip(r)).join(' ') : '—', 'Roles with a live read path') +
+              factHtml('Selectable sponsor roles', selectable.length ? selectable.map((r) => codeChip(r)).join(' ') : '—', 'Accepted in sponsorRole; unsupported ones return INCONCLUSIVE / SPONSOR_ROLE_UNSUPPORTED') +
+              '</div>' +
+              '<div class="mt">' +
+              kvHtml([['RPC URL used by live preflight', `<span class="mono break">${esc(dash(live.rpcUrl))}</span>`]]) +
+              '</div>',
+            { sub: 'livePreflight from GET /api/config' },
+          ) +
           '</div></div>',
       );
     }
@@ -3482,10 +3603,14 @@
         '</div>' +
         (isObj(vault)
           ? '<div class="mt">' +
-            kvHtml([
-              ['pendingExitWei (recorded)', vault.pendingExitWei !== undefined ? weiAmountHtml(vault.pendingExitWei, nativeSym) : '—'],
-              ['exitReadyBlock (recorded)', vault.exitReadyBlock !== undefined ? fmtInt(vault.exitReadyBlock) : '—'],
-            ]) +
+            detailsCardHtml(
+              'Vault exit state (recorded)',
+              kvHtml([
+                ['pendingExitWei (recorded)', vault.pendingExitWei !== undefined ? weiAmountHtml(vault.pendingExitWei, nativeSym) : '—'],
+                ['exitReadyBlock (recorded)', vault.exitReadyBlock !== undefined ? fmtInt(vault.exitReadyBlock) : '—'],
+              ]),
+              { sub: 'run(1) snapshot' },
+            ) +
             '</div>'
           : '') +
         '</div></section>',
@@ -3497,21 +3622,25 @@
         '<span class="section-sub">Local single-user server &middot; no keys, no login</span></div>' +
         '<div class="card">' +
         '<div class="fact-grid">' +
-        factHtml('Max request body', esc(bytesText(limits.maxRequestBodyBytes)), 'limits.maxRequestBodyBytes from GET /api/config; larger requests get 413') +
-        factHtml('HTTP endpoints', '5', 'GET /api/health, GET /api/config, GET /api/evidence, POST /api/preflight, POST /api/preflight/live') +
         factHtml('Authentication', chip('None', 'warn'), 'Loopback-bound local tool for a single operator; do not expose it to untrusted networks') +
         factHtml('API keys / tokens', chip('Unavailable', 'warn'), 'This build has no API key or token mechanism, so none can be shown or created') +
+        factHtml('Max request body', esc(bytesText(limits.maxRequestBodyBytes)), 'limits.maxRequestBodyBytes from GET /api/config; larger requests get 413') +
+        factHtml('HTTP endpoints', '5', 'GET /api/health, GET /api/config, GET /api/evidence, POST /api/preflight, POST /api/preflight/live') +
         factHtml('Rate limit (documented)', '<span class="mono">600</span> requests / 60 s', 'API reference: exceeding it returns 429 RATE_LIMITED with Retry-After') +
         factHtml('Concurrency (documented)', '<span class="mono">64</span> in-flight requests', 'API reference: excess returns 503 SERVER_BUSY with Retry-After') +
         '</div>' +
         '<div class="mt">' +
-        kvHtml([
-          ['GET /api/health', 'Local Node process only — <code>scope: local-process-only</code>, <code>networkObserved: false</code>'],
-          ['GET /api/config', 'Server-owned configuration; no network I/O, no observed chain state'],
-          ['GET /api/evidence', 'Static historical capture evidence; <code>onChainExecutions: []</code>'],
-          ['POST /api/preflight', 'Offline verification and policy evaluation; zero network I/O'],
-          ['POST /api/preflight/live', live && live.enabled === true ? 'Enabled, read-only, pinned to one block' : 'Disabled in this server process — opt in with <code>RAKSA_LIVE_PREFLIGHT=1</code>'],
-        ]) +
+        detailsCardHtml(
+          'What each endpoint does',
+          kvHtml([
+            ['GET /api/health', 'Local Node process only — <code>scope: local-process-only</code>, <code>networkObserved: false</code>'],
+            ['GET /api/config', 'Server-owned configuration; no network I/O, no observed chain state'],
+            ['GET /api/evidence', 'Static historical capture evidence; <code>onChainExecutions: []</code>'],
+            ['POST /api/preflight', 'Offline verification and policy evaluation; zero network I/O'],
+            ['POST /api/preflight/live', live && live.enabled === true ? 'Enabled, read-only, pinned to one block' : 'Disabled in this server process — opt in with <code>RAKSA_LIVE_PREFLIGHT=1</code>'],
+          ]),
+          { sub: 'five routes' },
+        ) +
         '</div>' +
         '<div class="page-actions mt"><a class="btn btn-sm btn-ghost" href="#/docs/api-reference">API reference</a><a class="btn btn-sm btn-ghost" href="#/docs/policy-presets">Policy presets</a></div>' +
         '</div></section>',
@@ -3519,17 +3648,20 @@
 
     /* Deliberately unavailable */
     out.push(
-      '<section class="section"><div class="section-head"><h2>Not available in Settings</h2>' +
-        '<span class="section-sub">No editable fields, no Save, Reset or Test Connection controls</span></div>' +
-        '<div class="fact-grid">' +
-        factHtml('Editable settings', chip('Unavailable by design', 'warn'), 'Configuration is owned by the server/repository; there is no settings write API.') +
-        factHtml('Save / Reset controls', chip('Not provided', 'warn'), 'Nothing on this page can change server state, so no Save or Reset button exists.') +
-        factHtml('Test Connection', chip('Not provided', 'warn'), 'There is no in-app RPC connection test; only a live preflight you explicitly run contacts the RPC endpoint, read-only.') +
-        factHtml('Notifications / alerts', chip('Unavailable', 'warn'), 'No notification preferences, webhooks, email or alert channels exist in this build.') +
-        factHtml('Configuration history / audit log', chip('Unavailable', 'warn'), 'Configuration changes are not versioned or logged by this tool.') +
-        factHtml('API keys / login / users', chip('Unavailable', 'warn'), 'No accounts, roles, sessions or API keys exist.') +
-        '</div>' +
-        '<p class="xsmall muted mt-sm">To change configuration, edit the repository configuration and restart the local server process. See <a href="#/docs/chain-configuration">Chain configuration</a> and <a href="#/docs/installation">Installation &amp; setup</a>.</p>' +
+      '<section class="section stack">' +
+        detailsCardHtml(
+          'Not available in Settings',
+          '<div class="fact-grid">' +
+            factHtml('Editable settings', chip('Unavailable by design', 'warn'), 'Configuration is owned by the server/repository; there is no settings write API.') +
+            factHtml('Save / Reset controls', chip('Not provided', 'warn'), 'Nothing on this page can change server state, so no Save or Reset button exists.') +
+            factHtml('Test Connection', chip('Not provided', 'warn'), 'There is no in-app RPC connection test; only a live preflight you explicitly run contacts the RPC endpoint, read-only.') +
+            factHtml('Notifications / alerts', chip('Unavailable', 'warn'), 'No notification preferences, webhooks, email or alert channels exist in this build.') +
+            factHtml('Configuration history / audit log', chip('Unavailable', 'warn'), 'Configuration changes are not versioned or logged by this tool.') +
+            factHtml('API keys / login / users', chip('Unavailable', 'warn'), 'No accounts, roles, sessions or API keys exist.') +
+            '</div>' +
+            '<p class="xsmall muted mt-sm">To change configuration, edit the repository configuration and restart the local server process. See <a href="#/docs/chain-configuration">Chain configuration</a> and <a href="#/docs/installation">Installation &amp; setup</a>.</p>',
+          { sub: 'no editable fields, no Save, Reset or Test Connection controls' },
+        ) +
         '</section>',
     );
 
@@ -3706,12 +3838,12 @@
     const next = idx < DOCS.length - 1 ? DOCS[idx + 1] : null;
     $('view').innerHTML =
       '<div class="page-header">' +
-      '<div class="page-header-row"><div><span class="eyebrow">Documentation</span></div>' +
+      '<div class="page-header-row"><div><span class="eyebrow">Reference</span><h1>Documentation</h1></div>' +
       '<div class="page-actions">' +
       `<button class="btn btn-sm" type="button" id="docs-open-search">${ICONS.search}<span>Search docs</span><kbd>Ctrl</kbd><kbd>K</kbd></button>` +
       '<a class="btn btn-sm btn-ghost" href="#/preflight">Preflight Check</a>' +
       '</div></div>' +
-      '<p class="lede">Static reference documentation bundled with this build: SDK, CLI, preflight pipeline, API, policy presets, chain configuration, security model and troubleshooting. No API request is made to render an article.</p>' +
+      `<p class="lede">${DOCS.length} static articles bundled with this build &mdash; SDK, CLI, preflight pipeline, API, policy, chain configuration, security and troubleshooting. No API request is made to render an article.</p>` +
       '</div>' +
       docsSelectHtml(slug) +
       '<div class="docs-layout">' +
