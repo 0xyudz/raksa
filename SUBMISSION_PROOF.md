@@ -4,7 +4,7 @@
 - **Secret Scan**: Passed — no configured key or private-key assignment is present in this file or in any committed evidence artifact; `.env` is gitignored and was never staged.
 - **Attribution Method**: Per-transaction `0x53` envelope, `receipt.gasUsed * effectiveGasPrice`, sender balance delta, and decoded payer logs (independent of shared Vault balance noise).
 - **Baseline commit**: `5f065eb8f992502f836e3ec35d4305a2102b1e63` (`main`, UI frozen)
-- **Final evidence commit**: `389620ae2f57d4e002a36dd4930d870b1316f342` (`main`) — adds `evidence/final/` and this file
+- **Evidence commit**: `389620ae2f57d4e002a36dd4930d870b1316f342` (`main`) — the commit that adds `evidence/final/` and this file
 - **Generated**: 2026-12-17
 
 > **Honest scope.** This file is compiled from artifacts that exist in this
