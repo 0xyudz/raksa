@@ -1,0 +1,221 @@
+{
+  "capturedAt": "2026-12-17T16:40:15.737Z",
+  "purpose": "Exact official commands and expected quota/sender cost for each missing evidence item, with the wallet-safety gate that blocks broadcast.",
+  "readOnly": true,
+  "broadcast": false,
+  "kit": {
+    "tag": "v0.20.0",
+    "commit": "9e5d8d65ab04525ca082cc3f1d99bc3fba689e9d"
+  },
+  "walletSafety": {
+    "status": "UNRESOLVED",
+    "reason": "Earlier accidental exposure of the A/B/C private keys is recorded in this project. No organizer confirmation of reuse-as-is or of key rotation is on record (ORGANIZER_UNBLOCKING_CHECKLIST.md Decision 1; reports/R17.2/CHALLENGE_01.md).",
+    "consequence": "Broadcast is forbidden until the organizer answers. Read-only and dry-run work is unaffected.",
+    "keysPrintedOrCopied": false,
+    "kitEnvFileCreated": false,
+    "addressesInspectedWithoutKeyExposure": {
+      "A": "0xEE860B6c3bc592459f3566dfBCC376CC057330Bc",
+      "B": "0x1ECF2e86407315b01D9F6FE78376852b9D8dF5b4",
+      "C": "0xDF25bca3F4F3E5DC05e5aA76C7F2955a344cC81E"
+    }
+  },
+  "preconditionsVerifiedReadOnly": {
+    "sponsorIsChallengeSponsor": true,
+    "challengeSponsor": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+    "paused": false,
+    "allowedTarget": "0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983",
+    "allowedSelector": "0xa444f5e9",
+    "maxGasLimitPerTx": "300000",
+    "vaultLockedWei": "409988421987000000000",
+    "vaultMaxGasPriceWei": "20000000000",
+    "kitMaxFeePerGasWei": "10000000000",
+    "maxFeeWithinVaultCap": true,
+    "gasLimitWithinSponsorCap": {
+      "declineGasLimit": true,
+      "aRevertGasLimit": true,
+      "bControlGasLimit": true
+    },
+    "budgetBeforeWei": {
+      "A": "17000000000000000",
+      "B": "8500000000000000",
+      "C": "0"
+    },
+    "senderBalancesWei": {
+      "A": "19979000000000000",
+      "B": "19979000000000000",
+      "C": "19950388000000000"
+    },
+    "nonces": {
+      "A": "3",
+      "B": "2",
+      "C": "2"
+    },
+    "validBControlAlreadyExists": {
+      "txHash": "0xb9dfb9b8c37db4b2bc0698c1a7148c7501e8f3e936cb907c43d581212ec3b24d",
+      "block": "34421113",
+      "status": "0x1",
+      "type": "0x53",
+      "senderDeltaWei": "0",
+      "receiptStillReadsClean": true,
+      "kitIsCleanControl": true,
+      "warning": "The kit reuses ONLY its own evidence/b-control.json, which does not exist in the kit workspace. A --broadcast run would therefore send a NEW B control (obtainBControl -> reused: false), spending another 5.3477e14 wei of B budget. Do not pass --fresh-control. To avoid a duplicate, seed the kit file from the existing receipt first (see bControlSeedingRecipe)."
+    }
+  },
+  "bControlSeedingRecipe": {
+    "why": "obtainBControl() re-reads the receipt from chain and requires sender, payer, to, data and isCleanControl() to match, so a faithful record of the existing B control is accepted and reused without a new transaction.",
+    "file": "pharos-challenge-kit/evidence/b-control.json",
+    "requiredShape": {
+      "outcome": "INCLUDED",
+      "sender": "0x1ECF2e86407315b01D9F6FE78376852b9D8dF5b4",
+      "to": "0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983",
+      "payer": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+      "data": "0xa444f5e90000000000000000000000000000000000000000000000000000000000000001",
+      "forensics": "the object returned by `node scripts/lab.mjs inspect 0xb9dfb9b8...b24d` (see evidence/kit-v0.20.0/kit-inspect-existing-receipts.json)"
+    },
+    "performed": false,
+    "reasonNotPerformed": "Writing into the kit workspace is a kit modification; it is unnecessary while broadcast is blocked. Left as a one-step operator action."
+  },
+  "missingEvidence": [
+    {
+      "id": "challenge01-vector1-c-spoof",
+      "boundary": "Challenge 01 boundary 1: zero-quota C spoofing A inside payerData",
+      "officialCommand": "npm run challenge:01 -- --broadcast",
+      "commandGranularity": "This single command broadcasts all three steps of Challenge 01 (C spoof, A tamper, B control). The kit has no flag to send one step alone.",
+      "expectedOutcomePerOfficialVector": "Included, status 0x0, sponsor declined (InsufficientBudget), no QuotaReserved log, C pays its own gas.",
+      "expectedQuotaCostWei": {
+        "A": "0",
+        "B": "0",
+        "C": "0"
+      },
+      "expectedSenderGasCostWei": {
+        "C": "28612000000000"
+      },
+      "expectedSenderGasCostPros": {
+        "C": "0.000028612"
+      },
+      "evidenceFileIfBroadcast": "pharos-challenge-kit/evidence/challenge-01-isolation.json",
+      "blockedBy": "walletSafety UNRESOLVED"
+    },
+    {
+      "id": "challenge01-vector2-a-tamper",
+      "boundary": "Challenge 01 boundary 2: A tampering value=1 under sponsorship",
+      "officialCommand": "npm run challenge:01 -- --broadcast",
+      "expectedOutcomePerOfficialVector": "Included, status 0x0, sponsor declined (NonZeroValue), no QuotaReserved log, A pays its own gas.",
+      "expectedQuotaCostWei": {
+        "A": "0",
+        "B": "0"
+      },
+      "expectedSenderGasCostWei": {
+        "A": "28612000000000"
+      },
+      "expectedSenderGasCostPros": {
+        "A": "0.000028612"
+      },
+      "evidenceFileIfBroadcast": "pharos-challenge-kit/evidence/challenge-01-isolation.json",
+      "blockedBy": "walletSafety UNRESOLVED"
+    },
+    {
+      "id": "b-control-duplicate-risk",
+      "boundary": "Control (does not count as a boundary): Account B clean 0x53 success",
+      "officialCommand": "npm run challenge:01 -- --broadcast   (or challenge:02)",
+      "expectedOutcomePerOfficialVector": "Included, status 0x1, 0x53, sender delta 0, QuotaReserved emitted.",
+      "expectedQuotaCostWei": {
+        "B": "534770000000000"
+      },
+      "expectedQuotaCostPros": {
+        "B": "0.00053477"
+      },
+      "alreadyCoveredByExistingEvidence": true,
+      "existingTxHash": "0xb9dfb9b8c37db4b2bc0698c1a7148c7501e8f3e936cb907c43d581212ec3b24d",
+      "note": "A valid B control already exists on-chain and is recorded in evidence/final/onchain-transactions-verification.json. The kit will NOT see it unless its evidence/b-control.json is seeded, so an unseeded --broadcast run would spend B budget on a duplicate.",
+      "blockedBy": "not required (evidence exists); avoid duplicate by seeding or by not broadcasting"
+    },
+    {
+      "id": "challenge02-a-revert",
+      "boundary": "Challenge 02 boundary 1: approved run(0) whose target reverts",
+      "officialCommand": "npm run challenge:02 -- --broadcast",
+      "expectedOutcomePerOfficialVector": "Included, status 0x0, sponsor approved (QuotaReserved emitted), A sender delta 0, sponsor pays gasUsed.",
+      "expectedQuotaCostWei": {
+        "A": "1500000000000000",
+        "B": "0"
+      },
+      "expectedQuotaCostPros": {
+        "A": "0.0015"
+      },
+      "alreadyCoveredByExistingEvidence": true,
+      "existingTxHash": "0x7b30dce599051cb7273015b42a2915a22f209c4899056ef872ff93fa0bb1221c",
+      "note": "Already executed at block 34,436,810 with quota cost 1.5e15 wei. Re-running would spend another 1.5e15 wei of A budget to produce duplicate evidence and is not required.",
+      "evidenceFileIfBroadcast": "pharos-challenge-kit/evidence/challenge-02-ledger-forensics.json",
+      "blockedBy": "not required (evidence exists); broadcast would duplicate"
+    },
+    {
+      "id": "challenge02-direct-selfpaid-willpay",
+      "boundary": "Challenge 02 boundary 2 (kit v0.20.0 only): direct self-paid 0x02 call to ISponsor.willPay",
+      "officialCommand": "npm run challenge:02 -- --broadcast",
+      "expectedOutcomePerOfficialVector": "Included, type 0x02 (not 0x53), status 0x1. willPay returns false: for the kit's direct call ctx.sender == msg.sender (both are A), so the identity guard passes, but checkPayment on the same context returns WrongTarget (decision 5) because the kit passes calls=[[payer,0,'0x']] and payer != allowedTarget. A pays its own gas; A budget unchanged; no QuotaReserved log.",
+      "expectedQuotaCostWei": {
+        "A": "0",
+        "B": "0"
+      },
+      "expectedSenderGasCostWei": {
+        "A": "39304000000000"
+      },
+      "expectedSenderGasCostPros": {
+        "A": "0.000039304"
+      },
+      "simulationReadOnly": {
+        "ethCallReturnValue": false,
+        "ethCallReverted": false,
+        "checkPaymentDecision": "WrongTarget",
+        "checkPaymentDecisionIndex": 5,
+        "checkPaymentReserveWei": "0",
+        "checkPaymentAvailableWei": "17000000000000000",
+        "ethEstimateGas": "39304",
+        "kitHardcodedGasLimit": "120000",
+        "selector": "0x1e0cf379",
+        "to": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B"
+      },
+      "alreadyCoveredByExistingEvidence": false,
+      "note": "New in kit v0.20.0; not covered by any RAKSA evidence. It is a direct self-paid 0x02 transaction to the sponsor address. It costs A about 0.000039304 PROS of its own balance and zero quota. Distinct from RAKSA preflight rule \"never calls willPay\", which applies to the preflight tool, not to a challenge kata.",
+      "evidenceFileIfBroadcast": "pharos-challenge-kit/evidence/challenge-02-ledger-forensics.json",
+      "blockedBy": "walletSafety UNRESOLVED"
+    }
+  ],
+  "summary": {
+    "missingBoundaries": 3,
+    "missingBoundaryIds": [
+      "challenge01-vector1-c-spoof",
+      "challenge01-vector2-a-tamper",
+      "challenge02-direct-selfpaid-willpay"
+    ],
+    "broadcastBlocked": true,
+    "reasonBroadcastBlocked": "walletSafety UNRESOLVED (no organizer reuse/rotation confirmation)",
+    "costIfChallenge01BroadcastWei": {
+      "quota": {
+        "A": "0",
+        "B": "534770000000000",
+        "C": "0"
+      },
+      "senderBalance": {
+        "A": "28612000000000",
+        "C": "28612000000000"
+      },
+      "note": "Assumes B control is not seeded; a seeded control reduces the B quota cost to 0."
+    },
+    "costIfChallenge02BroadcastWei": {
+      "quota": {
+        "A": "1500000000000000",
+        "B": "534770000000000"
+      },
+      "senderBalance": {
+        "A": "39304000000000"
+      },
+      "note": "Only needed if the direct willPay evidence is wanted. The revert step would duplicate the existing 0x7b30dce5 transaction."
+    },
+    "remainingQuotaIfAllMissingBroadcastWei": {
+      "A": "15500000000000000",
+      "B": "7965230000000000",
+      "C": "0"
+    }
+  }
+}

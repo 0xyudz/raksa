@@ -1,0 +1,164 @@
+{
+  "capturedAt": "2026-12-17T16:30:19.350Z",
+  "purpose": "Official starter-kit preflight output (scripts/lab.mjs preflight) at v0.20.0, read-only.",
+  "readOnly": true,
+  "broadcast": false,
+  "kit": {
+    "repository": "https://github.com/code-tsao/pharos-sponsored-tx-challenge-starter-kit",
+    "tag": "v0.20.0",
+    "commit": "9e5d8d65ab04525ca082cc3f1d99bc3fba689e9d",
+    "branch": "main",
+    "describe": "v0.20.0",
+    "packageJsonVersion": "1.0.0",
+    "ethersVersion": "6.17.0",
+    "tagDate": "2026-12-09T22:32:49+08:00",
+    "worktreeCleanAtCapture": true,
+    "officialGuide": "https://gist.github.com/code-tsao/92d422995552b995c03150009f3c9249"
+  },
+  "kitReportPath": "pharos-challenge-kit/reports/2026-12-17T16-30-19-350Z-preflight.json",
+  "command": "node scripts/lab.mjs preflight",
+  "note": "The kit reads PRIVATE_KEY_A|B|C from its own .env (absent) or the process environment. RAKSA ran the kit with those variables supplied in the child process environment only; no kit .env was created and no value was printed. The kit wrote its own report under its gitignored reports/ dir.",
+  "preflight": {
+    "status": "ATLANTIC_PREFLIGHT_OK",
+    "rpcHost": "atlantic.dplabs-internal.com",
+    "rpcAdvisory": "Using public RPC (500 req / 5 min, 64 max pending). Set PHAROS_RPC_URL in .env to a free ZAN or Alchemy endpoint before heavy testing.",
+    "chainId": 688689,
+    "latestBlock": 34870326,
+    "gasPriceGwei": "10.0",
+    "contracts": {
+      "faucetSponsor": {
+        "address": "0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356",
+        "codeBytes": 268
+      },
+      "targetedSponsor": {
+        "address": "0x78e4F60a08118F57b63f063bAC296cC38a4adA66",
+        "codeBytes": 268
+      },
+      "challengeSponsor": {
+        "address": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+        "codeBytes": 6483
+      },
+      "sponsorRegistry": {
+        "address": "0x6971878D08a820dCd2ac83a879752788aDE4F6C5",
+        "codeBytes": 268
+      },
+      "referenceApp": {
+        "address": "0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983",
+        "codeBytes": 219
+      },
+      "racePoolSponsor": {
+        "configured": false,
+        "note": "Optional / set via .env when announced"
+      }
+    },
+    "liveSponsorPools": {
+      "faucetSponsorLockedPros": "999.948141506",
+      "targetedSponsorLockedPros": "999.981277457",
+      "faucetDefaultAllowancePros": "0.01",
+      "faucetWindowSeconds": 86400,
+      "faucetCurrentEpoch": 20804
+    },
+    "challengeSponsor": {
+      "configured": true,
+      "address": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+      "paused": false,
+      "allowedTarget": "0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983",
+      "allowedSelector": "0xa444f5e9",
+      "maxGasLimitPerTx": "300000",
+      "vaultLockedPros": "409.988421987",
+      "vaultMaxGasPriceGwei": "20.0",
+      "vaultPendingExitPros": "0.0",
+      "kitMaxFeePerGasGwei": "10.0",
+      "reservePerRevertCallPros": "0.0015",
+      "accounts": [
+        {
+          "slot": "A",
+          "address": "0xEE860B6c3bc592459f3566dfBCC376CC057330Bc",
+          "granted": true,
+          "remainingPros": "0.017",
+          "revertCallsAffordable": "11"
+        },
+        {
+          "slot": "B",
+          "address": "0x1ECF2e86407315b01D9F6FE78376852b9D8dF5b4",
+          "granted": true,
+          "remainingPros": "0.0085",
+          "revertCallsAffordable": "5"
+        },
+        {
+          "slot": "C",
+          "address": "0xDF25bca3F4F3E5DC05e5aA76C7F2955a344cC81E",
+          "granted": false,
+          "remainingPros": "0.0",
+          "revertCallsAffordable": "0"
+        }
+      ],
+      "warnings": []
+    },
+    "configuredAccounts": [
+      {
+        "slot": "A",
+        "sender": "0xEE860B6c3bc592459f3566dfBCC376CC057330Bc",
+        "senderBalanceWei": "19979000000000000",
+        "senderBalancePros": "0.019979",
+        "latestNonce": "3",
+        "pendingNonce": "3",
+        "isLikelyActivated": true,
+        "payer": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+        "blockNumber": "34870327",
+        "faucetAllowance": null,
+        "targetedTargetAllowed": null,
+        "challengeQuota": {
+          "account": "0xEE860B6c3bc592459f3566dfBCC376CC057330Bc",
+          "blockTag": "0x2141437",
+          "remainingWei": "17000000000000000",
+          "remainingPros": "0.017",
+          "granted": true
+        },
+        "registryLockedBalanceWei": "409988421987000000000"
+      },
+      {
+        "slot": "B",
+        "sender": "0x1ECF2e86407315b01D9F6FE78376852b9D8dF5b4",
+        "senderBalanceWei": "19979000000000000",
+        "senderBalancePros": "0.019979",
+        "latestNonce": "2",
+        "pendingNonce": "2",
+        "isLikelyActivated": true,
+        "payer": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+        "blockNumber": "34870329",
+        "faucetAllowance": null,
+        "targetedTargetAllowed": null,
+        "challengeQuota": {
+          "account": "0x1ECF2e86407315b01D9F6FE78376852b9D8dF5b4",
+          "blockTag": "0x2141439",
+          "remainingWei": "8500000000000000",
+          "remainingPros": "0.0085",
+          "granted": true
+        },
+        "registryLockedBalanceWei": "409988421987000000000"
+      },
+      {
+        "slot": "C",
+        "sender": "0xDF25bca3F4F3E5DC05e5aA76C7F2955a344cC81E",
+        "senderBalanceWei": "19950388000000000",
+        "senderBalancePros": "0.019950388",
+        "latestNonce": "2",
+        "pendingNonce": "2",
+        "isLikelyActivated": true,
+        "payer": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+        "blockNumber": "34870331",
+        "faucetAllowance": null,
+        "targetedTargetAllowed": null,
+        "challengeQuota": {
+          "account": "0xDF25bca3F4F3E5DC05e5aA76C7F2955a344cC81E",
+          "blockTag": "0x214143b",
+          "remainingWei": "0",
+          "remainingPros": "0.0",
+          "granted": false
+        },
+        "registryLockedBalanceWei": "409988421987000000000"
+      }
+    ]
+  }
+}

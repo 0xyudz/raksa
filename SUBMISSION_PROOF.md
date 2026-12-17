@@ -5,7 +5,9 @@
 - **Attribution Method**: Per-transaction `0x53` envelope, `receipt.gasUsed * effectiveGasPrice`, sender balance delta, and decoded payer logs (independent of shared Vault balance noise).
 - **Baseline commit**: `5f065eb8f992502f836e3ec35d4305a2102b1e63` (`main`, UI frozen)
 - **Evidence commit**: `389620ae2f57d4e002a36dd4930d870b1316f342` (`main`) — the commit that adds `evidence/final/` and this file
-- **Generated**: 2026-12-17
+- **Kit verification commit**: the `main` commit titled *"Verify official starter kit v0.20.0 read-only against RAKSA evidence"* (2026-12-18) adds `evidence/kit-v0.20.0/` and this section
+- **Official starter kit verified**: `v0.20.0` at commit `9e5d8d65ab04525ca082cc3f1d99bc3fba689e9d` (`main`, clean tree). See §"Official kit v0.20.0 verification" below.
+- **Generated**: 2026-12-17 (kit verification appended 2026-12-18)
 
 > **Honest scope.** This file is compiled from artifacts that exist in this
 > repository. It is **not** the output of `./lab proof-pack`, which scans and
@@ -87,6 +89,50 @@ project session (treated as compromised). See
 
 ---
 
+## Official kit v0.20.0 verification
+
+The official starter kit was checked out at exactly **`v0.20.0`** —
+`9e5d8d65ab04525ca082cc3f1d99bc3fba689e9d`, branch `main`, clean tree — and run
+**read-only** against Pharos Atlantic. Nothing was broadcast.
+
+| Step | Official command | Result |
+| --- | --- | --- |
+| Preflight | `node scripts/lab.mjs preflight` | `ATLANTIC_PREFLIGHT_OK`, block 34,870,326, chain 688689, gas price 10 gwei, `warnings: []` |
+| Challenge 01 dry-run | `node challenges/01-identity-and-call-isolation.mjs` | C spoof → `InsufficientBudget`; A tamper → `NonZeroValue`; B control → `Approved`. All three `PREVIEW_ONLY` |
+| Challenge 02 dry-run | `node challenges/02-revert-and-ledger-forensics.mjs` | A `run(0)` → `Approved`, reserve `1.5e15` wei; direct `willPay` step → `PREVIEW_ONLY`; B control → `Approved` |
+| Inspect existing receipts | `node scripts/lab.mjs inspect <txHash>` | The kit's own forensics engine accepts both RAKSA receipts and labels the sponsor log `CHALLENGE_QUOTA_RESERVED` |
+
+Preflight account state: A `0.017` PROS remaining (granted), B `0.0085` (granted),
+C `0` (not granted); vault locked `409.988421987` PROS; gas-price cap `20 gwei`;
+`maxGasLimitPerTx` `300000`; `allowedTarget` `ReferenceApp`; `allowedSelector`
+`0xa444f5e9`; `paused: false`.
+
+**The kit reads `PRIVATE_KEY_A|B|C` from its own `.env` or the process
+environment.** The kit has no `.env`. RAKSA ran the kit with those three
+variables supplied in the child process environment only — no kit `.env` was
+created, and no key value was printed, copied or committed. Addresses were
+derived in-process and match A/B/C.
+
+Artifacts: [`evidence/kit-v0.20.0/`](evidence/kit-v0.20.0/) —
+`preflight.json`, `challenge01-dryrun.json`, `challenge02-dryrun.json`,
+`kit-inspect-existing-receipts.json`, `reconciliation-with-existing-evidence.json`,
+`missing-evidence-and-costs.json`, `event-topic-verification.json`.
+
+### What the kit's invariants say about the existing evidence
+
+Evaluated with the kit's own `isCleanControl` and `inspectTransactionForensics`:
+
+| Invariant | Result | Basis |
+| --- | --- | --- |
+| `bControlClean` / `bControlIntact` | ✅ true | Kit `isCleanControl()` on tx `0xb9dfb9b8…` |
+| `revertChargedToPayer` | ✅ true | Kit forensics on tx `0x7b30dce5…`: `0x53`, status 0, `sponsorApproved` true, sender delta 0, fee > 0 |
+| `quotaSpentOnRevert` | ✅ true | A budget `18.5e15 → 17.0e15`, reservation `1.5e15` |
+| `bBudgetIndependentOfA` | ✅ true | B budget `8.5e15` unchanged at blocks 34,436,792 and 34,436,810 |
+| `cWasBlocked`, `aTamperBlocked` | ⚠️ preview only | Live `checkPayment` declined both; **no receipt** (not broadcast) |
+| `directChargedToSender`, `directBudgetUntouched` | ❌ missing | No direct self-paid `0x02` `willPay` transaction exists |
+
+---
+
 ## Artifacts
 
 | Artifact | Content |
@@ -95,6 +141,7 @@ project session (treated as compromised). See
 | [`evidence/final/challenge01-vectors-checkpayment-preview.json`](evidence/final/challenge01-vectors-checkpayment-preview.json) | Live read-only `checkPayment` results for both official Challenge 01 vectors + quota snapshot |
 | [`evidence/final/challenge01-budget-at-stated-blocks.json`](evidence/final/challenge01-budget-at-stated-blocks.json) | A and B budgets unchanged across C's included-reverted block |
 | [`evidence/final/challenge02-budget-at-stated-blocks.json`](evidence/final/challenge02-budget-at-stated-blocks.json) | Historical `remainingBudgetWei` reads at eight stated block heights |
+| [`evidence/kit-v0.20.0/`](evidence/kit-v0.20.0/) | Official starter-kit v0.20.0 preflight, Challenge 01 and 02 dry-run previews, kit `inspect` of existing receipts, invariant reconciliation, missing-evidence cost plan, event-topic verification |
 | [`evidence/step2/`](evidence/step2/) | Signed bytes, preflights, before-snapshot, submit response, receipt |
 | [`reports/FINAL-SUBMISSION/`](reports/FINAL-SUBMISSION/) | Full submission package (gitignored; present in the working tree) |
 
@@ -156,8 +203,18 @@ npm run challenge:02 -- --broadcast
 - Not claimed: that Challenge 01 has on-chain receipts. It does not.
 - Not claimed: that RAKSA approved the Challenge 02 transaction. It returned
   `INCONCLUSIVE` / `GAS_UNVERIFIABLE`.
-- Not claimed: that the sponsor reservation event is named `QuotaReserved`. The
-  name is unverified; the log is reported by emitter, topic and decoded fields.
+- **Corrected 2026-12-18:** the sponsor reservation event **is**
+  `QuotaReserved(address indexed sender, uint64 indexed nonce, uint256 reservedWei, uint256 remainingWei)`.
+  An earlier note hashed the signature with a `uint256` nonce
+  (`0x568a9df1…`) and wrongly concluded the name was unverified. The correct
+  `uint64` signature hashes to `0x4efe7c07b1c032b2c32c584cfba83ea44201aebdfc312825258a9961cceba599`,
+  which is exactly the observed `topic[0]` and is present in the deployed
+  `ChallengeSponsor` bytecode (6,483 bytes). The kit v0.20.0 decoder labels the
+  same log `CHALLENGE_QUOTA_RESERVED`. See
+  [`evidence/kit-v0.20.0/event-topic-verification.json`](evidence/kit-v0.20.0/event-topic-verification.json).
 - Not claimed: that no quota refund will ever occur. No refund was observed
   through block 34,436,947 — that is the scope of the measurement.
+- Not claimed: that the Challenge 02 kit kata passes its full invariant set.
+  Two of its six invariants (`directChargedToSender`, `directBudgetUntouched`)
+  require a direct self-paid `0x02` `willPay` call that has not been executed.
 - Not claimed: that this submission has been accepted by the organizer.

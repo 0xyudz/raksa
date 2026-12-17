@@ -39,6 +39,7 @@ explicit `--broadcast` flag. See [`EXECUTION_GUIDE.md`](EXECUTION_GUIDE.md).
 | Challenge 02 vector | ✅ **defined and verified on chain** — `run(0)` reverts with `ZeroInput()` (`0xaf458c07`); see `reports/STEP2/` |
 | **Challenge 02 execution** | ✅ **executed** — tx `0x7b30dce5…`, block 34,436,810, `status 0x0`; quota −1.5e15 wei, sponsor paid 34,233e9 wei, sender paid 0 |
 | **Challenge 01 vectors** | ⚠️ **declined in live read-only sponsor preview; not broadcast** — C `payerData` spoof → `InsufficientBudget` (9), A `value=1` → `NonZeroValue` (6); no receipt (see `reports/FINAL-SUBMISSION/CHALLENGE_01.md`) |
+| **Official kit v0.20.0** | ✅ **verified read-only** — kit at `v0.20.0` (`9e5d8d65`); preflight `ATLANTIC_PREFLIGHT_OK`; Challenge 01/02 dry-runs preview-only; kit `inspect` accepts the existing receipts. No broadcast. See [`evidence/kit-v0.20.0/`](evidence/kit-v0.20.0/) |
 | Production readiness | ❌ not claimed |
 
 **Latest revision: R18.2 (dashboard live preflight + `--policy` file bound recovery).**

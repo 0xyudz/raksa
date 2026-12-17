@@ -1,0 +1,28 @@
+{
+  "capturedAt": "2026-12-17T16:34:28.934Z",
+  "purpose": "Read-only verification that the ChallengeSponsor log topic observed on the Challenge 02 receipt is the kit v0.20.0 event QuotaReserved(address,uint64,uint256,uint256).",
+  "readOnly": true,
+  "broadcast": false,
+  "rpc": "https://atlantic.dplabs-internal.com",
+  "chainId": 688689,
+  "sponsor": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+  "sponsorCodeBytes": 6483,
+  "observedAtBlock": "34870565",
+  "observedTopic0": "0x4efe7c07b1c032b2c32c584cfba83ea44201aebdfc312825258a9961cceba599",
+  "candidates": [
+    {
+      "signature": "QuotaReserved(address,uint64,uint256,uint256)",
+      "keccak256": "0x4efe7c07b1c032b2c32c584cfba83ea44201aebdfc312825258a9961cceba599",
+      "matchesObservedTopic": true,
+      "hashPresentInDeployedBytecode": true
+    },
+    {
+      "signature": "QuotaReserved(address,uint256,uint256,uint256)",
+      "keccak256": "0x568a9df16f31d1538e9bed49ecee847055385e8f14576971addbc51ff7c80243",
+      "matchesObservedTopic": false,
+      "hashPresentInDeployedBytecode": false,
+      "note": "Earlier RAKSA note used this signature (uint256 nonce instead of uint64) and therefore wrongly concluded the event name was unverified."
+    }
+  ],
+  "conclusion": "The observed topic[0] is exactly keccak256(\"QuotaReserved(address,uint64,uint256,uint256)\") and that 32-byte hash is present in the deployed ChallengeSponsor bytecode. The event name is therefore verified against the deployed contract, not guessed."
+}

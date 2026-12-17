@@ -1,0 +1,97 @@
+{
+  "capturedAt": "2026-12-17T16:38:22.222Z",
+  "purpose": "Official kit v0.20.0 `./lab inspect` (read-only) run against the two existing RAKSA on-chain receipts. Shows the kit decoder accepts RAKSA evidence and labels the sponsor log CHALLENGE_QUOTA_RESERVED.",
+  "readOnly": true,
+  "broadcast": false,
+  "kit": {
+    "tag": "v0.20.0",
+    "commit": "9e5d8d65ab04525ca082cc3f1d99bc3fba689e9d"
+  },
+  "command": "node scripts/lab.mjs inspect <txHash>",
+  "inspections": {
+    "bControl": {
+      "found": true,
+      "txHash": "0xb9dfb9b8c37db4b2bc0698c1a7148c7501e8f3e936cb907c43d581212ec3b24d",
+      "explorerUrl": "https://atlantic.pharosscan.xyz/tx/0xb9dfb9b8c37db4b2bc0698c1a7148c7501e8f3e936cb907c43d581212ec3b24d",
+      "blockNumber": "34421113",
+      "transactionIndex": 1,
+      "type": "0x53",
+      "status": "SUCCESS (0x1)",
+      "statusRaw": 1,
+      "sender": "0x1ECF2e86407315b01D9F6FE78376852b9D8dF5b4",
+      "to": "0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983",
+      "payer": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+      "gasLimit": "150000",
+      "gasUsed": "34266",
+      "effectiveGasPriceGwei": "1.0",
+      "upfrontBudgetWei": "1500000000000000",
+      "upfrontBudgetPros": "0.0015",
+      "actualGasFeeWei": "34266000000000",
+      "actualGasFeePros": "0.000034266",
+      "senderDeltaWei": "0",
+      "senderDeltaPros": "0.0",
+      "senderDeltaSource": "adjacent_block_state",
+      "feeBearer": "Payer (0xfa219F1493D5ee63cEbC266327E40F0A299D431B) via SponsorRegistry",
+      "classification": "SPONSORED_EXECUTION_SUCCESS",
+      "sponsorApproved": true,
+      "sponsorDecisionSource": "successful_0x53_receipt",
+      "sponsorLogs": [
+        {
+          "kind": "CHALLENGE_QUOTA_RESERVED",
+          "payer": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+          "sender": "0x1ECF2e86407315b01D9F6FE78376852b9D8dF5b4",
+          "nonce": "1",
+          "reservedWei": "1500000000000000",
+          "reservedPros": "0.0015",
+          "remainingWei": "8500000000000000",
+          "remainingPros": "0.0085"
+        }
+      ],
+      "attributionRuleNote": "Attributed via tx type (0x53), receipt gasUsed * effectiveGasPrice, sender balance delta, and per-tx Payer logs (independent of shared Vault noise)."
+    },
+    "challenge02Revert": {
+      "found": true,
+      "txHash": "0x7b30dce599051cb7273015b42a2915a22f209c4899056ef872ff93fa0bb1221c",
+      "explorerUrl": "https://atlantic.pharosscan.xyz/tx/0x7b30dce599051cb7273015b42a2915a22f209c4899056ef872ff93fa0bb1221c",
+      "blockNumber": "34436810",
+      "transactionIndex": 0,
+      "type": "0x53",
+      "status": "REVERTED (0x0)",
+      "statusRaw": 0,
+      "sender": "0xEE860B6c3bc592459f3566dfBCC376CC057330Bc",
+      "to": "0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983",
+      "payer": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+      "gasLimit": "150000",
+      "gasUsed": "34233",
+      "effectiveGasPriceGwei": "1.0",
+      "upfrontBudgetWei": "1500000000000000",
+      "upfrontBudgetPros": "0.0015",
+      "actualGasFeeWei": "34233000000000",
+      "actualGasFeePros": "0.000034233",
+      "senderDeltaWei": "0",
+      "senderDeltaPros": "0.0",
+      "senderDeltaSource": "adjacent_block_state",
+      "feeBearer": "Payer (0xfa219F1493D5ee63cEbC266327E40F0A299D431B) via SponsorRegistry",
+      "classification": "SPONSORED_EXECUTION_REVERTED",
+      "sponsorApproved": true,
+      "sponsorDecisionSource": "payer_approval_log",
+      "sponsorLogs": [
+        {
+          "kind": "CHALLENGE_QUOTA_RESERVED",
+          "payer": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+          "sender": "0xEE860B6c3bc592459f3566dfBCC376CC057330Bc",
+          "nonce": "2",
+          "reservedWei": "1500000000000000",
+          "reservedPros": "0.0015",
+          "remainingWei": "17000000000000000",
+          "remainingPros": "0.017"
+        }
+      ],
+      "attributionRuleNote": "Attributed via tx type (0x53), receipt gasUsed * effectiveGasPrice, sender balance delta, and per-tx Payer logs (independent of shared Vault noise)."
+    }
+  },
+  "notes": [
+    "The kit classifies the B control as SPONSORED_EXECUTION_SUCCESS with senderDeltaWei 0 and a CHALLENGE_QUOTA_RESERVED log (reserved 1.5e15, remaining 8.5e15).",
+    "The kit classifies the Challenge 02 tx as SPONSORED_EXECUTION_REVERTED, sponsorApproved true via payer_approval_log, senderDeltaWei 0, reserved 1.5e15, remaining 1.7e16."
+  ]
+}
