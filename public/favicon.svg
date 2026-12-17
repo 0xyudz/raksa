@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="RAKSA">
+  <rect width="32" height="32" rx="7" fill="#0b1426" />
+  <path d="M16 3.5 26 8v8.2c0 5.6-3.8 9.4-10 11.3C9.8 25.6 6 21.8 6 16.2V8l10-4.5Z" fill="none" stroke="#60a5fa" stroke-width="1.8" stroke-linejoin="round" />
+  <path d="m11 16.6 3.4 3.4 6.8-7.6" fill="none" stroke="#22d3ee" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+</svg>

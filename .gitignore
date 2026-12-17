@@ -1,0 +1,26 @@
+# RAKSA — secrets and build artifacts must never be committed.
+#
+# Phase 2C.2C.2 security fix.
+# `.env` holds the three challenge wallet private keys. If Git is ever
+# initialised, these rules must be in place BEFORE the first `git add`.
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Audit / phase reports (R7.8)
+#
+# `reports/` holds phase reports, audit evidence and preflight captures. They
+# contain no key material by policy, but they are working documents that must
+# not be pulled into a future repository by accident.
+reports/
+
+# Local headless-browser profile left by earlier verification runs
+r13_1_chrome_profile/

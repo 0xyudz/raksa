@@ -1,0 +1,47 @@
+{
+  "capturedAt": "2026-12-11T18:37:06.492Z",
+  "purpose": "Challenge 02 on-chain result: run(0) approved-then-reverted",
+  "readOnly": true,
+  "rpc": "https://atlantic.dplabs-internal.com",
+  "transactionHash": "0x7b30dce599051cb7273015b42a2915a22f209c4899056ef872ff93fa0bb1221c",
+  "receipt": {
+    "blockNumber": "0x20d76ca",
+    "blockNumberDecimal": "34436810",
+    "blockHash": "0x3038469021a2a74dc1c615c5a6b262ecdcf1da586ea810778911ee3da154ae47",
+    "status": "0x0",
+    "gasUsed": "34233",
+    "effectiveGasPrice": "1000000000",
+    "from": "0xee860b6c3bc592459f3566dfbcc376cc057330bc",
+    "to": "0x8c8bd92385a2945b1c9dc3e6e33b4b24e09c0983",
+    "transactionType": "0x53",
+    "payer": "0xfa219f1493d5ee63cebc266327e40f0a299d431b",
+    "logs": [
+      {
+        "address": "0xfa219f1493d5ee63cebc266327e40f0a299d431b",
+        "topics": [
+          "0x4efe7c07b1c032b2c32c584cfba83ea44201aebdfc312825258a9961cceba599",
+          "0x000000000000000000000000ee860b6c3bc592459f3566dfbcc376cc057330bc",
+          "0x0000000000000000000000000000000000000000000000000000000000000002"
+        ],
+        "data": "0x0000000000000000000000000000000000000000000000000005543df729c000000000000000000000000000000000000000000000000000003c6568f12e8000"
+      }
+    ]
+  },
+  "budget": {
+    "beforeBlock": "0x20d76b8",
+    "beforeBlockDecimal": "34436792",
+    "beforeWei": "18500000000000000",
+    "afterBlock": "0x20d76ca",
+    "afterBlockDecimal": "34436810",
+    "afterWei": "17000000000000000",
+    "deltaWei": "-1500000000000000",
+    "changed": true
+  },
+  "balances": {
+    "senderBeforeWei": "19979000000000000",
+    "senderAfterWei": "19979000000000000",
+    "senderDeltaWei": "0",
+    "sponsorAfterWei": "0"
+  },
+  "logCount": 1
+}

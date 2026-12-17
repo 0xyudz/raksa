@@ -1,0 +1,23 @@
+{
+  "id": "raksa-step2-standard",
+  "name": "RAKSA Step 2 standard sponsorship policy",
+  "evaluationMode": "ALL",
+  "rules": [
+    {
+      "id": "gas-ceiling",
+      "description": "Gas limit must not exceed the sponsorship ceiling",
+      "enforcementLayer": "ONCHAIN",
+      "isMandatory": true,
+      "type": "GAS_LIMIT",
+      "maxGasLimit": 10000000
+    },
+    {
+      "id": "value-ceiling",
+      "description": "Transferred value must not exceed the sponsorship ceiling",
+      "enforcementLayer": "ONCHAIN",
+      "isMandatory": true,
+      "type": "VALUE_LIMIT",
+      "maxValue": 100000000000000000000
+    }
+  ]
+}

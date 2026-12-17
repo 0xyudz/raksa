@@ -1,0 +1,58 @@
+{
+  "name": "raksa",
+  "version": "0.1.0",
+  "description": "RAKSA — Programmable Gas Sponsorship Protection & Intelligence",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./preflight": {
+      "types": "./dist/application/preflight/index.d.ts",
+      "import": "./dist/application/preflight/index.js",
+      "default": "./dist/application/preflight/index.js"
+    },
+    "./pharos-0x53": {
+      "types": "./dist/application/pharos-0x53/index.d.ts",
+      "import": "./dist/application/pharos-0x53/index.js",
+      "default": "./dist/application/pharos-0x53/index.js"
+    },
+    "./native-sponsored": {
+      "types": "./dist/application/native-sponsored-transaction/index.d.ts",
+      "import": "./dist/application/native-sponsored-transaction/index.js",
+      "default": "./dist/application/native-sponsored-transaction/index.js"
+    },
+    "./challenge-wallets": {
+      "types": "./dist/application/challenge-wallets/index.d.ts",
+      "import": "./dist/application/challenge-wallets/index.js",
+      "default": "./dist/application/challenge-wallets/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "node --test dist/index.test.js dist/application/application.test.js dist/application/sponsor-service.test.js dist/application/pharos-client.test.js dist/application/native-sponsored-transaction/protocol.test.js dist/application/native-sponsored-transaction/validation.test.js dist/application/native-sponsored-transaction/encoding/rlp-primitives.test.js dist/application/native-sponsored-transaction/encoding/envelope.test.js dist/application/native-sponsored-transaction/digests.test.js dist/application/native-sponsored-transaction/recovery.test.js dist/application/native-sponsored-transaction/signing.test.js",
+    "dev": "tsc --watch",
+    "clean": "rm -rf dist",
+    "lint": "tsc --noEmit"
+  },
+  "keywords": [
+    "pharos",
+    "sponsored-transactions",
+    "gas-sponsorship",
+    "web3"
+  ],
+  "author": "RAKSA Team",
+  "license": "MIT",
+  "dependencies": {
+    "viem": "^2.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.3.0"
+  }
+}

@@ -1,0 +1,85 @@
+{
+  "capturedAt": "2026-12-11T18:36:38.799Z",
+  "purpose": "Challenge 02 \"before\" snapshot for the approved run(0) broadcast",
+  "readOnly": true,
+  "signed": false,
+  "broadcast": false,
+  "rpc": "https://atlantic.dplabs-internal.com",
+  "chainId": "0xa8231",
+  "block": {
+    "number": "0x20d76b8",
+    "decimal": "34436792",
+    "hash": "0x15c9df6b8dc294d220302a5e25a73795ea6a900a390829455542ad2d3e4f5efd"
+  },
+  "sponsor": {
+    "address": "0xfa219F1493D5ee63cEbC266327E40F0A299D431B",
+    "paused": false,
+    "allowedTarget": "0x8c8bd92385a2945b1c9dc3e6e33b4b24e09c0983",
+    "allowedSelector": "0xa444f5e9",
+    "maxGasLimitPerTx": "300000",
+    "vaultStatus": {
+      "lockedWei": "409994930283000000000",
+      "maxGasPriceWei": "20000000000",
+      "pendingExitWei": "0",
+      "exitReadyBlock": "0"
+    },
+    "balanceWei": "0"
+  },
+  "sender": {
+    "address": "0xEE860B6c3bc592459f3566dfBCC376CC057330Bc",
+    "nonce": "2",
+    "balanceWei": "19979000000000000",
+    "remainingBudgetWei": "18500000000000000"
+  },
+  "plannedTransaction": {
+    "hash": "0x7b30dce599051cb7273015b42a2915a22f209c4899056ef872ff93fa0bb1221c",
+    "to": "0x8c8bd92385a2945b1c9dc3e6e33b4b24e09c0983",
+    "data": "0xa444f5e90000000000000000000000000000000000000000000000000000000000000000",
+    "gasLimit": "150000",
+    "maxFeePerGasWei": "10000000000",
+    "nonce": "2",
+    "requiredReserveWei": "1500000000000000"
+  },
+  "abortConditions": [
+    {
+      "label": "chain id is Atlantic",
+      "passed": true,
+      "observed": "0xa8231"
+    },
+    {
+      "label": "A nonce is still 2",
+      "passed": true,
+      "observed": "2"
+    },
+    {
+      "label": "allowedTarget unchanged",
+      "passed": true,
+      "observed": "0x8c8bd92385a2945b1c9dc3e6e33b4b24e09c0983"
+    },
+    {
+      "label": "allowedSelector is run(uint256)",
+      "passed": true,
+      "observed": "0xa444f5e9"
+    },
+    {
+      "label": "sponsor not paused",
+      "passed": true,
+      "observed": "false"
+    },
+    {
+      "label": "maxGasLimitPerTx >= 150000",
+      "passed": true,
+      "observed": "300000"
+    },
+    {
+      "label": "maxGasPriceWei >= 10 gwei",
+      "passed": true,
+      "observed": "20000000000"
+    },
+    {
+      "label": "remainingBudget >= 0.0015 PROS",
+      "passed": true,
+      "observed": "18500000000000000"
+    }
+  ]
+}

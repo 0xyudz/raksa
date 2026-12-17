@@ -1,0 +1,288 @@
+# RAKSA
+
+**Preflight verification and policy enforcement for Pharos Atlantic sponsored
+transactions (native transaction type `0x53`).**
+
+RAKSA answers one question, and refuses to answer it dishonestly:
+
+> *Would this exact signed transaction be sponsored, according to the bytes, the
+> policy, and the sponsor's on-chain state as of one pinned block?*
+
+It is a **preflight** tool. Its evaluation paths never sign, submit, broadcast, or
+spend anything. A preflight approval is not inclusion and not execution.
+
+Signing and broadcasting exist only as **separate, separately-invoked CLI
+commands** (`sign`, `submit`), which cannot be reached from a preflight. `sign`
+never broadcasts; `submit` never signs; and `submit` refuses to run without an
+explicit `--broadcast` flag. See [`EXECUTION_GUIDE.md`](EXECUTION_GUIDE.md).
+
+---
+
+## Status
+
+**R18.1: wallets A/B/C executed on Pharos Atlantic. Three 0x53 transactions broadcast and confirmed by receipt.**
+
+| Item | State |
+| --- | --- |
+| Type-check / build | ✅ passing (`tsc --noEmit` and `tsc` both exit 0) |
+| Local regression suite | ✅ **1,454/1,454 passing, 0 fail** across **42 test files, 0 unreachable** |
+| Live Atlantic RPC validation | ✅ 7/7 checks passing (see `reports/R16.0/LIVE_NETWORK_EVIDENCE.md`) |
+| Production signing path | ✅ implemented (`application/challenge-wallets/signer.ts`) — contract-payer path, offline |
+| Submission transport | ✅ implemented (`application/pharos-0x53/transports/rpc-submission-transport.ts`) — one write method, no auto-retry |
+| CLI / dashboard verdict source | ✅ both delegate to `runUnifiedPreflight` (parity pinned by `parity-r18.test.ts`) |
+| Dashboard live preflight | ✅ implemented, **opt-in** (`POST /api/preflight/live`) — read-only transport, no write method reachable |
+| Dashboard shows live observations | ✅ the values each run actually read, with block tag and exact decimal strings |
+| Hosted / multi-user deployment | ❌ not supported — local loopback operator console only |
+| **Wallet A** | ✅ **sponsored, `status 0x1`** — tx `0x43109054…`, block 34,421,069 |
+| **Wallet B** | ✅ **sponsored, `status 0x1`** — tx `0xb9dfb9b8…`, block 34,421,113 |
+| **Wallet C** | ✅ **declined by sponsor, included and reverted (`status 0x0`)** — tx `0xb3b00898…`, block 34,421,140 |
+| Challenge 02 vector | ✅ **defined and verified on chain** — `run(0)` reverts with `ZeroInput()` (`0xaf458c07`); see `reports/STEP2/` |
+| **Challenge 02 execution** | ✅ **executed** — tx `0x7b30dce5…`, block 34,436,810, `status 0x0`; quota −1.5e15 wei, sponsor paid 34,233e9 wei, sender paid 0 |
+| Production readiness | ❌ not claimed |
+
+**Latest revision: R18.2 (dashboard live preflight + `--policy` file bound recovery).**
+
+See `reports/R18.1/ONCHAIN_EVIDENCE.md` for the transactions, receipts, and
+measured quota impact, and `reports/R18.2/` for the R18.2 implementation record.
+
+The build identifies itself as revision `R14.0` and reports
+`liveNetworkVerified: false` in `BUILD_INFO`. That flag describes the SDK's own
+submission boundary, which performs no network I/O by design; it is not a
+statement that Atlantic connectivity is unverified. Live read-only connectivity,
+chain identity and contract deployment are verified in
+`reports/R16.0/LIVE_NETWORK_EVIDENCE.md`. Treat every "APPROVED" as a local
+verdict about one pinned snapshot, not as a promise about the chain.
+
+**Honest positioning.** RAKSA is not category-novel: ERC-4337 paymasters,
+Tenderly/Blowfish simulation, and Pimlico/Biconomy/Gelato sponsorship
+infrastructure all predate it. What is defensible is the discipline — the
+`checkPayment` (view) vs `willPay` (state-changing) separation, three genuinely
+distinct outcomes (`APPROVED` / `REJECTED` / `INCONCLUSIVE`) carried through to
+exit codes, and a structural refusal to approve on incomplete evidence.
+
+The C result is the strongest evidence for that discipline: the preflight said
+`REJECTED`, the node still accepted the transaction, and only the receipt showed
+that it reverted and cost gas. Node acceptance is not success.
+
+---
+
+## Decision semantics
+
+Every preflight returns exactly one of three outcomes.
+
+| Outcome | Meaning |
+| --- | --- |
+| `APPROVED` | Every mandatory check ran and passed against one consistent block. Reachable only through the complete authoritative pipeline. |
+| `REJECTED` | A mandatory condition was verified to fail. Definitive, not retryable without changing the input. |
+| `INCONCLUSIVE` | A mandatory condition could not be evaluated: unsupported, unavailable, or unverifiable. **Never treated as a refusal, and never promoted to an approval.** |
+
+There is no partial success. Eleven passing checks do not compensate for one
+unavailable mandatory check.
+
+---
+
+## What RAKSA never does
+
+- It never reads, prints, parses, or stores private keys, seeds, or credentials
+  during preflight. (The separate, explicitly-invoked `sign` CLI command reads a
+  key from the environment; it never prints it and never broadcasts.)
+- It never connects to a wallet and never signs anything during preflight.
+- It never calls `willPay` (which reserves sponsor quota).
+- It never calls `eth_sendRawTransaction` from any preflight path.
+- The **offline** evaluation path (`POST /api/preflight`, the default) performs
+  **zero network I/O**. It has no transport at all.
+- The **live** evaluation path (`POST /api/preflight/live`) is **opt-in** and
+  read-only: its transport's method allowlist contains reads only, and it can
+  reach no write method. It returns a verdict to the caller and stores nothing.
+
+These are enforced by the code and pinned by regression tests, not merely
+promised here. `src/web/live.test.ts` asserts the read-only property against the
+methods the route *actually issued*, not against a comment.
+
+---
+
+## Requirements
+
+- Node.js 20 or newer (the suite is exercised on Node 24).
+- npm.
+
+No other runtime dependency is added: the package depends on `viem` only.
+
+---
+
+## Build and test
+
+```bash
+npm install        # install declared dependencies (already pinned)
+npm run build      # tsc -> dist/
+npm test           # the frozen published-core test set
+npm run lint       # tsc --noEmit
+```
+
+`npm test` runs the subset enumerated in the integrity-pinned `test` script. The
+full regression suite is a superset and includes the R13.x guard suites, the
+unified pipeline suite, package-consumer tests, and the web/ops suites. The exact
+command and the current measured pass counts are recorded in
+`reports/R18.2/VERIFICATION.md`.
+
+Note: `package.json` is integrity-pinned and its `test` script enumerates eleven
+explicit `dist` paths, so a new suite cannot be named there. New suites are
+registered by side-effect import in `src/index.test.ts`, which is one of those
+eleven entry points.
+
+---
+
+## Quick start (SDK)
+
+### 1. Verify an envelope offline
+
+Sender recovery needs no network. Identity comes from the signature, never from
+a caller-supplied address.
+
+```js
+import { verifySenderFromEnvelope } from 'raksa/pharos-0x53';
+
+const verification = await verifySenderFromEnvelope(signedEnvelopeHex);
+
+if (verification.status !== 'VERIFIED') {
+  // INVALID or INDETERMINATE: do not proceed.
+  console.error(verification.status, verification.code, verification.reason);
+} else {
+  console.log('sender', verification.sender);
+  console.log('hash  ', verification.transactionHash);
+}
+```
+
+### 2. Run the authoritative preflight
+
+`runUnifiedPreflight` is the **only** entry point that can produce `APPROVED`.
+It requires a read-only transport that you supply; this package ships none.
+
+```js
+import { runUnifiedPreflight } from 'raksa/preflight';
+
+const result = await runUnifiedPreflight({
+  envelope: signedEnvelopeHex,
+  policy,            // a PolicySet, see docs/SDK_USAGE.md
+  chainId: 688689n,  // the chain you believe you are talking to
+  rpc,               // an object implementing the EthCallRpc read surface
+  sponsorRole: 'challenge',
+});
+
+switch (result.outcome) {
+  case 'APPROVED':
+    // One pinned snapshot passed every mandatory check.
+    break;
+  case 'REJECTED':
+    // Definitive: read result.reasonCode.
+    break;
+  case 'INCONCLUSIVE':
+    // Could not decide. Retry later or add the missing capability.
+    // Do NOT treat this as a refusal.
+    break;
+}
+```
+
+Without a transport (or with one that cannot pin a block), the pipeline returns
+`INCONCLUSIVE` with reason `SNAPSHOT_UNAVAILABLE`. That is deliberate: it fails
+closed rather than guessing.
+
+Runnable, offline examples live in:
+
+- [`examples/basic-preflight/`](examples/basic-preflight/) — verify, then watch
+  the pipeline refuse to approve when no chain transport is provided.
+- [`examples/custom-policy/`](examples/custom-policy/) — build a custom policy
+  and see a policy rejection happen with zero network reads.
+
+---
+
+## Package surface
+
+The `exports` map is the supported API. Deep imports are refused by design.
+
+| Specifier | Contents |
+| --- | --- |
+| `raksa` | Builders, policy engine, guard helpers, intelligence, protocol types. |
+| `raksa/preflight` | The authoritative unified preflight pipeline, the legacy sponsor-readiness probe, and the CLI. |
+| `raksa/pharos-0x53` | RLP decode, 14-field transaction decode, canonical round-trip, hashing, sender recovery, and the secure submission boundary. |
+| `raksa/native-sponsored` | Protocol types, static validation, envelope serialization, digests, recovery, and local signing/assembly. |
+| `raksa/challenge-wallets` | Deterministic challenge-wallet derivation utilities. |
+
+---
+
+## Repository layout
+
+```
+src/
+  index.ts                     root SDK barrel
+  transaction-builder.ts       Phase 2A builder and codec
+  policy.ts                    policy construction
+  guard.ts                     static protocol/guard helpers
+  lens.ts                      receipt analysis
+  intelligence.ts              sponsor monitoring
+  application/
+    preflight/                 authoritative pipeline (unified.ts) + legacy probe
+    pharos-0x53/               inbound 0x53 adapter and secure submission boundary
+    native-sponsored-transaction/  protocol, encoding, digests, signing, recovery
+    challenge-sponsor-reader.ts     read-only sponsor state reads
+    read-only-rpc.ts           the single read-method allowlist + transport
+  web/                         local dashboard (loopback only); offline by default,
+                               opt-in read-only live preflight
+public/                        static dashboard assets
+examples/                      offline runnable examples
+docs/                          developer documentation (this revision)
+reports/R18.1/                 on-chain execution evidence
+reports/R18.2/                 live dashboard path + policy-file bound recovery
+```
+
+---
+
+## Documentation
+
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — layers, trust boundaries,
+  and the check pipeline.
+- [`docs/PHAROS_ATLANTIC.md`](docs/PHAROS_ATLANTIC.md) — chain facts, sponsor
+  roles, and what has and has not been verified.
+- [`docs/PREFLIGHT_DECISIONS.md`](docs/PREFLIGHT_DECISIONS.md) — the full
+  decision table and reason codes.
+- [`docs/SDK_USAGE.md`](docs/SDK_USAGE.md) — API recipes.
+- [`SECURITY.md`](SECURITY.md) — threat model and reporting.
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — invariants and workflow.
+
+---
+
+## License
+
+No license has been selected by the project owner. See [`LICENSE`](LICENSE).
+`package.json` currently contains a `license` field, but that field is not a
+grant of rights and must be confirmed by the owner before redistribution.
+
+---
+
+## Remaining blockers
+
+- **Challenge 02 is executed, with one documented disagreement.** Tx
+  `0x7b30dce599051cb7273015b42a2915a22f209c4899056ef872ff93fa0bb1221c` (block
+  34,436,810, `status 0x0`): ChallengeSponsor approved `run(0)`, the target
+  reverted with `ZeroInput()`, quota fell by the full 1.5e15 wei reservation, the
+  sponsor paid 34,233e9 wei, and the sender paid nothing. RAKSA's preflight
+  refused these same bytes (`GAS_UNVERIFIABLE`) and that verdict was correct —
+  the call did revert; it was broadcast deliberately as a probe, on explicit
+  authorization. The guide's "settled at `gasUsed × effectiveGasPrice`" was **not**
+  observed: no refund of the 1,465,767,000,000,000 wei difference appeared
+  through block 34,436,947. Full record: `reports/STEP2/CHALLENGE_02_RESULT.md`.
+- **Sender activation** and **vault watermark** have no authoritative on-chain
+  answer in the pinned sources. They are reported as typed `UNKNOWN`
+  observations and do not silently pass.
+- **Contract-creation** envelopes are refused as unsupported rather than
+  approximated.
+- **FaucetSponsor** and **TargetedSponsor** have no implemented read path;
+  requesting either role yields `INCONCLUSIVE`, not a guess.
+- **Only Pharos Atlantic (chain 688689) is supported.** The chain profile list is
+  a *binding* list, not a network list: `local-test` exists so the published
+  chain-1337 specification fixture can exercise the full pipeline. There is no
+  multi-chain support and none is claimed.
+- **Preflight history is session-only in the dashboard.** No evaluation is
+  persisted to disk or to browser storage. This is deliberate — an on-disk log of
+  evaluated envelopes is a record of signed transactions, and RAKSA does not
+  create one without an explicit owner decision.

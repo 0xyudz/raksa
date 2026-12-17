@@ -1,0 +1,38 @@
+LICENSE STATUS: NOT YET DETERMINED
+==================================
+
+No open-source license has been selected or granted by the project owner for
+this repository.
+
+This file is a deliberate placeholder. It is **not** a license, and it grants no
+rights to use, copy, modify, or distribute the software.
+
+Discrepancy to resolve
+----------------------
+
+`package.json` currently contains:
+
+    "author": "RAKSA Team"
+    "license": "MIT"
+
+Those values were present before this revision and are **not** authoritative:
+no MIT license text existed in the repository, the copyright holder named by
+`"RAKSA Team"` has not been confirmed as the owner, and a `package.json` field
+alone is not a grant of rights.
+
+Required decision from the project owner
+----------------------------------------
+
+The project owner must decide, in writing:
+
+1. the license to apply (for example MIT, Apache-2.0, or another), and
+2. the exact copyright holder line to use.
+
+Until that decision is made:
+
+- do not rely on the `package.json` `license` field as a license grant;
+- do not redistribute this software as if it were licensed; and
+- replace this file with the chosen license text and update `package.json`
+  consistently.
+
+This placeholder intentionally does not invent a license or a copyright holder.
