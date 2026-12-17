@@ -543,6 +543,7 @@ kbd {
   background: linear-gradient(180deg, rgba(16, 26, 50, 0.9), rgba(11, 18, 36, 0.92));
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16);
   padding: 18px;
+  min-width: 0;
 }
 
 .card-tight {
@@ -609,6 +610,11 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.stack > *,
+.stack-sm > * {
+  min-width: 0;
 }
 
 .stack-sm {
@@ -1089,6 +1095,16 @@ kbd {
   color: var(--text-soft);
   font-size: 12.5px;
   line-height: 1.55;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* The single content wrapper of a notice must be able to shrink so a wide
+   child (for example a dense table inside a selection summary) scrolls
+   inside its own .table-wrap instead of widening the whole page. */
+.notice > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .notice strong {
@@ -1793,24 +1809,69 @@ kbd {
 
 .docs-article p {
   color: var(--text-soft);
-  font-size: 13.5px;
-  line-height: 1.68;
-  margin: 8px 0;
+  font-size: 14px;
+  line-height: 1.7;
+  margin: 9px 0;
+}
+
+.docs-article strong {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.docs-article a {
+  color: var(--blue-bright);
+  text-decoration: underline;
+  text-decoration-color: rgba(96, 165, 250, 0.35);
+  text-underline-offset: 2px;
+}
+
+.docs-article a:hover {
+  text-decoration-color: currentColor;
 }
 
 .docs-article ul,
 .docs-article ol {
-  margin: 8px 0;
-  padding-left: 20px;
+  margin: 9px 0;
+  padding-left: 22px;
   display: grid;
-  gap: 5px;
+  gap: 6px;
   color: var(--text-soft);
-  font-size: 13.5px;
-  line-height: 1.62;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.docs-article li > ul,
+.docs-article li > ol {
+  margin: 5px 0 2px;
+}
+
+.docs-article dl {
+  margin: 10px 0;
+}
+
+.docs-article sup {
+  font-size: 0.72em;
+  line-height: 0;
+}
+
+.docs-article hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 16px 0;
 }
 
 .docs-article .table-wrap {
   margin: 10px 0 14px;
+}
+
+.docs-article .table {
+  font-size: 12.5px;
+}
+
+.docs-article .table td {
+  color: var(--text-soft);
+  line-height: 1.55;
 }
 
 .docs-article .code-block {

@@ -2871,6 +2871,37 @@
     );
 
     out.push(
+      '<section class="section"><div class="section-head"><h2>Evidence record reconciliation</h2><span class="section-sub">R17.2 vs R18.1 vs STEP2 &middot; existing records only</span></div>' +
+        '<div class="card">' +
+        '<div class="table-wrap"><table class="table"><thead><tr><th>Record set</th><th>What it recorded</th><th>Execution records it contains</th><th>How it relates to the others</th></tr></thead><tbody>' +
+        '<tr>' +
+        '<td><strong>R17.2</strong><div class="xsmall muted">reports/R17.2/ONCHAIN_EVIDENCE.md</div></td>' +
+        '<td><span class="mono">ON-CHAIN EVIDENCE MISSING</span> &mdash; no transaction executed. Transactions signed: 0, broadcast: 0, quota spent: 0. Reason recorded: wallet-reuse authorization (R17.2 instruction #7) not established at that time.</td>' +
+        '<td class="muted">None. Read-only state observations only.</td>' +
+        '<td>An earlier point-in-time status. Nothing had been signed or broadcast when it was written, so it is not contradicted by later execution records.</td>' +
+        '</tr>' +
+        '<tr>' +
+        '<td><strong>R18.1</strong><div class="xsmall muted">reports/R18.1/ONCHAIN_EVIDENCE.md</div></td>' +
+        '<td>Three <span class="mono">0x53</span> sponsored transactions signed, preflighted, broadcast and confirmed by receipt after the owner explicitly authorized reuse of wallets A/B/C and selected &ldquo;broadcast A, B, and C&rdquo;.</td>' +
+        '<td>A <span class="mono">0x4310&hellip;c61d</span> block 34,421,069 <span class="mono">0x1</span> &middot; B <span class="mono">0xb9df&hellip;b24d</span> block 34,421,113 <span class="mono">0x1</span> &middot; C <span class="mono">0xb3b0&hellip;7f35</span> block 34,421,140 <span class="mono">0x0</span></td>' +
+        '<td>Supersedes the zero-transaction state for these three broadcasts. Same hashes also appear in <code>FINAL_SUMMARY.md</code> and in the generated recorded-broadcast asset this page reads.</td>' +
+        '</tr>' +
+        '<tr>' +
+        '<td><strong>STEP2</strong><div class="xsmall muted">reports/STEP2/CHALLENGE_02_RESULT.md</div></td>' +
+        '<td>Challenge 02: the recorded <span class="mono">run(0)</span> signed bytes were broadcast externally on explicit authorization and included with receipt status <span class="mono">0x0</span> (reverted). The sponsor paid; the sender paid nothing.</td>' +
+        '<td><span class="mono">0x7b30&hellip;221c</span> block 34,436,810 <span class="mono">0x0</span> &middot; gas used 34,233</td>' +
+        '<td>Executed later still, at a higher block than A/B/C. Its preflight decision (<span class="mono">INCONCLUSIVE</span> / <span class="mono">GAS_UNVERIFIABLE</span> at block 34,435,830) is kept as a separate decision record and is not rewritten by the receipt.</td>' +
+        '</tr>' +
+        '</tbody></table></div>' +
+        '<div class="mt">' +
+        noticeHtml(
+          'info',
+          '<strong>Why these records look contradictory, and why they are not.</strong> R17.2 (and R18.0, which carried the same blocked state) describe a moment when no wallet-reuse authorization existed, so no transaction was signed or broadcast. R18.1 records the later, explicitly authorized broadcasts of A, B and C, and STEP2 Challenge 02 was executed later still. The records are chronological rather than conflicting: no transaction hash, block number or receipt status in one record disagrees with another, and none of the earlier records has been altered. This page shows the R18.1 and STEP2 execution records and keeps the R17.2 zero-transaction statement as the historical status it was.',
+        ) +
+        '</div></div></section>',
+    );
+
+    out.push(
       '<section class="section"><div class="section-head"><h2>Decision record vs execution record</h2><span class="section-sub">Two different kinds of evidence</span></div>' +
         '<div class="grid grid-2">' +
         '<div class="card"><div class="card-head"><h2>Preflight decision</h2><span class="chip chip-info">off-chain</span></div>' +
@@ -3070,7 +3101,7 @@
           factHtml('Submission protocol', `<span class="mono break">${esc(dash(sdk.submissionProtocol))}</span>`, 'sdk.submissionProtocol') +
           factHtml('Transaction type', `<span class="mono">${esc(dash(sdk.transactionType))}</span>`, 'Sponsored transaction type') +
           factHtml('SDK Atlantic chain ID', `<span class="mono">${esc(dash(sdk.atlanticChainId))}</span>`, 'sdk.atlanticChainId') +
-          factHtml('Request body limit', esc(bytesText(limits.maxRequestBodyBytes)), 'limits.maxRequestBodyBytes &middot; larger bodies are refused with 413') +
+          factHtml('Request body limit', esc(bytesText(limits.maxRequestBodyBytes)), 'limits.maxRequestBodyBytes - larger bodies are refused with 413') +
           factHtml('Live preflight', liveEnabled ? chip('Enabled · read-only', 'good') : chip('Disabled · opt-in via RAKSA_LIVE_PREFLIGHT=1', 'warn'), liveEnabled ? `Endpoint ${live.endpoint}` : 'POST /api/preflight/live is absent (404) while disabled') +
           factHtml('Supported sponsor roles (live)', supported.length ? supported.map((r) => codeChip(r)).join(' ') : '—', 'Roles with a live read path') +
           factHtml('Selectable sponsor roles', selectable.length ? selectable.map((r) => codeChip(r)).join(' ') : '—', 'Roles the live request accepts in sponsorRole') +
