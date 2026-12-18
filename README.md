@@ -33,16 +33,17 @@ explicit `--broadcast` flag. See [`EXECUTION_GUIDE.md`](EXECUTION_GUIDE.md).
 | Dashboard live preflight | ✅ implemented, **opt-in** (`POST /api/preflight/live`) — read-only transport, no write method reachable |
 | Dashboard shows live observations | ✅ the values each run actually read, with block tag and exact decimal strings |
 | Hosted / multi-user deployment | ❌ not supported — local loopback operator console only |
-| **Wallet A** | ✅ **sponsored, `status 0x1`** — tx `0x43109054…`, block 34,421,069 |
-| **Wallet B** | ✅ **sponsored, `status 0x1`** — tx `0xb9dfb9b8…`, block 34,421,113 |
-| **Wallet C** | ✅ **declined by sponsor, included and reverted (`status 0x0`)** — tx `0xb3b00898…`, block 34,421,140 |
+| **Wallet A** | ✅ **sponsored, `status 0x1`** — tx [`0x43109054…`](https://atlantic.pharosscan.xyz/tx/0x43109054c4406e7a4ec7273b5a2e080abab008b0633e79ddb90ea505c3cec61d), block 34,421,069 |
+| **Wallet B** | ✅ **sponsored, `status 0x1`** — tx [`0xb9dfb9b8…`](https://atlantic.pharosscan.xyz/tx/0xb9dfb9b8c37db4b2bc0698c1a7148c7501e8f3e936cb907c43d581212ec3b24d), block 34,421,113 — **the successful control, not a boundary** |
+| **Wallet C** | ✅ **declined by sponsor, included and reverted (`status 0x0`)** — tx [`0xb3b00898…`](https://atlantic.pharosscan.xyz/tx/0xb3b0089899764cebf3a1e95bcdaeb84f9219e63ba4d3130f44fe4c7a964b7f35), block 34,421,140; the **sender** paid |
 | Challenge 02 vector | ✅ **defined and verified on chain** — `run(0)` reverts with `ZeroInput()` (`0xaf458c07`); see `reports/STEP2/` |
-| **Challenge 02 execution** | ✅ **executed** — tx `0x7b30dce5…`, block 34,436,810, `status 0x0`; quota −1.5e15 wei, sponsor paid 34,233e9 wei, sender paid 0 |
-| **Challenge 01 vectors** | ⚠️ **declined in live read-only sponsor preview; not broadcast** — C `payerData` spoof → `InsufficientBudget` (9), A `value=1` → `NonZeroValue` (6); no receipt (see `reports/FINAL-SUBMISSION/CHALLENGE_01.md`) |
-| **Official kit v0.20.0** | ✅ **verified read-only** — kit at `v0.20.0` (`9e5d8d65`); preflight `ATLANTIC_PREFLIGHT_OK`; Challenge 01/02 dry-runs preview-only; kit `inspect` accepts the existing receipts. No broadcast. See [`evidence/kit-v0.20.0/`](evidence/kit-v0.20.0/) |
+| **Challenge 02 execution** | ✅ **executed — Boundary 1 (on-chain)** — tx [`0x7b30dce5…`](https://atlantic.pharosscan.xyz/tx/0x7b30dce599051cb7273015b42a2915a22f209c4899056ef872ff93fa0bb1221c), block 34,436,810, `status 0x0`; quota −1.5e15 wei, sponsor paid 34,233e9 wei, sender paid 0 |
+| **Challenge 01 vectors** | ⚠️ **declined in live read-only sponsor preview; not broadcast — Boundary 2 (reproducible preflight decision, no receipt)** — C `payerData` spoof → `InsufficientBudget` (9), A `value=1` → `NonZeroValue` (6); no transaction hash, no explorer link (see [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) §"Boundary 2") |
+| **Official kit v0.20.0** | ✅ **verified read-only** — kit at `v0.20.0` (`9e5d8d65`); preflight `ATLANTIC_PREFLIGHT_OK`; Challenge 01/02 dry-runs preview-only; kit `inspect` accepts the existing receipts. No broadcast. Two kit invariants (`directChargedToSender`, `directBudgetUntouched`) remain **NOT VERIFIED** — see [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md). Artifacts: [`evidence/kit-v0.20.0/`](evidence/kit-v0.20.0/) |
 | Production readiness | ❌ not claimed |
 
-**Latest revision: R18.3 (receipt fee attribution, target revert reason decoding, gas-limit bloat warning, release hardening).**
+**Latest code revision: R18.3 (receipt fee attribution, target revert reason decoding, gas-limit bloat warning, release hardening).**
+**R18.4 is documentation-only** (submission readiness: explorer links, evidence-requirements reconciliation, kit-invariant disclosure, owner-decision notes) — no code, protocol, API or evidence changed, so `BUILD_INFO.revision` stays `R18.3`.
 
 See `reports/R18.1/ONCHAIN_EVIDENCE.md` for the transactions, receipts, and
 measured quota impact, and `reports/R18.2/` for the R18.2 implementation record.
@@ -52,7 +53,15 @@ This revision's changes are listed in [`CHANGELOG.md`](CHANGELOG.md).
 repository root, and the full package under
 [`reports/FINAL-SUBMISSION/`](reports/FINAL-SUBMISSION/README.md) — start at its
 `README.md`. Note that `reports/` is gitignored, so that directory is present in
-the working tree but not in Git history.
+the working tree but not in Git history; everything a reviewer needs is tracked
+under `evidence/`, `docs/`, `src/` and the repository root.
+
+**Submission evidence, in one line each** (details in [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md)):
+
+- **Boundary 1 (on-chain):** Challenge 02 `run(0)` — sponsor approved, target reverted with `ZeroInput()`, sponsor still paid, sender delta `0`, quota −1.5e15 wei. Tx [`0x7b30dce5…`](https://atlantic.pharosscan.xyz/tx/0x7b30dce599051cb7273015b42a2915a22f209c4899056ef872ff93fa0bb1221c).
+- **Boundary 2 (reproducible preflight decision, no receipt):** Challenge 01 identity & call isolation — C `payerData` spoof → `InsufficientBudget`; A `value = 1` → `NonZeroValue`. Read-only sponsor previews; no transaction hash.
+- **Successful control (not a boundary):** B `run(1)` — tx [`0xb9dfb9b8…`](https://atlantic.pharosscan.xyz/tx/0xb9dfb9b8c37db4b2bc0698c1a7148c7501e8f3e936cb907c43d581212ec3b24d), `status 0x1`.
+- **Explorer links:** each `/tx/<hash>` route returns HTTP 200, but PharosScan is a client-rendered SPA with no public API — the transaction facts are verified against the chain, not against rendered HTML.
 
 The build identifies itself as revision `R18.3` and reports
 `liveNetworkVerified: true` in `BUILD_INFO`. That flag describes verification
@@ -374,3 +383,21 @@ The owner must still choose a license and a copyright holder line.
 - **No official Pharos source specifies a maximum gas limit.** RAKSA's
   gas-limit bloat warning (above 2× the documented sizing target) is labelled
   `RAKSA_INTERNAL_POLICY` and never changes the gas verdict.
+- **Two starter-kit invariants are NOT VERIFIED.** The kit's Challenge 02 kata
+  also checks `directChargedToSender` and `directBudgetUntouched`, which require
+  a **direct self-paid `0x02` `willPay`** transaction that does not exist in
+  any evidence file. They are additional starter-kit verification, not part of
+  the Step 2 guide's submission minimum, and the kit's `allPassed` is therefore
+  not claimed. Broadcasting that transaction is blocked on explicit
+  authorization and would spend A's own balance. See
+  [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) §"Kit invariants".
+- **Explorer rendering is not verifiable from here.** PharosScan returns the
+  same client-rendered SPA shell (HTTP 200) for every `/tx/<hash>` route and
+  exposes no public API. The transaction facts are verified against the chain;
+  the explorer links are navigation aids. See
+  [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) §"PharosScan explorer links".
+- **Real-wallet A1–A10 scenarios are NOT VERIFIED.** The read-only EIP-1193
+  surface is covered by mock-provider tests only; no real browser extension was
+  available. The method list is `eth_accounts`, `eth_requestAccounts`,
+  `eth_chainId`, `eth_getBalance`, `wallet_revokePermissions`; no signing or
+  sending method exists. Not required by the challenge.

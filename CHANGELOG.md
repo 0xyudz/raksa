@@ -7,6 +7,67 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 versioning promise is made). Versions are `0.1.0` until the project owner
 decides on a release and a license.
 
+## [Unreleased] — R18.4 (final submission readiness; documentation only)
+
+No code, protocol, API or evidence changed in R18.4. `BUILD_INFO.revision`
+stays `R18.3` because the capability set did not change.
+
+### Added
+
+- **PharosScan links on every transaction table** — `SUBMISSION_PROOF.md` now
+  carries a dedicated `PharosScan` column on both transaction tables (A, B, C
+  and Challenge 02), plus a table of full hashes and exact
+  `https://atlantic.pharosscan.xyz/tx/<hash>` URLs. Links were also added to
+  `README.md`, `FINAL_SUMMARY.md`, `EXECUTION_GUIDE.md`,
+  `ORGANIZER_UNBLOCKING_CHECKLIST.md`, `QUICK_START.md` and
+  `GAP_ANALYSIS_RESOLUTION.md`.
+- **Honest explorer-verification statement** — all four `/tx/<hash>` routes
+  return HTTP 200, but PharosScan is a client-rendered SPA returning the same
+  22,171-byte shell for every hash and exposing no public API. Transaction facts
+  are verified against the chain (receipt + two `eth_getBalance` reads per
+  transaction), not against rendered HTML. A constructed URL is not treated as
+  verification.
+- **Submission evidence requirements reconciled** against the Step 2 guide's
+  "What to submit" (verbatim) and the kit README's boundary rule (verbatim):
+  two boundaries, at least one on-chain, the other a reproducible preflight
+  decision, plus one successful B control that does not count as a boundary.
+  The landing page's broader track wording is noted as non-authoritative.
+- **Boundary roles stated explicitly** — Boundary 1 is the Challenge 02
+  on-chain revert; Boundary 2 is the Challenge 01 read-only sponsor preview
+  (no receipt, no hash, no explorer link); B is the control, not a boundary;
+  A and C are supporting on-chain evidence.
+- **Kit invariants `directChargedToSender` / `directBudgetUntouched`
+  disclosed** — what each is intended to prove (a direct self-paid `0x02`
+  `willPay` call charged to the sender and leaving quota untouched), what the
+  existing evidence does and does not support, the exact missing transaction,
+  and why the kit's `allPassed` conjunction cannot be reported true. They are
+  starter-kit extras, not part of the official Track 2 minimum. No kit
+  assertion was weakened.
+- **Public artifact tracking table** — every essential submission artifact's
+  path, tracked status and release-safety. `reports/` is gitignored and nothing
+  a reviewer needs lives only there.
+- **Reproduction instructions verified** — Node `>= 20.0.0`; offline build/test
+  commands; the exact CLI `preflight` invocation with a recorded envelope
+  (reproduced: exit 0, `APPROVED` / `ALL_CHECKS_PASSED`, 12 checks) with an
+  explicit statement of what it proves and does not prove; read-only `receipt`
+  re-verification; the RPC endpoint named; the kit workflow's private-credential
+  limitation stated.
+- **Owner-decision note for the license** — current `UNLICENSED` status, its
+  practical consequences, the decision the owner must make, and that the
+  submission can proceed as-is. No license was chosen.
+- **Hosted deployment statement** — the supported operating model (local CLI,
+  SDK, loopback dashboard) and the controls a hosted multi-user service would
+  require. Hosted deployment stays deferred and unclaimed.
+- **A3–A10 wallet scenario status** — every scenario recorded `NOT VERIFIED`
+  against a real browser wallet, with the read-only method list
+  (`eth_accounts`, `eth_requestAccounts`, `eth_chainId`, `eth_getBalance`,
+  `wallet_revokePermissions`) and the note that mock-provider tests are not
+  real-wallet evidence. Not required by the challenge.
+- **ReferenceApp address discrepancy resolved** — a reporting typo only
+  (`0x8C8b92385…` appeared nowhere; the official
+  `0x8C8bd92385A2945b1C9Dc3E6E33b4b24E09c0983` appears in 62 tracked files). No
+  configuration change, no historical evidence modified.
+
 ## [Unreleased] — R18.3 (post-R18.2 hardening)
 
 ### Added

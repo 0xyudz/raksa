@@ -5,9 +5,11 @@ ditandatangani, di-broadcast, dan dikonfirmasi receipt:
 
 | Role | Hash | Status |
 |---|---|---|
-| A | `0x43109054…` | `0x1` sukses, disponsori |
-| B | `0xb9dfb9b8…` | `0x1` sukses, disponsori |
-| C | `0xb3b00898…` | `0x0` revert, C bayar sendiri |
+| A | [`0x43109054…`](https://atlantic.pharosscan.xyz/tx/0x43109054c4406e7a4ec7273b5a2e080abab008b0633e79ddb90ea505c3cec61d) | `0x1` sukses, disponsori |
+| B (kontrol) | [`0xb9dfb9b8…`](https://atlantic.pharosscan.xyz/tx/0xb9dfb9b8c37db4b2bc0698c1a7148c7501e8f3e936cb907c43d581212ec3b24d) | `0x1` sukses, disponsori |
+| C | [`0xb3b00898…`](https://atlantic.pharosscan.xyz/tx/0xb3b0089899764cebf3a1e95bcdaeb84f9219e63ba4d3130f44fe4c7a964b7f35) | `0x0` revert, C bayar sendiri |
+
+Challenge 02 (Boundary 1): [`0x7b30dce5…`](https://atlantic.pharosscan.xyz/tx/0x7b30dce599051cb7273015b42a2915a22f209c4899056ef872ff93fa0bb1221c) — blok 34,436,810, `status 0x0`.
 
 Detail lengkap: `reports/R18.1/ONCHAIN_EVIDENCE.md`.
 

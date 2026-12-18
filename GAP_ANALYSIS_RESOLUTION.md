@@ -155,6 +155,7 @@ Root:
 ║  A: 0x43109054…  status 0x1  sponsored                     ║
 ║  B: 0xb9dfb9b8…  status 0x1  sponsored                     ║
 ║  C: 0xb3b00898…  status 0x0  declined, C paid own gas      ║
+║  PharosScan: https://atlantic.pharosscan.xyz/tx/<hash>     ║
 ║                                                            ║
 ║  Tests: 1,454/1,454 ✅   Test files: 42/42 ✅              ║
 ║  Live validation: 7/7 ✅                                   ║

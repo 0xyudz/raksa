@@ -105,11 +105,12 @@ Challenge 02 — sponsor approves, target reverts, quota still decrements —
 required broadcasting a payload the preflight declined to endorse, which was done
 on explicit authorization.
 
-**Executed.** Tx `0x7b30dce599051cb7273015b42a2915a22f209c4899056ef872ff93fa0bb1221c`,
+**Executed.** Tx [`0x7b30dce599051cb7273015b42a2915a22f209c4899056ef872ff93fa0bb1221c`](https://atlantic.pharosscan.xyz/tx/0x7b30dce599051cb7273015b42a2915a22f209c4899056ef872ff93fa0bb1221c),
 block 34,436,810, `status 0x0`. Quota −1,500,000,000,000,000 wei; sponsor paid
 34,233,000,000,000 wei; sender paid 0. One measured disagreement with the guide:
 no refund of the reservation to the actual fee was observed. Full record:
-`reports/STEP2/CHALLENGE_02_RESULT.md`.
+`reports/STEP2/CHALLENGE_02_RESULT.md`. This transaction is **Boundary 1** of the
+submission (on-chain evidence); see [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md).
 
 Once defined, the shape is the same as above with the organizer's calldata.
 

@@ -172,9 +172,9 @@ node -e "
 
 | Transaction | Hash | Block | Status |
 |---|---|---|---|
-| A | `0x43109054c4406e7a4ec7273b5a2e080abab008b0633e79ddb90ea505c3cec61d` | 34,421,069 | `0x1` |
-| B | `0xb9dfb9b8c37db4b2bc0698c1a7148c7501e8f3e936cb907c43d581212ec3b24d` | 34,421,113 | `0x1` |
-| C | `0xb3b0089899764cebf3a1e95bcdaeb84f9219e63ba4d3130f44fe4c7a964b7f35` | 34,421,140 | `0x0` |
+| A | [`0x43109054c4406e7a4ec7273b5a2e080abab008b0633e79ddb90ea505c3cec61d`](https://atlantic.pharosscan.xyz/tx/0x43109054c4406e7a4ec7273b5a2e080abab008b0633e79ddb90ea505c3cec61d) | 34,421,069 | `0x1` |
+| B (control) | [`0xb9dfb9b8c37db4b2bc0698c1a7148c7501e8f3e936cb907c43d581212ec3b24d`](https://atlantic.pharosscan.xyz/tx/0xb9dfb9b8c37db4b2bc0698c1a7148c7501e8f3e936cb907c43d581212ec3b24d) | 34,421,113 | `0x1` |
+| C | [`0xb3b0089899764cebf3a1e95bcdaeb84f9219e63ba4d3130f44fe4c7a964b7f35`](https://atlantic.pharosscan.xyz/tx/0xb3b0089899764cebf3a1e95bcdaeb84f9219e63ba4d3130f44fe4c7a964b7f35) | 34,421,140 | `0x0` |
 
 > **Challenge 02 is NOT satisfied by this run.** C's revert is an incidental
 > out-of-budget revert, not the organizer's specified reverting vector, which
@@ -254,6 +254,9 @@ TOTAL: 27 guidance/report files + 2 scripts + updated README
 ║  A: 0x43109054…  block 34,421,069  status 0x1  sponsored      ║
 ║  B: 0xb9dfb9b8…  block 34,421,113  status 0x1  sponsored      ║
 ║  C: 0xb3b00898…  block 34,421,140  status 0x0  declined       ║
+║                                                               ║
+║  PharosScan: https://atlantic.pharosscan.xyz/tx/<hash>        ║
+║  (full hashes in SUBMISSION_PROOF.md; routes HTTP 200)        ║
 ║                                                               ║
 ║  Code Status: ✅ Complete (1,454/1,454 tests, 42/42 files)    ║
 ║  Network:     ✅ Verified (7/7 live read-only checks)         ║
