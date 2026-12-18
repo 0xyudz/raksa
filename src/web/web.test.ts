@@ -173,6 +173,46 @@ test('PE-WALLET-0: app.js never invokes a sending or signing wallet method', asy
   assert.match(js, /eth_getBalance/);
 });
 
+test('PE-WALLET-1: the expected chain id is server-owned, never a client literal', async () => {
+  const js = await (await fetch(`${baseUrl}/app.js`)).text();
+
+  /*
+   * The expected network must come from GET /api/config. A client-side chain-id
+   * literal can drift from the server and, worse, lets the page declare a chain
+   * the wallet never reported.
+   */
+  assert.doesNotMatch(js, /688689/, 'app.js must not carry the chain id as a literal');
+  assert.doesNotMatch(
+    js,
+    /ATLANTIC_CHAIN_ID_DECIMAL/,
+    'the duplicated chain-id constant must not exist',
+  );
+
+  /* The chain id is read from the production-baseline profile, else network. */
+  assert.match(js, /isProductionBaseline/);
+  assert.match(js, /function expectedChainId\(/);
+
+  /*
+   * A failed `eth_chainId` read must NOT be substituted with the expected
+   * chain. The old defect was `walletState.chainId || <literal>`, which
+   * silently declared the expected network.
+   */
+  assert.doesNotMatch(
+    js,
+    /walletState\.chainId\s*\|\|/,
+    'a failed chain read must never fall back to the expected chain',
+  );
+  assert.match(js, /function walletNetworkState\(/);
+  assert.match(js, /'unknown'/);
+
+  /* The draft body sends the chain the wallet actually reported. */
+  assert.match(js, /chainId:\s*walletState\.chainId\b(?!\s*\|\|)/);
+
+  /* Three distinguishable UI states, so "unread" is not shown as "wrong". */
+  assert.match(js, /chip\('Unsupported network', 'bad'\)/);
+  assert.match(js, /chip\('Network unknown', 'warn'\)/);
+});
+
 test('R13.0 A-2: static assets are served with correct content types', async () => {
   const css = await fetch(`${baseUrl}/styles.css`);
   assert.equal(css.status, 200);

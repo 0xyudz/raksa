@@ -450,7 +450,45 @@
    * signed-envelope verification still happens only in Developer Mode.
    * ══════════════════════════════════════════════════════════════════════ */
 
-  const ATLANTIC_CHAIN_ID_DECIMAL = '688689';
+  /* ══════════════════════════════════════════════════════════════════════
+   * The expected network is SERVER-OWNED.
+   *
+   * `GET /api/config` is the single source of truth: the production-baseline
+   * chain profile's `chainId`, else `network.chainId`. This file therefore
+   * holds NO chain-id literal of its own, so it cannot drift from the server
+   * and cannot invent a target network when configuration has not loaded.
+   *
+   * `null` means "unknown", and every consumer treats unknown as NOT a match:
+   * a draft is never declared on a chain the wallet did not actually report.
+   * ══════════════════════════════════════════════════════════════════════ */
+
+  function baselineProfile() {
+    const cfg = configData();
+    const profiles = cfg && Array.isArray(cfg.chainProfiles) ? cfg.chainProfiles : [];
+    return profiles.find((p) => p && p.isProductionBaseline === true) || null;
+  }
+
+  /* Decimal chain id string from the server, or null when none is available. */
+  function expectedChainId() {
+    const profile = baselineProfile();
+    if (profile && profile.chainId !== undefined && profile.chainId !== null) {
+      return String(profile.chainId);
+    }
+    const cfg = configData();
+    const net = cfg && isObj(cfg.network) ? cfg.network : null;
+    if (net && net.chainId !== undefined && net.chainId !== null) return String(net.chainId);
+    return null;
+  }
+
+  /* Human label for the same network, or null when none is available. */
+  function expectedChainLabel() {
+    const profile = baselineProfile();
+    if (profile && profile.label) return String(profile.label);
+    const cfg = configData();
+    const net = cfg && isObj(cfg.network) ? cfg.network : null;
+    if (net && net.chainName) return String(net.chainName);
+    return null;
+  }
 
   const walletState = {
     status: 'disconnected', /* disconnected | connecting | connected | unavailable | error */
@@ -616,8 +654,68 @@
     walletState.status = walletProvider() ? 'disconnected' : 'unavailable';
   }
 
-  function walletIsOnAtlantic() {
-    return walletState.chainId === ATLANTIC_CHAIN_ID_DECIMAL;
+  /* Three-state network match.
+   *
+   *   'match'    — the wallet reported exactly the server's expected chain id
+   *   'mismatch' — the wallet reported a DIFFERENT chain id (definitive)
+   *   'unknown'  — either the wallet chain could not be read, or the server
+   *                configuration is unavailable. NOT a match, and NOT a
+   *                mismatch claim: nothing was compared.
+   *
+   * Only 'match' may proceed. 'unknown' is never silently treated as the
+   * expected chain, because that would declare a network the wallet never
+   * reported. */
+  function walletNetworkState() {
+    const expected = expectedChainId();
+    if (expected === null) return 'unknown';
+    if (walletState.chainId === null || walletState.chainId === undefined) return 'unknown';
+    return String(walletState.chainId) === expected ? 'match' : 'mismatch';
+  }
+
+  /* Chip describing the wallet network state, with the expected chain id taken
+   * from the server rather than repeated as a literal. */
+  function walletNetworkChip() {
+    const state = walletNetworkState();
+    if (state === 'match') {
+      const label = expectedChainLabel();
+      return chip(label ? `${label}` : 'Expected network', 'good');
+    }
+    if (state === 'mismatch') return chip('Unsupported network', 'bad');
+    return chip('Network unknown', 'warn');
+  }
+
+  /* Explanation for the two non-matching states. Both are honest about WHAT
+   * could not be established: a mismatch names the observed and expected
+   * chains, an unknown state names the missing read. Neither claims the wallet
+   * is on the expected chain. */
+  function walletNetworkNoticeHtml() {
+    const state = walletNetworkState();
+    if (state === 'match') return '';
+    const expected = expectedChainId();
+    const label = expectedChainLabel() || 'the expected network';
+    if (expected === null) {
+      return noticeHtml(
+        'warn',
+        '<strong>Expected network unknown.</strong> The server configuration could not be read, so ' +
+          'there is nothing to compare the wallet chain against. Restart the local server and reload — ' +
+          'drafts stay blocked until the expected chain is known.',
+      );
+    }
+    if (state === 'mismatch') {
+      return noticeHtml(
+        'warn',
+        `<strong>Unsupported network.</strong> The wallet is on chain ${esc(walletState.chainId)}; ` +
+          `RAKSA expects ${esc(label)} (chain ${esc(expected)}). Switch the wallet's network and ` +
+          'reconnect — a draft bound to another chain is blocked before it is sent.',
+      );
+    }
+    return noticeHtml(
+      'warn',
+      '<strong>Network unknown.</strong> The wallet chain id could not be read, so the network ' +
+        `cannot be compared with ${esc(label)} (chain ${esc(expected)}). Use <em>Refresh account</em> ` +
+        'and check the wallet is unlocked. Drafts are blocked until the chain is actually read — ' +
+        'RAKSA will not assume a chain the wallet did not report.',
+    );
   }
 
   function bindWalletButtons(scope) {
@@ -1541,11 +1639,10 @@
     if (options.compact) {
       let compactInner;
       if (w.account) {
-        const onAtlantic = walletIsOnAtlantic();
         compactInner =
           `<span class="mono">${esc(shortAddress(w.account))}</span>` +
           `<span class="muted">chain ${esc(w.chainId === null ? 'unknown' : w.chainId)}${w.balanceError ? '' : w.balanceWei === null ? '' : ` · ${esc(formatWeiPhars(w.balanceWei))} PHRS`}</span>` +
-          (onAtlantic ? chip('Pharos Atlantic', 'good') : chip('Unsupported network', 'bad')) +
+          walletNetworkChip() +
           '<span class="wallet-compact-actions">' +
           '<button class="btn btn-sm" type="button" data-wallet-action="refresh">Refresh</button>' +
           '<button class="btn btn-sm btn-ghost" type="button" data-wallet-action="disconnect">Disconnect</button>' +
@@ -1577,7 +1674,6 @@
         '<a class="btn btn-sm btn-ghost" href="#/preflight/developer">Open Developer Mode</a>' +
         '</div>';
     } else if (w.account) {
-      const onAtlantic = walletIsOnAtlantic();
       const balanceText = w.balanceError
         ? `<span class="muted">${esc(w.balanceError)}</span>`
         : w.balanceWei === null
@@ -1589,16 +1685,14 @@
           [
             'Network',
             w.chainId === null
-              ? 'Unknown — the wallet chain could not be read'
-              : `<span class="mono">chain ${esc(w.chainId)}</span> ${onAtlantic ? chip('Pharos Atlantic', 'good') : chip('Unsupported network', 'bad')}`,
+              ? `Unknown — the wallet chain could not be read ${walletNetworkChip()}`
+              : `<span class="mono">chain ${esc(w.chainId)}</span> ${walletNetworkChip()}`,
           ],
           ['Native balance', balanceText],
         ]) +
-        (onAtlantic
+        (walletNetworkState() === 'match'
           ? ''
-          : '<div class="mt-sm">' +
-            noticeHtml('warn', '<strong>Unsupported network.</strong> Switch the wallet to Pharos Atlantic Testnet (chain 688689); drafts bound to another chain will not pass the network check.') +
-            '</div>') +
+          : '<div class="mt-sm">' + walletNetworkNoticeHtml() + '</div>') +
         '<p class="xsmall muted mt-sm">Read-only connection: RAKSA can see the account, chain and balance. It never signs or submits anything.</p>' +
         '<div class="page-actions mt-sm">' +
         '<button class="btn btn-sm" type="button" data-wallet-action="refresh">Refresh account</button>' +
@@ -2193,19 +2287,13 @@
    * the unified preflight pipeline is the only APPROVED producer.
    * ══════════════════════════════════════════════════════════════════════ */
 
-  function atlanticProfile() {
-    const cfg = configData();
-    const profiles = cfg && Array.isArray(cfg.chainProfiles) ? cfg.chainProfiles : [];
-    return profiles.find((p) => p && p.isProductionBaseline === true) || null;
-  }
-
   function simpleNetworkLabel() {
-    const profile = atlanticProfile();
+    const profile = baselineProfile();
     const cfg = configData();
     const net = cfg && isObj(cfg.network) ? cfg.network : null;
-    const label = profile ? profile.label : net && net.chainName ? String(net.chainName) : 'Pharos Atlantic Testnet';
-    const chainId = profile ? String(profile.chainId) : net && net.chainId ? String(net.chainId) : ATLANTIC_CHAIN_ID_DECIMAL;
-    return { label, chainId };
+    const label = profile ? profile.label : net && net.chainName ? String(net.chainName) : 'Network unknown';
+    const chainId = expectedChainId();
+    return { label, chainId: chainId === null ? 'unknown' : chainId };
   }
 
   function simpleFormHtml() {
@@ -2246,7 +2334,7 @@
       '<div class="field">' +
       '<label class="field-label" for="simple-network">Network</label>' +
       `<input class="input" id="simple-network" type="text" readonly value="${esc(network.label)} · chain ${esc(network.chainId)}">` +
-      '<div class="field-help">Drafts are bound to Pharos Atlantic Testnet.</div>' +
+      '<div class="field-help">Drafts are bound to the network the server configures; the chain is never assumed.</div>' +
       '</div>' +
       '</div>' +
       '<p class="xsmall muted mt-sm">No raw transaction bytes are needed here. Contract calls are not supported by this builder yet (see below); signed transactions belong in Developer Mode.</p>' +
@@ -2458,10 +2546,31 @@
     }
     const amountCheck = validateAmountInput(simple.amount);
     if (!amountCheck.ok) simple.amountError = amountCheck.message;
-    if (walletState.chainId !== null && !walletIsOnAtlantic()) {
+    /* The draft may only be sent when the wallet's chain was actually READ and
+     * matches the server's expected network. An unreadable chain is not a
+     * match: sending `chainId: expected` on the strength of a failed
+     * `eth_chainId` would declare a network the wallet never reported. */
+    const networkState = walletNetworkState();
+    if (networkState === 'mismatch') {
+      const expected = expectedChainId();
+      const label = expectedChainLabel() || 'the expected network';
       simple.notice = {
         tone: 'error',
-        html: `<strong>Wrong network.</strong> The wallet is on chain ${esc(walletState.chainId)}. Switch to Pharos Atlantic Testnet (chain 688689) and reconnect, then check the draft again.`,
+        html: `<strong>Wrong network.</strong> The wallet is on chain ${esc(walletState.chainId)}. ` +
+          `RAKSA expects ${esc(label)} (chain ${esc(expected)}). Switch the wallet's network and ` +
+          'reconnect, then check the draft again.',
+      };
+    } else if (networkState === 'unknown') {
+      const expected = expectedChainId();
+      const label = expectedChainLabel() || 'the expected network';
+      simple.notice = {
+        tone: 'warn',
+        html: expected === null
+          ? '<strong>Expected network unknown.</strong> The server configuration could not be read, so the ' +
+            'draft has no chain to be bound to. Restart the local server and reload. Nothing was sent.'
+          : `<strong>Network unknown.</strong> The wallet chain id could not be read, so the draft cannot be ` +
+            `bound to ${esc(label)} (chain ${esc(expected)}). Use <em>Refresh account</em> above and check the ` +
+            'wallet is unlocked, then check the draft again. Nothing was sent.',
       };
     }
     if (simple.recipientError || simple.amountError || simple.notice) {
@@ -2472,11 +2581,13 @@
       return;
     }
 
+    /* Reaching here means the wallet chain was read AND equals the server's
+     * expected chain, so the observed value is the only one that may be sent. */
     const body = {
       from: walletState.account,
       to: String(simple.recipient).trim(),
       amountPhars: String(simple.amount).trim(),
-      chainId: walletState.chainId || ATLANTIC_CHAIN_ID_DECIMAL,
+      chainId: walletState.chainId,
     };
     simple.loading = true;
     simple.result = null;
