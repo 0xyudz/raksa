@@ -25,7 +25,7 @@ explicit `--broadcast` flag. See [`EXECUTION_GUIDE.md`](EXECUTION_GUIDE.md).
 | Item | State |
 | --- | --- |
 | Type-check / build | ✅ passing (`tsc --noEmit` and `tsc` both exit 0) |
-| Local regression suite | ✅ **1,598/1,598 passing, 0 fail** across **51 test files, 0 unreachable** |
+| Local regression suite | ✅ **1,611/1,611 passing, 0 fail** across **52 test files, 0 unreachable** |
 | Live Atlantic RPC validation | ✅ 7/7 checks passing (see `reports/R16.0/LIVE_NETWORK_EVIDENCE.md`) |
 | Production signing path | ✅ implemented (`application/challenge-wallets/signer.ts`) — contract-payer path, offline |
 | Submission transport | ✅ implemented (`application/pharos-0x53/transports/rpc-submission-transport.ts`) — one write method, no auto-retry |
@@ -148,12 +148,12 @@ npm run lint       # tsc --noEmit
 exactly the locked tree (verified in R14 from a directory containing only
 `package.json` + `package-lock.json` — 16 packages, `viem 2.58.10`). `npm install`
 is also supported and reuses the same lockfile. A clean `tsc` build is
-byte-identical across runs (464 emitted files, verified by hashing `dist/`
+byte-identical across runs (468 emitted files, verified by hashing `dist/`
 across two consecutive builds).
 
 `npm test` runs the frozen `test` script's eleven explicit entry points; those
 eleven side-load every other suite from `src/index.test.ts`, so the command
-executes the **whole** regression suite — all 51 test files, 1,598 tests, 0
+executes the **whole** regression suite — all 52 test files, 1,611 tests, 0
 unreachable. The measured counts are recorded in `reports/R18.2/VERIFICATION.md`.
 
 Note: `package.json` is integrity-pinned and its `test` script enumerates eleven

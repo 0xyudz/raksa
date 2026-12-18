@@ -90,6 +90,52 @@ A constructed URL is **not** evidence that a transaction exists. The existence
 proof is the receipt read from the chain; the link is a navigation aid for a
 reviewer with a browser.
 
+### The same links in the Analytics UI (R18.4.2)
+
+PharosScan links are not confined to this document. The console's **Analytics**
+page (`http://127.0.0.1:4173/#/analytics`) carries an **Explorer** column in the
+**Recorded external broadcasts** table, with one `View on PharosScan ↗` anchor
+per historical record:
+
+| Record | Link label | Target |
+| --- | --- | --- |
+| A — funded role | `View on PharosScan ↗` | `https://atlantic.pharosscan.xyz/tx/0x43109054c4406e7a4ec7273b5a2e080abab008b0633e79ddb90ea505c3cec61d` |
+| B — clean control | `View on PharosScan ↗` | `https://atlantic.pharosscan.xyz/tx/0xb9dfb9b8c37db4b2bc0698c1a7148c7501e8f3e936cb907c43d581212ec3b24d` |
+| C — zero quota | `View on PharosScan ↗` | `https://atlantic.pharosscan.xyz/tx/0xb3b0089899764cebf3a1e95bcdaeb84f9219e63ba4d3130f44fe4c7a964b7f35` |
+| Challenge 02 — `run(0)` | `View on PharosScan ↗` | `https://atlantic.pharosscan.xyz/tx/0x7b30dce599051cb7273015b42a2915a22f209c4899056ef872ff93fa0bb1221c` |
+
+How those links are produced, and what they deliberately refuse to do:
+
+- **Derived, not stored.** `explorerTxUrl()` in `public/app.js` composes
+  `https://<configured explorer>/tx/<hash>` from the record's own
+  `transactionHash` and `network.explorerUrl` served by `GET /api/config`. The
+  client carries **no explorer host and no transaction list of its own**: the
+  four hashes still come only from the generated
+  [`public/recorded-examples.js`](public/recorded-examples.js) asset, which is
+  regenerated from tracked evidence and pinned by
+  `src/guard-r15-1-recorded-examples.test.ts`.
+- **Fail-closed.** A missing, empty, short, non-hex or non-string hash yields no
+  anchor at all; so does a configured explorer that is missing, malformed or not
+  `https`. The recorded preflight-decision table (the two Challenge 01 read-only
+  sponsor previews) has no hash and therefore never receives a link — the
+  explorer helper has exactly one call site, inside the broadcast table.
+- **Safe by construction.** Every anchor carries `target="_blank"` and
+  `rel="noopener noreferrer"`, and the visible label is exactly
+  `View on PharosScan ↗`.
+- **Attribution preserved.** The section still states that these receipts came
+  from transactions the owner signed and sent externally and that RAKSA never
+  signs, submits or broadcasts. The link is a navigation aid; it does not claim
+  RAKSA executed anything.
+
+Verified in a real headless Chrome against the running local server
+(`reports/_r153/r18.4.2-browser-verify.mjs`, `r18.4.2-cdp-layout.mjs`,
+`r18.4.2-cdp-shots.mjs`, all gitignored): at 1440×1000, 768×1000 and 390×844 the
+page renders exactly **4** `View on PharosScan ↗` anchors with the four exact
+`/tx/<hash>` targets and 4 `noopener noreferrer` relations, the recorded
+preflight-decision section contains **0** PharosScan links, and the document has
+**no horizontal overflow** (`document.scrollWidth` ≤ `window.innerWidth` at all
+three widths; the wide table scrolls inside its existing `.table-wrap`).
+
 ### Fee attribution, by the rule the kit requires
 
 | Question | Answer | How it is known |
@@ -268,10 +314,10 @@ guide's rule.
 | Boundary 1 — on-chain | Challenge 02 `run(0)` receipt + A budget at blocks 34,436,792 / 34,436,810 | [`evidence/final/onchain-transactions-verification.json`](evidence/final/onchain-transactions-verification.json), [`evidence/step2/challenge02-receipt.json`](evidence/step2/challenge02-receipt.json), [`evidence/final/challenge02-budget-at-stated-blocks.json`](evidence/final/challenge02-budget-at-stated-blocks.json) |
 | Boundary 2 — reproducible preflight decision | Challenge 01 vectors: inputs, decision, reason, block | [`evidence/final/challenge01-vectors-checkpayment-preview.json`](evidence/final/challenge01-vectors-checkpayment-preview.json), [`evidence/kit-v0.20.0/challenge01-dryrun.json`](evidence/kit-v0.20.0/challenge01-dryrun.json) |
 | One successful control from B | B `run(1)` tx `0xb9dfb9b8…`, `status 0x1` | [`evidence/final/onchain-transactions-verification.json`](evidence/final/onchain-transactions-verification.json) |
-| Source | The whole repository | tracked (`git ls-files`, 226 files) |
+| Source | The whole repository | tracked (`git ls-files`, 227 files) |
 | `SUBMISSION_PROOF.md` | This file | tracked at the repository root |
 | Evidence files | `evidence/final/`, `evidence/kit-v0.20.0/`, `evidence/step2/` | tracked (27 files) |
-| No private keys | Secret scan clean across 226 tracked files and all 17 revisions; `.env` never tracked | `reports/_r153/secret-scan.mjs` (gitignored; result recorded in §"Secret-scan result") |
+| No private keys | Secret scan clean across 227 tracked files and every revision in history; `.env` never tracked | `reports/_r153/secret-scan.mjs` (gitignored; result recorded in §"Secret-scan result") |
 
 ---
 
@@ -406,13 +452,13 @@ key is needed for any command in this section.
 npm ci
 npm run lint          # tsc --noEmit
 npm run build         # tsc → dist/
-npm test              # 1,598 tests, 51 test files
+npm test              # 1,611 tests, 52 test files
 node examples/basic-preflight/index.mjs     # → INCONCLUSIVE / SNAPSHOT_UNAVAILABLE
 node examples/custom-policy/index.mjs       # → REJECTED / POLICY_REJECTED, 0 chain reads
 node scripts/build-recorded-examples.mjs --check   # recorded-examples.js is up to date
 ```
 
-Expected: `npm test` reports **1,598 passing, 0 failing** (7 top-level suites; 51
+Expected: `npm test` reports **1,611 passing, 0 failing** (7 top-level suites; 52
 test files loaded, 0 unreachable).
 
 ### 2. Read-only — preflight a recorded envelope with the CLI
@@ -555,9 +601,9 @@ mean a reviewer can see it. Every essential submission artifact is tracked:
 | Runnable examples | `examples/basic-preflight/`, `examples/custom-policy/` | ✅ | ✅ |
 | CI | `.github/workflows/ci.yml` | ✅ | ✅ |
 
-Tracked file count: **226** (`git ls-files`). `dist/` is build output and is not
+Tracked file count: **227** (`git ls-files`). `dist/` is build output and is not
 tracked; `npm run build` regenerates it from `src/` (byte-identical across two
-builds). `npm pack --dry-run` = 556 files, 1.4 MB, and contains no `src/`,
+builds). `npm pack --dry-run` = 560 files, 1.4 MB, and contains no `src/`,
 `reports/`, `.env` or `node_modules`.
 
 **Gitignored and therefore NOT part of the public repository:** `reports/**`
@@ -570,8 +616,8 @@ establishes is re-derivable from the tracked tree.
 
 ### Secret-scan result
 
-A secret scan over the working tree and **all 17 Git revisions** found **0
-findings** across 226 tracked files; `.env` was never tracked and never appears
+A secret scan over the working tree and **every Git revision in history** found **0
+findings** across 227 tracked files; `.env` was never tracked and never appears
 in history. The scanner is `reports/_r153/secret-scan.mjs` (gitignored; re-runnable
 by a reviewer on their own copy). No private key, `.env` value, token, or
 credential appears in this file or in any tracked evidence artifact. The only

@@ -1080,6 +1080,16 @@ svg {
   padding: 4px var(--spacing-12);
 }
 
+/* Explorer link — an outline button inside a table cell. The label is short
+   enough to stay on one line; the transaction hash beside it keeps `.break`
+   and wraps, so a 66-character hash never forces the table wider than the
+   viewport. `max-width` keeps the button itself inside its cell on narrow
+   screens. */
+.ext-link {
+  white-space: nowrap;
+  max-width: 100%;
+}
+
 .btn-lg {
   min-height: 44px;
   padding: 10px var(--spacing-20);

@@ -254,6 +254,19 @@ import './guard-r15-1-docs-readiness.test.js';
 /* Recorded-examples regeneration from tracked evidence. */
 import './guard-r15-1-recorded-examples.test.js';
 
+/*
+ * R18.4.2: Analytics explorer links.
+ *
+ * The "Recorded external broadcasts" table must offer a PharosScan link for
+ * each of the four historical transactions, derived from the record's own hash
+ * and the configured explorer origin — never from a second hard-coded list in
+ * the client. A read-only preview decision has no hash and therefore no link.
+ *
+ * Same frozen-manifest reason as every import above: `package.json` cannot name
+ * this file, so it is registered here by side effect.
+ */
+import './web/analytics-explorer-links.test.js';
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

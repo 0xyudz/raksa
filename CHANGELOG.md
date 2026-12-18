@@ -7,6 +7,49 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 versioning promise is made). Versions are `0.1.0` until the project owner
 decides on a release and a license.
 
+## [Unreleased] — R18.4.2 (Analytics explorer links; UI + tests)
+
+The Analytics page now links every recorded external broadcast to PharosScan
+directly in the application, not only in Markdown. No transaction was signed,
+broadcast or re-verified; no evidence file changed; `BUILD_INFO.revision` stays
+`R18.3` because the capability set did not change.
+
+### Added
+
+- **`View on PharosScan ↗` links in the Analytics UI** — the "Recorded external
+  broadcasts" table in `public/app.js` gained an **Explorer** column. Each of the
+  four historical records (A, B, C, Challenge 02) renders a safe external anchor
+  (`target="_blank"`, `rel="noopener noreferrer"`) labelled exactly
+  `View on PharosScan ↗`.
+- **Derived URLs, no second transaction list** — `explorerTxUrl()` builds
+  `https://<configured explorer>/tx/<hash>` from the record's own
+  `transactionHash` and `network.explorerUrl` as served by `GET /api/config`.
+  `public/app.js` carries no explorer host and no hard-coded transaction list;
+  the four hashes remain sourced solely from the generated
+  `public/recorded-examples.js` asset.
+- **Fail-closed link generation** — a missing, empty, short, non-hex or
+  non-string hash yields no anchor; a non-https or malformed configured explorer
+  also yields no anchor. Read-only preview decisions have no hash and therefore
+  never receive a link.
+- **`src/web/analytics-explorer-links.test.ts`** — 13 tests (`EX-1`…`EX-13`)
+  covering URL derivation for all four records, exact hash preservation, Atlantic
+  network selection plus a swapped-explorer proof of derivation, no link for
+  preview-only or invalid records, safe link attributes, preserved table content,
+  and layout safety for the 66-character hash. Registered by side effect in
+  `src/index.test.ts` (the frozen `package.json` test script cannot name it).
+- **Layout** — `.ext-link` keeps the button inside its cell (`max-width: 100%`);
+  the hash keeps its existing `.break` cell and the table its scrollable
+  `.table-wrap`, so nothing overflows at 390 px or 1440 px.
+
+### Verified
+
+- Real headless Chrome against `http://127.0.0.1:4173/#/analytics`: 4 anchors,
+  each with the exact `https://atlantic.pharosscan.xyz/tx/<hash>` target, exact
+  label, and `noopener noreferrer`; zero links in the recorded preflight-decision
+  table; no horizontal document overflow at 390/768/1440 px.
+- All four explorer URLs return HTTP 200 (PharosScan is still an SPA shell; route
+  reachability is not treated as rendered-content verification).
+
 ## [Unreleased] — R18.4 (final submission readiness; documentation only)
 
 No code, protocol, API or evidence changed in R18.4. `BUILD_INFO.revision`

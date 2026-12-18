@@ -1495,6 +1495,70 @@
     );
   }
 
+  /* ── External explorer links ────────────────────────────────────────────
+   * A PharosScan transaction URL is DERIVED, never stored and never
+   * hard-coded. The origin comes from `GET /api/config` (network.explorerUrl)
+   * and the path from the record's own transaction hash, so:
+   *
+   *   - the four recorded broadcasts keep their single source of truth in the
+   *     generated recorded-broadcast asset — there is no second transaction
+   *     list in this file to drift from it,
+   *   - pointing the build at a different network profile yields that
+   *     network's explorer without editing this file, and
+   *   - a record with no hash, or a hash that is not a 32-byte hex string,
+   *     gets no link at all. A read-only preview decision can therefore never
+   *     be presented as an on-chain transaction with an explorer URL.
+   * ---------------------------------------------------------------------- */
+
+  /* Exactly a 0x-prefixed 32-byte hash. Anything else is not a transaction. */
+  const TX_HASH_PATTERN = /^0x[0-9a-fA-F]{64}$/;
+
+  /* Fixed link label. The arrow marks the destination as off-console. */
+  const EXPLORER_LINK_LABEL = 'View on PharosScan ↗';
+
+  /* The configured explorer origin, or '' when it is absent or unusable. Only
+   * https is accepted: this is a link a user is asked to open, and the
+   * recorded network ships an https explorer. */
+  function explorerBaseUrl() {
+    const cfg = configData();
+    const net = cfg && isObj(cfg.network) ? cfg.network : null;
+    const raw = net && typeof net.explorerUrl === 'string' ? net.explorerUrl.trim() : '';
+    if (!raw) return '';
+    let parsed;
+    try {
+      parsed = new URL(raw);
+    } catch (err) {
+      return '';
+    }
+    if (parsed.protocol !== 'https:') return '';
+    /* The caller appends `/tx/<hash>`, so a trailing slash must not double. */
+    return raw.replace(/\/+$/, '');
+  }
+
+  /* `https://<configured explorer>/tx/<hash>` for a valid hash, else ''. */
+  function explorerTxUrl(transactionHash) {
+    if (typeof transactionHash !== 'string' || !TX_HASH_PATTERN.test(transactionHash)) return '';
+    const base = explorerBaseUrl();
+    if (!base) return '';
+    return `${base}/tx/${transactionHash}`;
+  }
+
+  /* One anchor per record that has a real hash. The hash is preserved exactly
+   * as recorded — never lower-cased, shortened or re-encoded. When either
+   * half of the URL is missing the cell states that instead of inventing one. */
+  function explorerLinkHtml(transactionHash) {
+    const url = explorerTxUrl(transactionHash);
+    if (!url) {
+      return typeof transactionHash === 'string' && TX_HASH_PATTERN.test(transactionHash)
+        ? '<span class="xsmall muted">Explorer link unavailable &mdash; no explorer URL configured</span>'
+        : '<span class="xsmall muted">No explorer link &mdash; no recorded transaction hash</span>';
+    }
+    return (
+      `<a class="btn btn-sm btn-ghost ext-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer"` +
+      ` title="Open this transaction on PharosScan in a new tab (external site)">${EXPLORER_LINK_LABEL}</a>`
+    );
+  }
+
   function broadcastsTableHtml() {
     if (!BROADCASTS.length) {
       return noticeHtml('warn', 'The generated recorded-broadcast asset is not loaded in this build, so no external broadcast records can be shown.');
@@ -1508,13 +1572,14 @@
         `<td class="mono">${fmtInt(b.blockNumber)}</td>` +
         `<td class="mono">${fmtInt(b.gasUsed)}</td>` +
         `<td><span class="mono break">${esc(b.transactionHash)}</span></td>` +
+        `<td>${explorerLinkHtml(b.transactionHash)}</td>` +
         `<td>${esc(b.note)}</td>` +
         '</tr>'
       );
     }).join('');
     return (
       '<div class="table-wrap"><table class="table"><thead><tr>' +
-      '<th>Recorded broadcast</th><th>Receipt status</th><th>Block</th><th>Gas used</th><th>Transaction hash</th><th>Recorded note</th>' +
+      '<th>Recorded broadcast</th><th>Receipt status</th><th>Block</th><th>Gas used</th><th>Transaction hash</th><th>Explorer</th><th>Recorded note</th>' +
       `</tr></thead><tbody>${rows}</tbody></table></div>`
     );
   }
@@ -3975,7 +4040,7 @@
         '<span class="section-sub">On-chain execution records &middot; signed and sent outside RAKSA</span></div>' +
         '<div class="card">' +
         broadcastsTableHtml() +
-        '<p class="xsmall muted mt-sm">These receipts were produced by transactions the owner signed and sent externally. RAKSA never signs, submits or broadcasts.</p>' +
+        '<p class="xsmall muted mt-sm">These receipts were produced by transactions the owner signed and sent externally. RAKSA never signs, submits or broadcasts. Each explorer link is derived from the record&rsquo;s own hash and the configured network explorer, and opens PharosScan in a new tab.</p>' +
         '</div>' +
         '</section>',
     );
