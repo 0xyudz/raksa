@@ -36,6 +36,10 @@
  */
 
 import type { PolicySet } from '../types.js';
+import {
+  NATIVE_TRANSFER_INTRINSIC_GAS,
+  STANDARD_VALUE_CEILING_WEI,
+} from '../gas-policy.js';
 
 /* ════════════════════════════════════════════════════════════════════════
  * Chain profiles
@@ -120,11 +124,26 @@ export interface PolicyPreset {
 }
 
 /**
- * `standard` — permissive, protocol-shaped ceilings.
+ * `standard` — value-ceiling policy with NO invented gas ceiling.
  *
- * Both rules are decidable for any structurally valid 0x53 envelope, so this is
- * the preset that reaches the approval path. A gas ceiling of 10M and a value
- * ceiling of 100 PHRS mirror `POLICY_TEMPLATES.permissive`.
+ * This preset previously carried a 10,000,000 gas ceiling mirrored from
+ * `POLICY_TEMPLATES.permissive`. Tracing that value (see `src/gas-policy.ts`)
+ * shows it was an internal placeholder, not a Pharos protocol limit and not
+ * a sponsor constraint, and describing it as "protocol-shaped" was incorrect.
+ * Official Pharos documentation specifies no per-transaction protocol gas
+ * ceiling (NOT SPECIFIED BY OFFICIAL PHAROS DOCUMENTATION), so no
+ * replacement number has been invented.
+ *
+ * Gas is instead governed where evidence actually exists:
+ *  - offline, gas sufficiency is not decidable from the envelope alone and
+ *    is not asserted here;
+ *  - live, the unified pipeline reads the sponsor's immutable
+ *    `maxGasLimitPerTx` at a pinned block and applies the documented
+ *    estimate-plus-20% sufficiency check.
+ *
+ * The 100 PHRS value ceiling is preserved unchanged and remains fully
+ * independent of gas policy. It is decidable for any structurally valid
+ * 0x53 envelope, so this preset still reaches the approval path.
  */
 const STANDARD: PolicySet = Object.freeze({
   id: 'standard',
@@ -132,31 +151,27 @@ const STANDARD: PolicySet = Object.freeze({
   evaluationMode: 'ALL',
   rules: Object.freeze([
     Object.freeze({
-      id: 'gas-ceiling',
-      description: 'Gas limit must not exceed the sponsorship ceiling',
-      enforcementLayer: 'ONCHAIN' as const,
-      isMandatory: true,
-      type: 'GAS_LIMIT' as const,
-      maxGasLimit: 10_000_000n,
-    }),
-    Object.freeze({
       id: 'value-ceiling',
       description: 'Transferred value must not exceed the sponsorship ceiling',
       enforcementLayer: 'ONCHAIN' as const,
       isMandatory: true,
       type: 'VALUE_LIMIT' as const,
-      maxValue: 100n * 10n ** 18n,
+      maxValue: STANDARD_VALUE_CEILING_WEI,
     }),
   ]),
 }) as PolicySet;
 
 /**
- * `transfer-gas` — a deliberately tight gas ceiling.
+ * `transfer-gas` — a deliberately tight gas ceiling at the native-transfer
+ * intrinsic cost.
  *
- * A plain transfer needs 21000 gas. Any envelope requesting more is refused by
- * a decidable rule, which produces a real `POLICY_DENIED` (not an
- * indeterminate). This is the preset to use when demonstrating a conclusive
- * decline.
+ * 21,000 is the plain-transfer intrinsic cost under the EVM gas table that
+ * official Pharos documentation states Pharos pricing is fully aligned with
+ * (see `src/gas-policy.ts`). Any envelope requesting more is refused by a
+ * decidable rule, which produces a real `POLICY_DENIED` (not an
+ * indeterminate). This preset is a RAKSA demonstration policy built on that
+ * documented figure; it is not a Pharos protocol ceiling and not a sponsor
+ * rule.
  */
 const TRANSFER_GAS: PolicySet = Object.freeze({
   id: 'transfer-gas',
@@ -169,7 +184,7 @@ const TRANSFER_GAS: PolicySet = Object.freeze({
       enforcementLayer: 'ONCHAIN' as const,
       isMandatory: true,
       type: 'GAS_LIMIT' as const,
-      maxGasLimit: 21_000n,
+      maxGasLimit: NATIVE_TRANSFER_INTRINSIC_GAS,
     }),
   ]),
 }) as PolicySet;
@@ -228,8 +243,10 @@ export const POLICY_PRESETS: readonly PolicyPreset[] = Object.freeze([
     id: 'standard',
     label: 'Standard sponsorship',
     description:
-      'Gas ceiling 10,000,000 and value ceiling 100 PHRS. Both rules are ' +
-      'decidable for any valid envelope, so this preset reaches the approval path.',
+      'Value ceiling 100 PHRS, and no invented gas ceiling. Official Pharos documentation ' +
+      'specifies no per-transaction protocol gas ceiling, so none is asserted here; live ' +
+      'evaluations instead read the sponsor gas cap and check estimate sufficiency. The ' +
+      'value rule is decidable for any valid envelope, so this preset reaches the approval path.',
     policy: STANDARD,
   }),
   Object.freeze({

@@ -56,6 +56,16 @@ import './web/web.test.js';
 import './web/ops.test.js';
 
 /*
+ * Production evolution: the evidence-based gas policy, the Simple Mode
+ * native-transfer draft assessment, and the Receipt Inspector
+ * classification. Same side-effect-only registration mechanism (the test
+ * script in package.json is integrity-pinned).
+ */
+import './gas-policy.test.js';
+import './application/native-transfer-draft.test.js';
+import './application/receipt-summary.test.js';
+
+/*
  * R13.1: the SDK evidence contract suite. Same side-effect-only registration
  * mechanism, for the same reason: `package.json` is frozen and its `test` script
  * enumerates explicit paths, so a new file cannot be named there.
@@ -412,9 +422,15 @@ test('PolicyBuilder - evaluation mode', () => {
 
 test('POLICY_TEMPLATES - permissive', () => {
   const policy = POLICY_TEMPLATES.permissive('test');
-  
+
   assert.ok(policy.rules.length > 0);
-  assert.ok(policy.rules.some(r => r.type === 'GAS_LIMIT'));
+  /*
+   * The former unjustified 10,000,000 gas ceiling is GONE: official Pharos
+   * documentation specifies no per-transaction protocol gas ceiling, and no
+   * replacement number may be invented (see src/gas-policy.ts). The value
+   * ceiling is preserved and independent.
+   */
+  assert.ok(!policy.rules.some(r => r.type === 'GAS_LIMIT'));
   assert.ok(policy.rules.some(r => r.type === 'VALUE_LIMIT'));
 });
 

@@ -17,9 +17,14 @@
  *     Preflight Check handoff
  *
  * What this file deliberately does NOT do:
- *   - no wallet connection, no key handling, no signing, no broadcasting
- *   - no preflight, policy, verdict or validation logic of its own; the SDK and
- *     the server decide and this page presents the returned evidence
+ *   - no key handling, no signing, no broadcasting: the wallet surface below
+ *     is READ-ONLY (account list, chain id and balance reads only). It never
+ *     asks the wallet to sign or to submit anything.
+ *   - no preflight, policy, verdict or validation logic of its own for signed
+ *     envelopes; the SDK and the server decide and this page presents the
+ *     returned evidence. (Simple Mode's unsigned draft is assessed by the
+ *     server endpoint POST /api/preflight/draft, whose result cannot be an
+ *     approval.)
  *   - no hard-coded runtime data: values come from the API responses, from the
  *     generated recorded-evidence assets, or are visibly static page copy
  *   - no persistence: nothing is written to localStorage, sessionStorage,
@@ -176,6 +181,26 @@
       fieldError: '',
       dirty: false,
       abort: null,
+    },
+    /* Simple Mode is the DEFAULT Preflight experience. Developer Mode (the
+     * raw signed-envelope tools) is one obvious, reversible toggle away and
+     * keeps its `#/preflight/developer` deep link. */
+    preflightUiMode: 'simple',
+    simple: {
+      recipient: '',
+      amount: '',
+      loading: false,
+      result: null,
+      error: null,
+      recipientError: '',
+      amountError: '',
+      notice: null,
+    },
+    receipt: {
+      hash: '',
+      loading: false,
+      result: null,
+      error: null,
     },
     pendingAnchor: null,
     sidebarOpen: false,
@@ -408,6 +433,236 @@
       '<div class="skeleton skeleton-card"></div><div class="skeleton skeleton-card"></div></div>' +
       `<div class="loading-row" role="status"><span class="spinner" aria-hidden="true"></span><span>Reading local API resources&hellip;</span></div>`
     );
+  }
+
+  /* ══════════════════════════════════════════════════════════════════════
+   * 3b. Read-only wallet (EIP-1193)
+   *
+   * The ONLY wallet methods this file ever calls are account/chain/balance
+   * READS: eth_accounts, eth_requestAccounts, eth_chainId, eth_getBalance.
+   * It never requests a signature, never asks the wallet to prepare or
+   * submit a transaction, and never touches key material — a wallet
+   * extension holds keys in its own isolated context, and this page only
+   * ever sees the public account address it chooses to share.
+   *
+   * Wallet connection proves nothing about sponsorship eligibility. The
+   * connected account merely binds the sender of an unsigned draft; exact
+   * signed-envelope verification still happens only in Developer Mode.
+   * ══════════════════════════════════════════════════════════════════════ */
+
+  const ATLANTIC_CHAIN_ID_DECIMAL = '688689';
+
+  const walletState = {
+    status: 'disconnected', /* disconnected | connecting | connected | unavailable | error */
+    account: null,
+    chainId: null, /* decimal string */
+    balanceWei: null, /* decimal string */
+    balanceError: null,
+    error: null,
+  };
+  let walletListenersBound = false;
+
+  function walletProvider() {
+    const provider = globalThis.ethereum;
+    return provider && typeof provider.request === 'function' ? provider : null;
+  }
+
+  function shortAddress(address) {
+    const text = String(address || '');
+    if (text.length <= 12) return text || '—';
+    return `${text.slice(0, 6)}…${text.slice(-4)}`;
+  }
+
+  function hexQuantityToDecimal(hex) {
+    if (typeof hex !== 'string' || !/^0x[0-9a-fA-F]+$/.test(hex)) return null;
+    try {
+      return BigInt(hex).toString();
+    } catch (err) {
+      return null;
+    }
+  }
+
+  /* Exact wei → PHRS decimal string (bigint arithmetic, trailing zeros trimmed). */
+  function formatWeiPhars(weiDecimal) {
+    if (weiDecimal === null || weiDecimal === undefined || weiDecimal === '') return '—';
+    let value;
+    try {
+      value = BigInt(String(weiDecimal));
+    } catch (err) {
+      return '—';
+    }
+    const negative = value < 0n;
+    const absolute = negative ? -value : value;
+    const whole = absolute / 1000000000000000000n;
+    const fraction = absolute % 1000000000000000000n;
+    const sign = negative ? '-' : '';
+    if (fraction === 0n) return `${sign}${whole.toString()}`;
+    const fractionText = fraction.toString().padStart(18, '0').replace(/0+$/, '');
+    return `${sign}${whole.toString()}.${fractionText}`;
+  }
+
+  async function walletRpc(method, params) {
+    const provider = walletProvider();
+    if (!provider) {
+      const err = new Error('No wallet provider was found in this browser.');
+      err.code = 'NO_PROVIDER';
+      throw err;
+    }
+    return provider.request({ method, params });
+  }
+
+  async function refreshWalletChainAndBalance() {
+    if (!walletState.account) {
+      walletState.chainId = null;
+      walletState.balanceWei = null;
+      walletState.balanceError = null;
+      return;
+    }
+    try {
+      const chainHex = await walletRpc('eth_chainId');
+      walletState.chainId = hexQuantityToDecimal(chainHex);
+    } catch (err) {
+      walletState.chainId = null;
+    }
+    try {
+      const balanceHex = await walletRpc('eth_getBalance', [walletState.account, 'latest']);
+      walletState.balanceWei = hexQuantityToDecimal(balanceHex);
+      walletState.balanceError = walletState.balanceWei === null ? 'The wallet returned a balance that could not be read.' : null;
+    } catch (err) {
+      walletState.balanceWei = null;
+      walletState.balanceError = 'The PHRS balance could not be read from the wallet.';
+    }
+  }
+
+  function ensureWalletListeners() {
+    const provider = walletProvider();
+    if (!provider || walletListenersBound || typeof provider.on !== 'function') return;
+    walletListenersBound = true;
+    provider.on('accountsChanged', (accounts) => {
+      const next = Array.isArray(accounts) && accounts.length ? String(accounts[0]) : null;
+      walletState.account = next;
+      walletState.status = next ? 'connected' : 'disconnected';
+      refreshWalletChainAndBalance().finally(() => handleRoute());
+    });
+    provider.on('chainChanged', () => {
+      refreshWalletChainAndBalance().finally(() => handleRoute());
+    });
+  }
+
+  /* Silent account restore + provider detection. Never prompts. */
+  async function initWallet() {
+    ensureWalletListeners();
+    if (!walletProvider()) {
+      if (walletState.status !== 'connected') walletState.status = 'unavailable';
+      return;
+    }
+    if (walletState.account) return;
+    try {
+      const accounts = await walletRpc('eth_accounts');
+      if (Array.isArray(accounts) && accounts.length) {
+        walletState.account = String(accounts[0]);
+        walletState.status = 'connected';
+        await refreshWalletChainAndBalance();
+      }
+    } catch (err) {
+      /* Silent probe failed; the user can still connect explicitly. */
+    }
+  }
+
+  async function connectWallet() {
+    ensureWalletListeners();
+    if (!walletProvider()) {
+      walletState.status = 'unavailable';
+      walletState.error = 'No wallet provider was found in this browser. Install a compatible wallet extension, or use Developer Mode with a signed transaction.';
+      return;
+    }
+    walletState.status = 'connecting';
+    walletState.error = null;
+    try {
+      const accounts = await walletRpc('eth_requestAccounts');
+      if (!Array.isArray(accounts) || !accounts.length) {
+        walletState.status = 'disconnected';
+        walletState.error = 'The wallet did not share an account.';
+        return;
+      }
+      walletState.account = String(accounts[0]);
+      walletState.status = 'connected';
+      await refreshWalletChainAndBalance();
+    } catch (err) {
+      walletState.status = 'error';
+      if (err && err.code === 4001) {
+        walletState.error = 'Connection was rejected in the wallet. Nothing was signed or submitted.';
+      } else {
+        walletState.error = 'The wallet connection failed. Nothing was signed or submitted.';
+      }
+      walletState.account = null;
+    }
+  }
+
+  async function disconnectWallet() {
+    const provider = walletProvider();
+    if (provider) {
+      try {
+        await provider.request({ method: 'wallet_revokePermissions', params: [{ eth_accounts: {} }] });
+      } catch (err) {
+        /* Not every wallet supports revocation; clearing local state is the floor. */
+      }
+    }
+    walletState.account = null;
+    walletState.chainId = null;
+    walletState.balanceWei = null;
+    walletState.balanceError = null;
+    walletState.error = null;
+    walletState.status = walletProvider() ? 'disconnected' : 'unavailable';
+  }
+
+  function walletIsOnAtlantic() {
+    return walletState.chainId === ATLANTIC_CHAIN_ID_DECIMAL;
+  }
+
+  function bindWalletButtons(scope) {
+    const root = scope || document;
+    root.querySelectorAll('[data-wallet-action]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const action = btn.getAttribute('data-wallet-action');
+        btn.disabled = true;
+        try {
+          if (action === 'connect') {
+            await connectWallet();
+          } else if (action === 'disconnect') {
+            await disconnectWallet();
+          } else if (action === 'refresh') {
+            await initWallet();
+            await refreshWalletChainAndBalance();
+          }
+        } finally {
+          handleRoute();
+        }
+      });
+    });
+  }
+
+  /* Mirror of the server amount rules, for inline feedback only. The server
+   * remains authoritative: its draft assessment re-parses with bigint. */
+  function validateAmountInput(text) {
+    const trimmed = String(text || '').trim();
+    if (!trimmed) return { ok: false, message: 'Enter an amount in PHRS.' };
+    if (!/^\d+(\.\d+)?$/.test(trimmed)) {
+      return { ok: false, message: 'Enter a plain decimal amount such as 1.5 — no sign, exponent, or thousands separators.' };
+    }
+    const fraction = trimmed.includes('.') ? trimmed.split('.')[1] : '';
+    if (fraction.length > 18) {
+      return { ok: false, message: 'PHRS amounts support at most 18 decimal places (1 wei is the smallest unit).' };
+    }
+    /* Exact zero check without floating point. */
+    if (!/[1-9]/.test(trimmed)) {
+      return { ok: false, message: 'The amount must be greater than zero.' };
+    }
+    return { ok: true, message: '' };
+  }
+
+  function isAddressInput(text) {
+    return /^0x[0-9a-fA-F]{40}$/.test(String(text || '').trim());
   }
 
   /* ══════════════════════════════════════════════════════════════════════
@@ -885,6 +1140,9 @@
       }
       return { id: 'docs', slug: slug || 'introduction', raw };
     }
+    if (head === 'preflight' && segments.length === 2 && segments[1] === 'developer') {
+      return { id: 'preflight', uiMode: 'developer', raw };
+    }
     if (segments.length > 1) return { id: 'notfound', raw, path };
     return { id: head, raw };
   }
@@ -1277,6 +1535,94 @@
     return facts.length ? `<div class="fact-grid">${facts.join('')}</div>` : '<p class="small muted">No build facts were returned.</p>';
   }
 
+  function walletCardHtml(idSuffix, options = {}) {
+    const w = walletState;
+    const titleId = `wallet-title-${idSuffix}`;
+    if (options.compact) {
+      let compactInner;
+      if (w.account) {
+        const onAtlantic = walletIsOnAtlantic();
+        compactInner =
+          `<span class="mono">${esc(shortAddress(w.account))}</span>` +
+          `<span class="muted">chain ${esc(w.chainId === null ? 'unknown' : w.chainId)}${w.balanceError ? '' : w.balanceWei === null ? '' : ` · ${esc(formatWeiPhars(w.balanceWei))} PHRS`}</span>` +
+          (onAtlantic ? chip('Pharos Atlantic', 'good') : chip('Unsupported network', 'bad')) +
+          '<span class="wallet-compact-actions">' +
+          '<button class="btn btn-sm" type="button" data-wallet-action="refresh">Refresh</button>' +
+          '<button class="btn btn-sm btn-ghost" type="button" data-wallet-action="disconnect">Disconnect</button>' +
+          '</span>';
+      } else if (w.status === 'unavailable' || !walletProvider()) {
+        compactInner =
+          '<span class="muted">No wallet provider in this browser — install a wallet extension, or use Developer Mode below.</span>' +
+          '<a class="btn btn-sm btn-ghost" href="#/preflight/developer">Developer Mode</a>';
+      } else {
+        compactInner =
+          '<span class="muted">Read-only connection. RAKSA never signs or submits anything.</span>' +
+          `<button class="btn btn-sm btn-primary" type="button" data-wallet-action="connect"${w.status === 'connecting' ? ' disabled' : ''}>${w.status === 'connecting' ? 'Connecting…' : 'Connect wallet'}</button>`;
+      }
+      return (
+        `<section class="card wallet-card wallet-compact" aria-labelledby="${titleId}">` +
+        `<h2 id="${titleId}" class="wallet-compact-title">Wallet</h2>` +
+        `<div class="wallet-compact-row">${compactInner}</div>` +
+        (w.error && !w.account ? `<div class="mt-sm">${noticeHtml('error', `<strong>Wallet connection failed.</strong> ${esc(w.error)}`)}</div>` : '') +
+        '</section>'
+      );
+    }
+    let inner;
+    if (w.status === 'unavailable' || (!w.account && !walletProvider())) {
+      inner =
+        '<p class="card-note">No wallet provider was found in this browser. You can still use ' +
+        '<strong>Developer Mode</strong> with an already-signed transaction, or install a compatible ' +
+        'wallet extension and reconnect. RAKSA never asks for key material.</p>' +
+        '<div class="page-actions mt-sm">' +
+        '<a class="btn btn-sm btn-ghost" href="#/preflight/developer">Open Developer Mode</a>' +
+        '</div>';
+    } else if (w.account) {
+      const onAtlantic = walletIsOnAtlantic();
+      const balanceText = w.balanceError
+        ? `<span class="muted">${esc(w.balanceError)}</span>`
+        : w.balanceWei === null
+          ? '—'
+          : `${esc(formatWeiPhars(w.balanceWei))} PHRS`;
+      inner =
+        kvHtml([
+          ['Account', `<span class="mono">${esc(shortAddress(w.account))}</span> <span class="mono break muted">${esc(w.account)}</span>`],
+          [
+            'Network',
+            w.chainId === null
+              ? 'Unknown — the wallet chain could not be read'
+              : `<span class="mono">chain ${esc(w.chainId)}</span> ${onAtlantic ? chip('Pharos Atlantic', 'good') : chip('Unsupported network', 'bad')}`,
+          ],
+          ['Native balance', balanceText],
+        ]) +
+        (onAtlantic
+          ? ''
+          : '<div class="mt-sm">' +
+            noticeHtml('warn', '<strong>Unsupported network.</strong> Switch the wallet to Pharos Atlantic Testnet (chain 688689); drafts bound to another chain will not pass the network check.') +
+            '</div>') +
+        '<p class="xsmall muted mt-sm">Read-only connection: RAKSA can see the account, chain and balance. It never signs or submits anything.</p>' +
+        '<div class="page-actions mt-sm">' +
+        '<button class="btn btn-sm" type="button" data-wallet-action="refresh">Refresh account</button>' +
+        '<button class="btn btn-sm btn-ghost" type="button" data-wallet-action="disconnect">Disconnect wallet</button>' +
+        '</div>';
+    } else {
+      inner =
+        '<p class="card-note">Connect a wallet to see your account, network and PHRS balance, and to bind ' +
+        'the sender of a transfer draft. Connection is <strong>read-only</strong>: RAKSA cannot sign or ' +
+        'submit anything, and connecting does not prove sponsorship eligibility.</p>' +
+        (w.error ? `<div class="mt-sm">${noticeHtml('error', `<strong>Wallet connection failed.</strong> ${esc(w.error)}`)}</div>` : '') +
+        '<div class="page-actions mt-sm">' +
+        `<button class="btn btn-sm btn-primary" type="button" data-wallet-action="connect"${w.status === 'connecting' ? ' disabled' : ''}>${ICONS.arrow}<span>${w.status === 'connecting' ? 'Connecting…' : 'Connect wallet'}</span></button>` +
+        '<a class="btn btn-sm btn-ghost" href="#/preflight/developer">Use Developer Mode instead</a>' +
+        '</div>';
+    }
+    return (
+      `<section class="card wallet-card" aria-labelledby="${titleId}">` +
+      `<div class="card-head"><h2 id="${titleId}">Wallet</h2>${w.account ? chip('Read-only', 'info') : ''}</div>` +
+      inner +
+      '</section>'
+    );
+  }
+
   async function renderDashboard(token, route) {
     $('view').innerHTML = skeletonHtml('Dashboard');
     await Promise.all([ensureHealth(), ensureConfig(), ensureEvidence()]);
@@ -1304,6 +1650,9 @@
         '</div>' +
         '</div>',
     );
+
+    /* Wallet state first: who is sending, on which network, with what balance. */
+    out.push(walletCardHtml('dash'));
 
     /* Primary workspace + system status, side by side on desktop. */
     const h = healthR.data && isObj(healthR.data) ? healthR.data : null;
@@ -1335,7 +1684,7 @@
         esc((sdk && sdk.transactionType) || '0x53') +
         '</code> envelope, and applies a server-owned policy to decide whether the transaction would be sponsored. Nothing is signed, submitted or broadcast.</p>' +
         '<ol class="flow-steps">' +
-        '<li><span class="flow-num">1</span><span class="flow-text"><strong>Prepare</strong> &mdash; paste the already-signed transaction, or load a recorded example. Never paste a private key.</span></li>' +
+        '<li><span class="flow-num">1</span><span class="flow-text"><strong>Prepare</strong> &mdash; connect a wallet and build a native PHRS transfer draft, or switch to Developer Mode to paste an already-signed transaction. Never paste a private key.</span></li>' +
         '<li><span class="flow-num">2</span><span class="flow-text"><strong>Preflight</strong> &mdash; run offline verification, or a read-only live chain read when the operator enabled it.</span></li>' +
         '<li><span class="flow-num">3</span><span class="flow-text"><strong>Review</strong> &mdash; read the verdict, the deciding check and the reason, then export the exact response.</span></li>' +
         '</ol>' +
@@ -1451,6 +1800,7 @@
     out.push(`<section class="section stack">${details.join('')}</section>`);
 
     $('view').innerHTML = out.join('');
+    bindWalletButtons($('view'));
     scrollToTop();
   }
 
@@ -1834,29 +2184,396 @@
     if (cancelBtn) cancelBtn.addEventListener('click', cancelPreflight);
   }
 
+  /* ══════════════════════════════════════════════════════════════════════
+   * Simple Mode — read-only wallet + native PHRS transfer draft.
+   *
+   * The draft is UNSIGNED BY DESIGN. It is assessed by
+   * POST /api/preflight/draft, whose result type cannot express APPROVED.
+   * Exact signed-envelope verification stays in Developer Mode below, where
+   * the unified preflight pipeline is the only APPROVED producer.
+   * ══════════════════════════════════════════════════════════════════════ */
+
+  function atlanticProfile() {
+    const cfg = configData();
+    const profiles = cfg && Array.isArray(cfg.chainProfiles) ? cfg.chainProfiles : [];
+    return profiles.find((p) => p && p.isProductionBaseline === true) || null;
+  }
+
+  function simpleNetworkLabel() {
+    const profile = atlanticProfile();
+    const cfg = configData();
+    const net = cfg && isObj(cfg.network) ? cfg.network : null;
+    const label = profile ? profile.label : net && net.chainName ? String(net.chainName) : 'Pharos Atlantic Testnet';
+    const chainId = profile ? String(profile.chainId) : net && net.chainId ? String(net.chainId) : ATLANTIC_CHAIN_ID_DECIMAL;
+    return { label, chainId };
+  }
+
+  function simpleFormHtml() {
+    const simple = state.simple;
+    const network = simpleNetworkLabel();
+    return (
+      '<section id="pf-simple-section" aria-labelledby="simple-title">' +
+      walletCardHtml('pf', { compact: true }) +
+      '<form id="simple-form" novalidate>' +
+      '<div class="card pf-card mt">' +
+      '<span class="eyebrow">Simple Mode</span>' +
+      '<h2 class="pf-simple-title" id="simple-title">Send PHRS — check the draft first</h2>' +
+      '<p class="pf-helper">Build a native PHRS transfer draft. RAKSA checks the draft locally and, when live reads are enabled on this server, against the chain — it never signs or submits anything. A ready draft is <strong>not</strong> a sponsorship approval: exact approval requires a signed transaction checked in Developer Mode.</p>' +
+      '<div class="form-grid mt">' +
+      '<div class="field">' +
+      '<label class="field-label" for="simple-to">Recipient address</label>' +
+      '<input class="input" id="simple-to" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="0x…" aria-describedby="simple-to-error">' +
+      '<div class="field-error" id="simple-to-error" hidden></div>' +
+      '</div>' +
+      '<div class="field">' +
+      '<label class="field-label" for="simple-amount">Amount (PHRS)</label>' +
+      '<input class="input" id="simple-amount" type="text" inputmode="decimal" spellcheck="false" autocomplete="off" placeholder="e.g. 1.5" aria-describedby="simple-amount-help simple-amount-error">' +
+      '<div class="field-help" id="simple-amount-help">Plain decimal, up to 18 decimal places. The 100 PHRS value ceiling is separate from every gas figure.</div>' +
+      '<div class="field-error" id="simple-amount-error" hidden></div>' +
+      '</div>' +
+      '</div>' +
+      '<div id="simple-notice" class="mt-sm"></div>' +
+      '<div class="pf-submit-row">' +
+      '<button class="btn btn-primary btn-lg" type="submit" id="simple-submit">Check draft</button>' +
+      '<span class="small muted" id="simple-form-status" role="status"></span>' +
+      '</div>' +
+      '<div class="form-grid mt">' +
+      '<div class="field">' +
+      '<label class="field-label" for="simple-from">Sender (from connected wallet)</label>' +
+      '<input class="input" id="simple-from" type="text" readonly value="">' +
+      '<div class="field-help" id="simple-from-help"></div>' +
+      '</div>' +
+      '<div class="field">' +
+      '<label class="field-label" for="simple-network">Network</label>' +
+      `<input class="input" id="simple-network" type="text" readonly value="${esc(network.label)} · chain ${esc(network.chainId)}">` +
+      '<div class="field-help">Drafts are bound to Pharos Atlantic Testnet.</div>' +
+      '</div>' +
+      '</div>' +
+      '<p class="xsmall muted mt-sm">No raw transaction bytes are needed here. Contract calls are not supported by this builder yet (see below); signed transactions belong in Developer Mode.</p>' +
+      '</div>' +
+      '</form>' +
+      '<div class="card mt" aria-labelledby="simple-contract-title">' +
+      '<div class="card-head"><h2 id="simple-contract-title">Contract interaction</h2>' +
+      chip('Coming later', 'warn') +
+      '</div>' +
+      '<p class="card-note">A contract-call builder is not available yet. RAKSA’s verified engine evaluates signed 0x53 envelopes, and a generic contract builder cannot be offered honestly until it is implemented and tested against that engine. Use <a href="#/preflight/developer">Developer Mode</a> with an already-signed transaction instead.</p>' +
+      '<div class="page-actions mt-sm">' +
+      '<button class="btn btn-sm" type="button" disabled>Contract call (unsupported)</button>' +
+      '</div>' +
+      '</div>' +
+      '<section class="pf-result-section" aria-labelledby="simple-result-title">' +
+      '<h2 class="quiet-label" id="simple-result-title">Draft result</h2>' +
+      '<div id="simple-result-region"></div>' +
+      '</section>' +
+      '</section>'
+    );
+  }
+
+  function draftClassificationMeta(classification) {
+    if (classification === 'DRAFT_READY_FOR_WALLET_FLOW') {
+      return { tone: 'good', label: 'Ready for wallet flow', headline: 'This draft is ready for the wallet flow — it is not approved for sponsorship.' };
+    }
+    if (classification === 'DRAFT_NOT_READY') {
+      return { tone: 'bad', label: 'Not ready', headline: 'This draft cannot proceed as written — a definite check failed.' };
+    }
+    return { tone: 'warn', label: 'Could not fully verify', headline: 'Some checks could not be verified, so readiness is unconfirmed.' };
+  }
+
+  function draftCheckChip(status) {
+    if (status === 'PASS') return chip('PASS', 'good');
+    if (status === 'FAIL') return chip('FAIL', 'bad');
+    if (status === 'DELEGATED') return chip('DELEGATED', 'info');
+    return chip('UNAVAILABLE', 'warn');
+  }
+
+  function simpleResultHtml() {
+    const simple = state.simple;
+    if (simple.loading) {
+      return (
+        '<div class="card card-tight"><div class="loading-row" role="status">' +
+        '<span class="spinner" aria-hidden="true"></span>' +
+        '<span><strong>Checking draft…</strong> Local validation first, then read-only chain reads when enabled. Nothing is signed or submitted.</span>' +
+        '</div></div>'
+      );
+    }
+    if (simple.error) {
+      return (
+        '<div class="card card-warn" role="alert">' +
+        '<div class="card-head"><div><h2>The draft check could not complete</h2>' +
+        '<div class="card-note">This is a request failure, not a draft verdict.</div></div>' +
+        chip(esc(simple.error.code || 'ERROR'), 'bad') +
+        '</div>' +
+        `<p class="small muted mt">${esc(simple.error.message || 'The request failed without a message.')}</p>` +
+        '</div>'
+      );
+    }
+    if (!simple.result) {
+      return (
+        '<div class="pf-idle"><p class="pf-idle-text">Connect a wallet, enter a recipient and amount, then press ' +
+        '<strong>Check draft</strong>. The result appears here and explains itself in plain language first.</p></div>'
+      );
+    }
+    const result = simple.result;
+    const meta = draftClassificationMeta(result.classification);
+    const checks = Array.isArray(result.checks) ? result.checks : [];
+    const draft = isObj(result.draft) ? result.draft : {};
+    const checksHtml = checks.length
+      ? '<ul class="draft-checks">' +
+        checks
+          .map(
+            (c) =>
+              `<li>${draftCheckChip(c.status)}<span class="draft-check-body"><strong>${esc(c.name)}</strong><span class="muted"> — ${esc(c.detail)}</span></span></li>`,
+          )
+          .join('') +
+        '</ul>'
+      : '<p class="small muted">No checks were returned.</p>';
+    return (
+      `<div class="verdict outcome-${meta.tone === 'good' ? 'approved' : meta.tone === 'bad' ? 'rejected' : 'inconclusive'}">` +
+      `<div class="verdict-top">` +
+      `<span class="badge outcome-${meta.tone === 'good' ? 'approved' : meta.tone === 'bad' ? 'rejected' : 'inconclusive'}">${esc(meta.label)}</span>` +
+      '<span class="verdict-meta">unsigned draft &middot; not the signed-envelope verdict</span>' +
+      '</div>' +
+      `<h3 class="verdict-headline">${esc(meta.headline)}</h3>` +
+      `<p class="verdict-summary">${esc(result.interpretation || '')}</p>` +
+      noticeHtml(
+        'info',
+        '<strong>This draft was NOT approved for sponsorship.</strong> It is unsigned, so exact ' +
+          'signed-envelope verification was not performed. Approval only comes from the unified ' +
+          'preflight pipeline over a signed transaction in Developer Mode — and even then it does ' +
+          'not guarantee inclusion or settlement.',
+      ) +
+      `<div class="verdict-facts mt">${''}` +
+      `<div class="verdict-fact"><span class="vf-label">Amount</span><span class="vf-value">${esc(dash(draft.amountPhars))} PHRS</span></div>` +
+      `<div class="verdict-fact"><span class="vf-label">Value (wei)</span><span class="vf-value mono">${esc(dash(draft.valueWei))}</span></div>` +
+      `<div class="verdict-fact"><span class="vf-label">Suggested gas limit</span><span class="vf-value mono">${esc(dash(draft.suggestedGasLimit))}</span></div>` +
+      `<div class="verdict-fact"><span class="vf-label">Node estimate</span><span class="vf-value mono">${draft.estimatedGas === null || draft.estimatedGas === undefined ? 'Unavailable' : esc(dash(draft.estimatedGas))}</span></div>` +
+      '</div>' +
+      '<div class="mt">' +
+      checksHtml +
+      '</div>' +
+      '<div class="mt">' +
+      detailsCardHtml('Technical details (exact server response)', codeBlockHtml('draft assessment JSON', JSON.stringify(result, null, 2), { copy: false }), {
+        sub: 'checks, classification and draft facts verbatim',
+      }) +
+      '</div>' +
+      '</div>'
+    );
+  }
+
+  function renderSimpleResultRegion() {
+    const region = $('simple-result-region');
+    if (region) region.innerHTML = simpleResultHtml();
+  }
+
+  function syncSimpleForm() {
+    const simple = state.simple;
+    const setValue = (id, value) => {
+      const el = $(id);
+      if (el && document.activeElement !== el && el.value !== value) el.value = value;
+    };
+    setValue('simple-to', simple.recipient);
+    setValue('simple-amount', simple.amount);
+    const fromEl = $('simple-from');
+    if (fromEl) {
+      fromEl.value = walletState.account || '';
+      fromEl.placeholder = walletState.account ? '' : 'Not connected — connect a wallet above';
+    }
+    const fromHelp = $('simple-from-help');
+    if (fromHelp) {
+      fromHelp.innerHTML = walletState.account
+        ? `Connected account <span class="mono">${esc(shortAddress(walletState.account))}</span> · balance ${walletState.balanceError ? 'unavailable' : walletState.balanceWei === null ? '—' : `${esc(formatWeiPhars(walletState.balanceWei))} PHRS`}`
+        : 'The sender is read from the connected wallet. RAKSA never asks for key material.';
+    }
+    const toErr = $('simple-to-error');
+    if (toErr) {
+      toErr.hidden = !simple.recipientError;
+      toErr.textContent = simple.recipientError || '';
+    }
+    const amtErr = $('simple-amount-error');
+    if (amtErr) {
+      amtErr.hidden = !simple.amountError;
+      amtErr.textContent = simple.amountError || '';
+    }
+    const notice = $('simple-notice');
+    if (notice) notice.innerHTML = simple.notice ? noticeHtml(simple.notice.tone, simple.notice.html) : '';
+    const submit = $('simple-submit');
+    if (submit) {
+      submit.disabled = simple.loading;
+      submit.innerHTML = simple.loading ? '<span class="spin" aria-hidden="true"></span><span>Checking…</span>' : 'Check draft';
+    }
+    const status = $('simple-form-status');
+    if (status) status.textContent = simple.loading ? 'Waiting for the local API…' : '';
+  }
+
+  function bindSimpleEvents() {
+    const simple = state.simple;
+    const form = $('simple-form');
+    if (!form) return;
+    const toEl = $('simple-to');
+    const amountEl = $('simple-amount');
+    if (toEl) {
+      toEl.addEventListener('input', () => {
+        simple.recipient = toEl.value;
+        simple.recipientError = '';
+        syncSimpleForm();
+      });
+    }
+    if (amountEl) {
+      amountEl.addEventListener('input', () => {
+        simple.amount = amountEl.value;
+        simple.amountError = '';
+        syncSimpleForm();
+      });
+    }
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      submitSimpleDraft();
+    });
+    /* Wallet buttons are bound once by renderPreflight (bindWalletButtons). */
+  }
+
+  async function submitSimpleDraft() {
+    const simple = state.simple;
+    if (simple.loading) return;
+    const toEl = $('simple-to');
+    const amountEl = $('simple-amount');
+    if (toEl) simple.recipient = toEl.value;
+    if (amountEl) simple.amount = amountEl.value;
+    simple.recipientError = '';
+    simple.amountError = '';
+    simple.notice = null;
+    simple.error = null;
+
+    if (!walletState.account) {
+      simple.notice = {
+        tone: 'warn',
+        html: '<strong>Connect a wallet first.</strong> The sender of the draft is read from the connected wallet, so there is no sender to check yet. Connecting is read-only.',
+      };
+      syncSimpleForm();
+      renderSimpleResultRegion();
+      return;
+    }
+    if (!isAddressInput(simple.recipient)) {
+      simple.recipientError = 'Enter a valid recipient address (0x followed by 40 hex characters).';
+    }
+    const amountCheck = validateAmountInput(simple.amount);
+    if (!amountCheck.ok) simple.amountError = amountCheck.message;
+    if (walletState.chainId !== null && !walletIsOnAtlantic()) {
+      simple.notice = {
+        tone: 'error',
+        html: `<strong>Wrong network.</strong> The wallet is on chain ${esc(walletState.chainId)}. Switch to Pharos Atlantic Testnet (chain 688689) and reconnect, then check the draft again.`,
+      };
+    }
+    if (simple.recipientError || simple.amountError || simple.notice) {
+      syncSimpleForm();
+      renderSimpleResultRegion();
+      const firstBad = simple.recipientError ? toEl : amountEl;
+      if (firstBad) firstBad.focus();
+      return;
+    }
+
+    const body = {
+      from: walletState.account,
+      to: String(simple.recipient).trim(),
+      amountPhars: String(simple.amount).trim(),
+      chainId: walletState.chainId || ATLANTIC_CHAIN_ID_DECIMAL,
+    };
+    simple.loading = true;
+    simple.result = null;
+    syncSimpleForm();
+    renderSimpleResultRegion();
+    try {
+      const { json } = await apiRequest('POST', '/api/preflight/draft', {
+        body,
+        timeoutMs: 30000,
+      });
+      simple.loading = false;
+      simple.result = json && isObj(json.result) ? json.result : null;
+      if (!simple.result) {
+        simple.error = { code: 'INVALID_RESPONSE', message: 'The server response did not contain a draft assessment.' };
+      }
+    } catch (err) {
+      simple.loading = false;
+      simple.error = {
+        code: (err && err.code) || 'ERROR',
+        message: (err && err.message) || 'The draft check failed without a message.',
+      };
+    }
+    syncSimpleForm();
+    renderSimpleResultRegion();
+  }
+
+  function setPreflightUiMode(mode) {
+    state.preflightUiMode = mode === 'developer' ? 'developer' : 'simple';
+    const simpleSection = $('pf-simple-section');
+    const developerSection = $('pf-developer-section');
+    if (simpleSection) simpleSection.hidden = state.preflightUiMode !== 'simple';
+    if (developerSection) developerSection.hidden = state.preflightUiMode !== 'developer';
+    document.querySelectorAll('[data-pf-ui-mode]').forEach((btn) => {
+      const active = btn.getAttribute('data-pf-ui-mode') === state.preflightUiMode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    const note = $('pf-ui-mode-note');
+    if (note) {
+      note.textContent =
+        state.preflightUiMode === 'developer'
+          ? 'Developer Mode: raw signed transactions, full diagnostics and the exact unified-pipeline verdicts (APPROVED / REJECTED / INCONCLUSIVE).'
+          : 'Simple Mode: connect a wallet and build a native PHRS transfer draft. No raw hex needed.';
+    }
+  }
+
   async function renderPreflight(token, route) {
     $('view').innerHTML = skeletonHtml('Preflight Check');
-    await Promise.all([ensureHealth(), ensureConfig()]);
+    await Promise.all([ensureHealth(), ensureConfig(), initWallet()]);
     if (token !== state.renderSeq) return;
     normalizePreflightSelection();
+    if (route && route.uiMode === 'developer') state.preflightUiMode = 'developer';
     const cfg = configData();
     const configNotice = cfg ? '' : resourceErrorHtml('GET /api/config', state.resources.config.error);
     const txType = (cfg && cfg.sdk && cfg.sdk.transactionType) || '0x53';
+    const isSimple = state.preflightUiMode !== 'developer';
     $('view').innerHTML =
       '<div class="page-header">' +
       '<div class="page-header-row"><div><span class="eyebrow">Evaluate</span><h1>Preflight Check</h1></div>' +
       '<div class="page-actions"><a class="btn btn-sm btn-ghost" href="#/docs/preflight-workflow">Preflight workflow docs</a></div></div>' +
-      `<p class="lede">Paste a signed ${esc(txType)} transaction to see whether it would be sponsored, before you send it. Read-only: nothing is signed, submitted or broadcast.</p>` +
+      `<p class="lede">${isSimple ? 'Connect a wallet and check a native PHRS transfer draft before you send it. Read-only: nothing is signed, submitted or broadcast.' : `Paste a signed ${esc(txType)} transaction to see whether it would be sponsored, before you send it. Read-only: nothing is signed, submitted or broadcast.`}</p>` +
       '</div>' +
       configNotice +
+      '<div class="mode-switch-row">' +
+      '<div class="segmented mode-switch" role="group" aria-label="Preflight mode">' +
+      `<button class="segmented-btn${isSimple ? ' is-active' : ''}" type="button" data-pf-ui-mode="simple" aria-pressed="${isSimple}">Simple</button>` +
+      `<button class="segmented-btn${!isSimple ? ' is-active' : ''}" type="button" data-pf-ui-mode="developer" aria-pressed="${!isSimple}">Developer</button>` +
+      '</div>' +
+      '<p class="small muted" id="pf-ui-mode-note"></p>' +
+      '</div>' +
+      simpleFormHtml() +
+      '<section id="pf-developer-section" hidden>' +
       `<form id="pf-form" novalidate>${preflightFormHtml()}</form>` +
       '<section class="pf-result-section" aria-labelledby="pf-result-title">' +
       '<h2 class="quiet-label" id="pf-result-title">Result</h2>' +
       '<div id="pf-stale" class="notice notice-warn" hidden><div><strong>Inputs changed since this result.</strong> The result below is still for the earlier request shown in its metadata; run preflight again to evaluate the current inputs.</div></div>' +
       '<div id="pf-result-region"></div>' +
+      '</section>' +
       '</section>';
+    document.querySelectorAll('[data-pf-ui-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        setPreflightUiMode(btn.getAttribute('data-pf-ui-mode'));
+        const pf = state.preflight;
+        if (state.preflightUiMode === 'developer') {
+          const ta = $('pf-envelope');
+          if (ta) ta.focus();
+        }
+        void pf;
+      });
+    });
+    bindSimpleEvents();
     bindPreflightEvents();
+    bindWalletButtons(document);
+    setPreflightUiMode(state.preflightUiMode);
+    syncSimpleForm();
     syncPreflightForm();
+    renderSimpleResultRegion();
     renderPreflightResultRegion();
     scrollToTop();
   }
@@ -2908,6 +3625,156 @@
     );
   }
 
+  /* ── Receipt Inspector (read-only) ─────────────────────────────────────
+   * Fetches an already-included transaction's receipt through the read-only
+   * live path and separates execution, sponsor payment and quota — three
+   * questions a single receipt status cannot answer at once. */
+  function receiptInspectorHtml() {
+    const cfg = configData();
+    const live = cfg && isObj(cfg.livePreflight) ? cfg.livePreflight : null;
+    const liveEnabled = !!(live && live.enabled === true);
+    return (
+      '<section class="section" aria-labelledby="receipt-title">' +
+      '<div class="section-head"><h2 id="receipt-title">Receipt Inspector</h2>' +
+      '<span class="section-sub">Inspect an included transaction &middot; read-only</span></div>' +
+      '<div class="card">' +
+      '<p class="card-note">Paste a transaction hash to read its receipt from Pharos Atlantic. Execution success, ' +
+      'who paid for gas, and sponsor quota consumption are reported <strong>separately</strong> — a failed receipt ' +
+      'alone does not prove who paid.</p>' +
+      '<form id="receipt-form" novalidate>' +
+      '<div class="pf-submit-row mt-sm">' +
+      '<input class="input receipt-hash-input" id="receipt-hash" type="text" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="0x… transaction hash" aria-label="Transaction hash">' +
+      `<button class="btn btn-primary" type="submit" id="receipt-inspect"${liveEnabled ? '' : ' disabled title="Requires RAKSA_LIVE_PREFLIGHT=1 on the server"'}>Inspect receipt</button>` +
+      '<span class="small muted" id="receipt-status" role="status"></span>' +
+      '</div>' +
+      '<div class="field-error" id="receipt-hash-error" hidden></div>' +
+      '</form>' +
+      (liveEnabled
+        ? ''
+        : '<div class="mt-sm">' +
+          noticeHtml('warn', '<strong>Receipt inspection is unavailable on this server.</strong> It reads receipts through the opt-in live path; restart the server with <span class="mono">RAKSA_LIVE_PREFLIGHT=1</span> to enable it. Recorded broadcasts below remain available.') +
+          '</div>') +
+      '<div id="receipt-result" class="mt"></div>' +
+      '</div>' +
+      '</section>'
+    );
+  }
+
+  function receiptResultHtml() {
+    const receipt = state.receipt;
+    if (receipt.loading) {
+      return '<div class="loading-row" role="status"><span class="spinner" aria-hidden="true"></span><span>Reading receipt from the read-only RPC…</span></div>';
+    }
+    if (receipt.error) {
+      return noticeHtml('error', `<strong>Receipt inspection failed.</strong> ${esc(receipt.error.message || 'The request failed without a message.')}`);
+    }
+    const result = receipt.result;
+    if (!result) {
+      return '<p class="small muted">No receipt inspected yet. Execution, payment and quota will be shown as separate answers.</p>';
+    }
+    if (result.found === false) {
+      return noticeHtml('warn', `<strong>No receipt for this hash.</strong> ${esc(result.message || 'The transaction may be pending or may never have been sent.')}`);
+    }
+    if (result.summary === null || result.summary === undefined) {
+      const parseError = isObj(result.parseError) ? result.parseError : {};
+      return noticeHtml(
+        'warn',
+        `<strong>Receipt exists but could not be parsed safely</strong> (<span class="mono">${esc(dash(parseError.code))}</span>). ${esc(dash(parseError.detail))} No execution, payment or quota conclusion is drawn from it.`,
+      );
+    }
+    const s = result.summary;
+    const executionChip = s.execution === 'SUCCEEDED' ? chip('SUCCEEDED', 'good') : chip('FAILED (included)', 'bad');
+    const paymentChip =
+      s.sponsorPayment === 'SPONSOR_PAYER_REPORTED'
+        ? chip('SPONSOR PAYER REPORTED', 'good')
+        : s.sponsorPayment === 'SPONSOR_QUOTA_RESERVED'
+          ? chip('SPONSOR QUOTA RESERVED', 'info')
+          : chip('PAYMENT UNVERIFIED', 'warn');
+    const quotaHtml = Array.isArray(s.quotaReservations) && s.quotaReservations.length
+      ? '<ul class="list-clean mt-sm">' +
+        s.quotaReservations
+          .map(
+            (q) =>
+              `<li>Reserved <span class="mono">${esc(fmtInt(q.reservedWei))} wei</span> for sender <span class="mono break">${esc(dash(q.sender))}</span>${q.remainingWei !== null && q.remainingWei !== undefined ? ` · remaining <span class="mono">${esc(fmtInt(q.remainingWei))} wei</span>` : ''} (log ${esc(dash(q.logIndex))})</li>`,
+          )
+          .join('') +
+        '</ul>'
+      : '<p class="xsmall muted mt-sm">No ChallengeSponsor QuotaReserved log was decoded, so quota consumption is unknown (not zero).</p>';
+    const limitations = Array.isArray(s.limitations) && s.limitations.length
+      ? '<ul class="list-clean mt-sm">' + s.limitations.map((l) => `<li>${esc(l)}</li>`).join('') + '</ul>'
+      : '';
+    return (
+      '<div class="receipt-summary">' +
+      `<div class="row">${executionChip}${paymentChip}<span class="mono break muted">${esc(dash(s.transactionHash))}</span></div>` +
+      '<div class="mt">' +
+      kvHtml([
+        ['Execution', `${esc(dash(s.execution))} — included in block <span class="mono">${esc(fmtInt(s.blockNumber))}</span>`],
+        ['Gas used', `<span class="mono">${esc(fmtInt(s.gasUsed))}</span>`],
+        ['Effective gas price', `<span class="mono">${esc(fmtInt(s.effectiveGasPriceWei))}</span> wei`],
+        ['Fee paid (gasUsed × price)', `<span class="mono">${esc(fmtInt(s.feeWei))}</span> wei`],
+        ['Sender', `<span class="mono break">${esc(dash(s.from))}</span>`],
+        ['Recipient', s.to ? `<span class="mono break">${esc(s.to)}</span>` : '<span class="muted">contract creation</span>'],
+        ['Value transferred', `<span class="mono">${esc(fmtInt(s.valueWei))}</span> wei`],
+        ['Reported payer', s.payer ? `<span class="mono break">${esc(s.payer)}</span>` : '<span class="muted">not reported on the receipt</span>'],
+      ]) +
+      '</div>' +
+      `<p class="small mt">${esc(dash(s.sponsorPaymentDetail))}</p>` +
+      quotaHtml +
+      limitations +
+      '</div>'
+    );
+  }
+
+  function renderReceiptResult() {
+    const region = $('receipt-result');
+    if (region) region.innerHTML = receiptResultHtml();
+    const status = $('receipt-status');
+    if (status) status.textContent = state.receipt.loading ? 'Reading receipt…' : '';
+  }
+
+  function bindReceiptEvents() {
+    const form = $('receipt-form');
+    const input = $('receipt-hash');
+    if (!form || !input) return;
+    input.addEventListener('input', () => {
+      state.receipt.hash = input.value;
+      const errEl = $('receipt-hash-error');
+      if (errEl) errEl.hidden = true;
+    });
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const receipt = state.receipt;
+      if (receipt.loading) return;
+      const hash = String(input.value || '').trim();
+      receipt.hash = hash;
+      receipt.error = null;
+      receipt.result = null;
+      const errEl = $('receipt-hash-error');
+      if (!/^0x[0-9a-fA-F]{64}$/.test(hash)) {
+        if (errEl) {
+          errEl.hidden = false;
+          errEl.textContent = 'Enter a transaction hash: 0x followed by 64 hexadecimal characters.';
+        }
+        input.focus();
+        return;
+      }
+      receipt.loading = true;
+      renderReceiptResult();
+      try {
+        const { json } = await apiRequest('GET', `/api/receipt?hash=${encodeURIComponent(hash)}`, { timeoutMs: 30000 });
+        receipt.loading = false;
+        receipt.result = json;
+      } catch (err) {
+        receipt.loading = false;
+        receipt.error = {
+          code: (err && err.code) || 'ERROR',
+          message: (err && err.message) || 'The receipt request failed without a message.',
+        };
+      }
+      renderReceiptResult();
+    });
+  }
+
   async function renderAnalytics(token) {
     $('view').innerHTML = skeletonHtml('Analytics');
     await Promise.all([ensureConfig(), ensureEvidence()]);
@@ -2933,6 +3800,8 @@
         countTileHtml('Unavailable', 'Approval / rejection rate', { unavailable: true }) +
         '</div>',
     );
+
+    out.push(receiptInspectorHtml());
 
     /* ── Recorded preflight decisions ─────────────────────────────────────── */
     out.push(
@@ -3167,6 +4036,8 @@
     );
 
     $('view').innerHTML = out.join('');
+    bindReceiptEvents();
+    renderReceiptResult();
     scrollToTop();
   }
 
@@ -3533,6 +4404,65 @@
                 { sub: 'network.configuredValues from GET /api/config' },
               )
             : '') +
+          '</div>' +
+          '</section>',
+      );
+    }
+
+    /* ── Gas policy (evidence-based, from GET /api/config) ────────────────── */
+    {
+      const gasPolicy = isObj(cfg.gasPolicy) ? cfg.gasPolicy : null;
+      const evidence = gasPolicy && Array.isArray(gasPolicy.evidence) ? gasPolicy.evidence : [];
+      const provenanceChip = (provenance) => {
+        const tone =
+          provenance === 'PHAROS_PROTOCOL' || provenance === 'OFFICIAL_KIT_DEFAULT'
+            ? 'good'
+            : provenance === 'SPONSOR_CONSTRAINT'
+              ? 'info'
+              : provenance === 'NOT_SPECIFIED'
+                ? 'warn'
+                : 'neutral';
+        return chip(String(provenance || '—'), tone);
+      };
+      out.push(
+        '<section class="section">' +
+          '<div class="section-head"><h2>Gas policy</h2>' +
+          '<span class="section-sub">Evidence-classified &middot; exactly what the server enforces</span></div>' +
+          '<div class="card">' +
+          (gasPolicy
+            ? '<div class="summary-rows">' +
+              summaryRowHtml(
+                'Per-transaction protocol ceiling',
+                `<span class="mono">${esc(dash(gasPolicy.protocolPerTransactionGasCeilingStatement))}</span> <span class="muted">— RAKSA applies no invented protocol ceiling. The former internal 10,000,000 ceiling was removed, not replaced.</span>`,
+              ) +
+              summaryRowHtml(
+                'Native-transfer intrinsic gas',
+                `<span class="mono">${esc(dash(gasPolicy.nativeTransferIntrinsicGas))}</span> <span class="muted">gas (aligned-EVM intrinsic; suggested draft limit ${esc(dash(gasPolicy.suggestedNativeTransferGasLimit))} with the documented margin)</span>`,
+              ) +
+              summaryRowHtml(
+                'Estimate safety margin',
+                `<span class="mono">${esc(dash(gasPolicy.estimateSafetyMargin))}</span> <span class="muted">(${esc(dash(gasPolicy.estimateSafetyMarginBps))} bps — a sizing rule, never an approval)</span>`,
+              ) +
+              summaryRowHtml(
+                'Sponsor gas cap',
+                `<span class="muted">${esc(dash(gasPolicy.sponsorGasCap && gasPolicy.sponsorGasCap.detail))}</span>`,
+              ) +
+              '</div>' +
+              '<div class="mt table-wrap"><table class="table table-compact"><thead><tr><th>Parameter</th><th>Provenance</th><th>Evidence</th><th>Source</th></tr></thead><tbody>' +
+              evidence
+                .map(
+                  (entry) =>
+                    '<tr>' +
+                    `<td>${esc(dash(entry.parameter))}</td>` +
+                    `<td>${provenanceChip(entry.provenance)}</td>` +
+                    `<td>${esc(dash(entry.detail))}</td>` +
+                    `<td>${esc(dash(entry.source))}</td>` +
+                    '</tr>',
+                )
+                .join('') +
+              '</tbody></table></div>' +
+              '<p class="xsmall muted mt-sm">Gas limit, gas used, gas price, maximum fee, sponsor reservation, PHRS payment, PROS quota and transaction value are separate quantities. The standard preset’s 100 PHRS value ceiling below is independent of every figure above.</p>'
+            : '<p class="small muted">Gas policy evidence is unavailable because <code>GET /api/config</code> did not return it.</p>') +
           '</div>' +
           '</section>',
       );
@@ -4437,6 +5367,11 @@
     updateNetworkChip();
     ensureHealth();
     ensureConfig();
+    /* Silent wallet restore (no prompt): re-render once it settles so the
+     * Dashboard and Simple Mode show the connected account if one is shared. */
+    initWallet().then(() => {
+      if (walletState.account) handleRoute();
+    });
     handleRoute();
   }
 

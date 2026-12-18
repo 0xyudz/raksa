@@ -7,15 +7,19 @@
  * 300,000 received an APPROVED verdict. The preflight never checked whether the
  * transaction could actually execute. That is a false approval.
  *
- * ── WHAT THIS MODULE DOES, AND WHAT IT REFUSES TO DO ─────────────────────────
+ * ── WHAT THIS MODULE DOES, AND HOW THE MARGIN IS JUSTIFIED ───────────────────
  * It asks the node (`eth_estimateGas`) how much gas the same call needs at the
  * same pinned block, and compares that number against the requested limit.
  *
- * It refuses to invent a safety margin. A margin is a numeric policy decision:
- * if the product has not defined one, choosing 10% here would be fabricating a
- * guarantee the product never made. The default margin is therefore EXACTLY ZERO
- * and the verdict is a strict comparison. A caller that wants headroom must ask
- * for it explicitly and own that decision (`safetyMarginBps`).
+ * The safety margin is no longer "undefined, therefore zero". The product now
+ * defines one from official sources (see src/gas-policy.ts):
+ *  - starter kit README rule 2: "This kit defaults to
+ *    ceil(eth_estimateGas * 1.20)";
+ *  - Pharos Gas Model best-practice example: `mul(12).div(10)`.
+ * The default is therefore 2,000 bps (20%), recorded verbatim in every result
+ * so a decision stays reproducible. A caller may still override it explicitly
+ * (including an explicit 0) and own that decision. Estimation success is a
+ * gas-sufficiency finding only — it never, by itself, produces APPROVED.
  *
  * ── WHAT AN ESTIMATE IS NOT ──────────────────────────────────────────────────
  * `eth_estimateGas` executes the call in a throwaway context against a state
@@ -28,6 +32,7 @@
  * module performs no signing and holds no key.
  */
 
+import { ESTIMATE_SAFETY_MARGIN_BPS } from '../../../gas-policy.js';
 import { isReadOnlyRpcError, type EthCallRpc } from '../../read-only-rpc.js';
 
 /* ══════════════════════════════════════════════════════════════════════════════
@@ -74,7 +79,7 @@ export interface GasAssessment {
    * module would accept. `null` when no estimate exists.
    */
   readonly requiredGasWithMargin: bigint | null;
-  /** The margin applied, in basis points. `0` unless the caller asked for more. */
+  /** The margin applied, in basis points. Defaults to the documented 2,000 bps. */
   readonly safetyMarginBps: number;
   /** Why no estimate was produced, when `estimatedGas` is `null`. */
   readonly failureKind: GasFailureKind | null;
@@ -102,6 +107,13 @@ export const MAX_GAS_LIMIT = (1n << 64n) - 1n;
  */
 export const MAX_SAFETY_MARGIN_BPS = 10_000;
 
+/**
+ * The margin applied when a caller does not specify one: the documented
+ * 2,000 bps (20%) from `src/gas-policy.ts`. Re-exported here so existing
+ * importers of this capability module can quote the default that was used.
+ */
+export const DEFAULT_SAFETY_MARGIN_BPS = ESTIMATE_SAFETY_MARGIN_BPS;
+
 /* ══════════════════════════════════════════════════════════════════════════════
  * Assessment
  * ══════════════════════════════════════════════════════════════════════════════ */
@@ -123,11 +135,11 @@ export interface GasAssessmentParameters {
   /** The pinned block tag. Estimation must share the decision's snapshot. */
   readonly blockTag: string;
   /**
-   * Optional safety margin in basis points. Default `0`.
-   *
-   * Zero is the default because the product has not defined a margin. Supplying
-   * a non-zero value is an explicit product decision by the caller and is
-   * recorded verbatim in the result so evidence never hides it.
+   * Optional safety margin in basis points. Default `ESTIMATE_SAFETY_MARGIN_BPS`
+   * (2,000 bps = 20%), justified by the official starter kit default and the
+   * Pharos Gas Model example — see `src/gas-policy.ts`. Supplying a value
+   * (including an explicit 0) overrides the documented default and is recorded
+   * verbatim in the result so evidence never hides it.
    */
   readonly safetyMarginBps?: number;
 }
@@ -141,7 +153,7 @@ export interface GasAssessmentParameters {
  */
 export async function assessGas(parameters: GasAssessmentParameters): Promise<GasAssessment> {
   const requested = parameters.requestedGasLimit;
-  const marginBps = clampMargin(parameters.safetyMarginBps ?? 0);
+  const marginBps = clampMargin(parameters.safetyMarginBps ?? ESTIMATE_SAFETY_MARGIN_BPS);
 
   const base = {
     requestedGasLimit: requested,
@@ -248,7 +260,7 @@ export async function assessGas(parameters: GasAssessmentParameters): Promise<Ga
   const marginNote =
     marginBps > 0
       ? ` (estimate ${parsed.toString()}, ${marginBps} bps margin applied)`
-      : ' (no safety margin applied: the product defines none)';
+      : ' (margin explicitly set to 0 by the caller, overriding the documented 2,000 bps default)';
 
   return {
     ...base,

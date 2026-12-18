@@ -73,8 +73,21 @@ import {
   isLoopbackHost,
   resolvePort,
 } from './config.js';
-import { validateLivePreflightRequest, validatePreflightRequest } from './validation.js';
+import {
+  validateDraftRequest,
+  validateLivePreflightRequest,
+  validatePreflightRequest,
+  validateTransactionHash,
+} from './validation.js';
 import { SDK_FACTS, evaluateEnvelope, evaluateEnvelopeLive } from './sdk.js';
+import { GAS_POLICY_SUMMARY } from '../gas-policy.js';
+import {
+  assessNativeTransferDraft,
+  parsePharsToWei,
+  type DraftChainFacts,
+} from '../application/native-transfer-draft.js';
+import { parseRawReceipt } from '../application/receipt-parser.js';
+import { summarizeReceipt } from '../application/receipt-summary.js';
 import {
   CONFIGURED_NETWORK_VALUES,
   HISTORICAL_RPC_EVIDENCE,
@@ -84,6 +97,9 @@ import {
 import {
   PharosReadOnlyRpc,
   ReadOnlyRpcTransport,
+  isReadOnlyRpcError,
+  parseQuantity,
+  pinBlock,
   type EthCallRpc,
 } from '../application/read-only-rpc.js';
 import { PHAROS_ATLANTIC_CONFIG } from '../network.js';
@@ -352,6 +368,14 @@ function handleConfig(res: ServerResponse, live: LivePreflightContext): void {
       }),
     })),
     sdk: SDK_FACTS,
+    /*
+     * The effective gas policy, exactly as enforced. This is the single
+     * source the UI renders, so the displayed policy and the server policy
+     * cannot disagree. It states plainly that no per-transaction protocol
+     * ceiling is specified by official Pharos documentation and that the
+     * former internal 10,000,000 ceiling was removed rather than replaced.
+     */
+    gasPolicy: GAS_POLICY_SUMMARY,
     limits: {
       maxRequestBodyBytes: MAX_REQUEST_BODY_BYTES,
     },
@@ -563,6 +587,232 @@ async function handleLivePreflight(
   sendJson(res, 200, { ok: true, result: evaluation });
 }
 
+/** Bounded, leak-free failure text for a read failure (kind only, never a stack). */
+function readFailureText(error: unknown): string {
+  if (isReadOnlyRpcError(error)) return error.kind.toLowerCase().replace(/_/g, ' ');
+  return 'transport failure';
+}
+
+/**
+ * Gather the chain facts a draft assessment may use. Every read is optional
+ * in effect: a failure becomes an explicit `null` + reason, which the pure
+ * assessment reports as UNAVAILABLE — never as a pass, never as an invented
+ * value. Reads share one pinned block when pinning succeeds.
+ */
+async function gatherDraftFacts(
+  rpc: EthCallRpc,
+  input: { readonly from: string; readonly to: string; readonly amountPhars: string },
+): Promise<DraftChainFacts> {
+  let observedChainId: string | null = null;
+  let balanceWei: bigint | null = null;
+  let balanceFailure: string | null = null;
+  let estimateGas: bigint | null = null;
+  let estimateFailure: string | null = null;
+  let blockTag: string | null = null;
+
+  try {
+    if (typeof rpc.getChainId === 'function') {
+      const raw = await rpc.getChainId();
+      observedChainId = parseQuantity(raw, 'eth_chainId').toString();
+    }
+  } catch (error) {
+    observedChainId = null;
+  }
+
+  try {
+    const pinned = await pinBlock(rpc);
+    blockTag = pinned.tag;
+  } catch {
+    blockTag = null;
+  }
+  const tag = blockTag ?? 'latest';
+
+  try {
+    if (typeof rpc.getBalance !== 'function') throw new Error('balance read unsupported');
+    const raw = await rpc.getBalance(input.from, tag);
+    balanceWei = parseQuantity(raw, 'eth_getBalance');
+  } catch (error) {
+    balanceFailure = readFailureText(error);
+  }
+
+  const parsed = parsePharsToWei(input.amountPhars);
+  if (!parsed.ok || parsed.wei === 0n) {
+    estimateFailure = 'amount is not a positive parseable value, so no estimate was attempted';
+  } else {
+    try {
+      if (typeof rpc.estimateGas !== 'function') throw new Error('estimate unsupported');
+      const raw = await rpc.estimateGas(
+        {
+          from: input.from,
+          to: input.to,
+          data: '0x',
+          value: `0x${parsed.wei.toString(16)}`,
+        },
+        tag,
+      );
+      estimateGas = parseQuantity(raw, 'eth_estimateGas');
+    } catch (error) {
+      estimateFailure = readFailureText(error);
+    }
+  }
+
+  return {
+    liveAvailable: true,
+    observedChainId,
+    balanceWei,
+    balanceFailure,
+    estimateGas,
+    estimateFailure,
+    blockTag,
+  };
+}
+
+/**
+ * `POST /api/preflight/draft` — Simple Mode draft assessment.
+ *
+ * This endpoint assesses an UNSIGNED native-transfer draft. Its result type
+ * cannot express APPROVED (`approved: false` is a literal): only the unified
+ * pipeline over a signed envelope may approve. Local checks always run;
+ * chain reads run only when the operator enabled the read-only live path,
+ * and every unavailable read is reported as UNAVAILABLE, never as a pass.
+ * Nothing is signed, submitted or broadcast; no key is involved.
+ */
+async function handleDraftPreflight(
+  req: IncomingMessage,
+  res: ServerResponse,
+  live: LivePreflightContext,
+): Promise<void> {
+  const body = await readJsonRequestBody(req, res);
+  if (!body.ok) return;
+
+  const validated = validateDraftRequest(body.parsed);
+  if (!validated.ok) {
+    sendJson(res, 400, {
+      ok: false,
+      error: validated.code,
+      message: validated.message,
+    });
+    return;
+  }
+
+  const input = validated.value;
+  let facts: DraftChainFacts;
+  if (live.enabled) {
+    const rpc = live.createRpc();
+    facts = await gatherDraftFacts(rpc, input);
+  } else {
+    facts = {
+      liveAvailable: false,
+      observedChainId: null,
+      balanceWei: null,
+      balanceFailure: null,
+      estimateGas: null,
+      estimateFailure: null,
+      blockTag: null,
+    };
+  }
+
+  const assessment = assessNativeTransferDraft(
+    {
+      from: input.from,
+      to: input.to,
+      amountPhars: input.amountPhars,
+      chainId: input.chainId,
+    },
+    facts,
+  );
+
+  sendJson(res, 200, { ok: true, result: assessment });
+}
+
+/**
+ * `GET /api/receipt?hash=0x…` — Receipt Inspector (read-only).
+ *
+ * Exists only when the operator enabled the read-only live path; when
+ * disabled the router answers the generic 404, exactly like the live
+ * preflight route. A missing receipt is a normal 200 (`found: false`):
+ * the transaction may be pending or may never have been sent. Execution,
+ * payment and quota are classified separately by `summarizeReceipt`.
+ */
+async function handleReceipt(
+  res: ServerResponse,
+  live: LivePreflightContext,
+  hashParam: string | null,
+): Promise<void> {
+  if (!live.enabled) {
+    sendJson(res, 404, { error: 'NOT_FOUND', message: 'No such API endpoint.' });
+    return;
+  }
+
+  const validated = validateTransactionHash(hashParam);
+  if (!validated.ok) {
+    sendJson(res, 400, { ok: false, error: validated.code, message: validated.message });
+    return;
+  }
+  const hash = validated.hash;
+
+  const rpc = live.createRpc();
+  if (typeof rpc.getTransactionReceipt !== 'function') {
+    sendJson(res, 502, {
+      ok: false,
+      error: 'RPC_UNAVAILABLE',
+      message: 'This server’s read-only transport cannot read transaction receipts.',
+    });
+    return;
+  }
+
+  let raw: Record<string, unknown> | null;
+  try {
+    raw = await rpc.getTransactionReceipt(hash);
+  } catch {
+    sendJson(res, 502, {
+      ok: false,
+      error: 'RPC_UNAVAILABLE',
+      message:
+        'The read-only RPC endpoint could not be reached or refused the receipt read. ' +
+        'No receipt evidence is available for this hash from this server right now.',
+    });
+    return;
+  }
+
+  if (raw === null) {
+    sendJson(res, 200, {
+      ok: true,
+      found: false,
+      transactionHash: hash,
+      message:
+        'No receipt exists for this hash on the node that was queried. The transaction ' +
+        'may still be pending, may have been dropped, or may never have been sent. ' +
+        'This proves nothing about sponsorship.',
+    });
+    return;
+  }
+
+  const rawType = typeof raw['type'] === 'string' ? raw['type'] : null;
+  const parsed = parseRawReceipt(raw);
+  if (!parsed.ok) {
+    sendJson(res, 200, {
+      ok: true,
+      found: true,
+      transactionHash: hash,
+      summary: null,
+      parseError: { code: parsed.code, detail: parsed.detail },
+      message:
+        'A receipt exists for this hash, but it could not be parsed safely, so no ' +
+        'execution, payment or quota conclusion is drawn from it.',
+    });
+    return;
+  }
+
+  sendJson(res, 200, {
+    ok: true,
+    found: true,
+    transactionHash: hash,
+    rawType,
+    summary: summarizeReceipt(parsed.receipt, rawType),
+  });
+}
+
 /** The parsed body, or a sent error response. */
 type JsonBodyOutcome =
   | { readonly ok: true; readonly parsed: unknown }
@@ -626,8 +876,10 @@ async function route(
 
   /* `req.url` is origin-form for a direct request; parse defensively. */
   let pathname: string;
+  let requestUrl: URL | null = null;
   try {
-    pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
+    requestUrl = new URL(req.url ?? '/', 'http://localhost');
+    pathname = requestUrl.pathname;
   } catch {
     sendJson(res, 400, { error: 'BAD_REQUEST', message: 'The request URL could not be parsed.' });
     return;
@@ -662,6 +914,26 @@ async function route(
   if (live.enabled && pathname === '/api/preflight/live') {
     if (method !== 'POST') return methodNotAllowed(res, 'POST');
     return handleLivePreflight(req, res, live);
+  }
+
+  /*
+   * Simple Mode draft assessment. Always present: local checks need no
+   * network, and live reads are added only when the operator opted in
+   * (reported as UNAVAILABLE otherwise, never silently skipped).
+   */
+  if (pathname === '/api/preflight/draft') {
+    if (method !== 'POST') return methodNotAllowed(res, 'POST');
+    return handleDraftPreflight(req, res, live);
+  }
+
+  /*
+   * Receipt Inspector. Like the live preflight route, it exists only when
+   * the operator opted in to read-only chain reads; disabled means the
+   * generic 404 below, indistinguishable from an unknown path.
+   */
+  if (live.enabled && pathname === '/api/receipt') {
+    if (method !== 'GET') return methodNotAllowed(res, 'GET');
+    return handleReceipt(res, live, requestUrl ? requestUrl.searchParams.get('hash') : null);
   }
 
   if (pathname.startsWith('/api/')) {

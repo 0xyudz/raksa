@@ -12,6 +12,10 @@ import type {
   PolicyEnforcementLayer,
   PolicyRule,
 } from './types.js';
+import {
+  INTERNAL_TEMPLATE_GAS_CEILINGS,
+  STANDARD_VALUE_CEILING_WEI,
+} from './gas-policy.js';
 
 /**
  * Policy Builder
@@ -257,14 +261,21 @@ export class PolicyBuilder {
 export const POLICY_TEMPLATES = {
   /**
    * Permissive Policy
-   * 
-   * Minimal restrictions, only enforces protocol limits
-   * Good for public gas sponsorship
+   *
+   * Minimal restrictions. This template previously carried a 10,000,000 gas
+   * ceiling described as enforcing "protocol limits". Tracing that value
+   * (see src/gas-policy.ts) shows it was an internal placeholder with no
+   * official Pharos basis: official documentation specifies NO
+   * per-transaction protocol gas ceiling
+   * (NOT SPECIFIED BY OFFICIAL PHAROS DOCUMENTATION), and sponsor gas caps
+   * are per-sponsor contract constraints read live, not template constants.
+   * The unjustified ceiling has therefore been REMOVED rather than replaced
+   * with another arbitrary number. What remains is the value ceiling, which
+   * is independent of gas policy and preserved unchanged.
    */
   permissive: (id: string): PolicySet => {
     return new PolicyBuilder(id, 'Permissive Policy')
-      .addGasLimitCeiling(10_000_000n, { enforcementLayer: 'ONCHAIN' })
-      .addValueLimit(100n * 10n ** 18n, { enforcementLayer: 'ONCHAIN' }) // 100 ETH
+      .addValueLimit(STANDARD_VALUE_CEILING_WEI, { enforcementLayer: 'ONCHAIN' }) // 100 PHRS value ceiling (independent of gas policy)
       .setEvaluationMode('ALL')
       .build();
   },
@@ -279,7 +290,7 @@ export const POLICY_TEMPLATES = {
     return new PolicyBuilder(id, 'Restricted Policy')
       .addSenderAllowlist(senders, { enforcementLayer: 'OFFCHAIN', isMandatory: true })
       .addTargetAllowlist(targets, { enforcementLayer: 'OFFCHAIN', isMandatory: true })
-      .addGasLimitCeiling(1_000_000n, { enforcementLayer: 'ONCHAIN', isMandatory: true })
+      .addGasLimitCeiling(INTERNAL_TEMPLATE_GAS_CEILINGS.restricted, { enforcementLayer: 'ONCHAIN', isMandatory: true })
       .addValueLimit(10n * 10n ** 18n, { enforcementLayer: 'ONCHAIN', isMandatory: true })
       .addPerWalletQuota(1n * 10n ** 18n, {
         enforcementLayer: 'ADVISORY',
@@ -302,7 +313,7 @@ export const POLICY_TEMPLATES = {
         enforcementLayer: 'ADVISORY',
         isMandatory: false,
       })
-      .addGasLimitCeiling(500_000n, { enforcementLayer: 'ONCHAIN' })
+      .addGasLimitCeiling(INTERNAL_TEMPLATE_GAS_CEILINGS.rateLimited, { enforcementLayer: 'ONCHAIN' })
       .setEvaluationMode('ALL')
       .build();
   },
@@ -327,7 +338,7 @@ export const POLICY_TEMPLATES = {
         enforcementLayer: 'OFFCHAIN',
         isMandatory: false,
       })
-      .addGasLimitCeiling(3_000_000n, { enforcementLayer: 'ONCHAIN' })
+      .addGasLimitCeiling(INTERNAL_TEMPLATE_GAS_CEILINGS.defiProtocol, { enforcementLayer: 'ONCHAIN' })
       .setEvaluationMode('ALL')
       .build();
   },

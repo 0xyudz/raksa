@@ -145,7 +145,7 @@ test('R13.0 A-1: GET / serves the application HTML', async () => {
   assert.match(html, /Deployments/);
   assert.match(html, /Settings/);
   assert.match(html, /Documentation/);
-  /* The shell must not pretend to have a wallet connection. */
+  /* The shell must not pretend a transaction is safe to submit, or hard-code an account. */
   assert.doesNotMatch(html, /0xEE86/i);
   assert.doesNotMatch(html, /Safe to Submit/i);
 });
@@ -153,9 +153,24 @@ test('R13.0 A-1: GET / serves the application HTML', async () => {
 test('R13.0 A-1b: the application shell carries honest local-tool framing', async () => {
   const html = await (await fetch(`${baseUrl}/`)).text();
   assert.match(html, /local preflight/i);
-  assert.match(html, /No wallet/i);
+  /* Wallet support is READ-ONLY account/chain/balance access — the shell
+   * says so, and still promises no signing and no broadcast. */
+  assert.match(html, /read-only wallet/i);
   assert.match(html, /no signing/i);
   assert.match(html, /no broadcast/i);
+});
+
+test('PE-WALLET-0: app.js never invokes a sending or signing wallet method', async () => {
+  const js = await (await fetch(`${baseUrl}/app.js`)).text();
+  /* The forbidden surfaces must not even appear as call sites. */
+  assert.doesNotMatch(js, /eth_sendTransaction/);
+  assert.doesNotMatch(js, /eth_sendRawTransaction/);
+  assert.doesNotMatch(js, /eth_signTransaction/);
+  assert.doesNotMatch(js, /personal_sign/);
+  /* The permitted read-only wallet surface must be present. */
+  assert.match(js, /eth_requestAccounts/);
+  assert.match(js, /eth_chainId/);
+  assert.match(js, /eth_getBalance/);
 });
 
 test('R13.0 A-2: static assets are served with correct content types', async () => {
@@ -236,8 +251,26 @@ test('R13.0 A-4: GET /api/config exposes server-owned presets and profiles', asy
 
   /* Rule values are exposed so the UI can show what the server enforces. */
   const standard = body.policyPresets.find((preset: any) => preset.id === 'standard');
-  assert.equal(standard.rules.find((r: any) => r.type === 'GAS_LIMIT').maxGasLimit, '10000000');
+  /*
+   * No GAS_LIMIT rule survives in `standard`: the former 10,000,000 ceiling
+   * was an internal placeholder with no official Pharos basis, and official
+   * documentation specifies no per-transaction protocol gas ceiling
+   * (see src/gas-policy.ts). The 100 PHRS value ceiling is preserved.
+   */
+  assert.equal(standard.rules.find((r: any) => r.type === 'GAS_LIMIT'), undefined);
   assert.equal(standard.rules.find((r: any) => r.type === 'VALUE_LIMIT').maxValue, '100000000000000000000');
+  assert.ok(!JSON.stringify(standard).includes('"maxGasLimit":"10000000"'));
+
+  /* The effective gas policy is exposed exactly as enforced. */
+  assert.equal(body.gasPolicy.protocolPerTransactionGasCeiling, null);
+  assert.equal(
+    body.gasPolicy.protocolPerTransactionGasCeilingStatement,
+    'NOT SPECIFIED BY OFFICIAL PHAROS DOCUMENTATION',
+  );
+  assert.equal(body.gasPolicy.nativeTransferIntrinsicGas, '21000');
+  assert.equal(body.gasPolicy.suggestedNativeTransferGasLimit, '25200');
+  assert.equal(body.gasPolicy.estimateSafetyMarginBps, 2000);
+  assert.ok(Array.isArray(body.gasPolicy.evidence) && body.gasPolicy.evidence.length >= 6);
   const transferGas = body.policyPresets.find((preset: any) => preset.id === 'transfer-gas');
   assert.equal(transferGas.rules[0].maxGasLimit, '21000');
   const targetScoped = body.policyPresets.find((preset: any) => preset.id === 'target-scoped');
@@ -879,4 +912,77 @@ test('R13.0 H-6: evaluation is deterministic', async () => {
   assert.equal(a.verification.sender, b.verification.sender);
   assert.equal(a.verification.transactionHash, b.verification.transactionHash);
   assert.equal(a.policy.state, b.policy.state);
+});
+
+/* ════════════════════════════════════════════════════════════════════════
+ * Simple Mode draft endpoint (live reads disabled on this server)
+ * ════════════════════════════════════════════════════════════════════════ */
+
+async function postDraft(payload: unknown): Promise<{ status: number; body: any }> {
+  const response = await fetch(`${baseUrl}/api/preflight/draft`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const body = await response.json().catch(() => null);
+  return { status: response.status, body };
+}
+
+const DRAFT_OK = {
+  from: '0x1111111111111111111111111111111111111111',
+  to: '0x2222222222222222222222222222222222222222',
+  amountPhars: '1.5',
+  chainId: '688689',
+} as const;
+
+test('PE-DRAFT-1: a draft with live reads disabled is UNVERIFIABLE and never APPROVED', async () => {
+  const { status, body } = await postDraft(DRAFT_OK);
+  assert.equal(status, 200);
+  assert.equal(body.ok, true);
+  const result = body.result;
+  assert.equal(result.approved, false);
+  assert.equal(result.signedEnvelopeVerified, false);
+  assert.equal(result.classification, 'DRAFT_UNVERIFIABLE');
+  assert.notEqual(result.classification, 'APPROVED');
+  const byName = Object.fromEntries(result.checks.map((c: any) => [c.name, c.status]));
+  assert.equal(byName['recipient-address'], 'PASS');
+  assert.equal(byName['amount'], 'PASS');
+  assert.equal(byName['balance'], 'UNAVAILABLE');
+  assert.equal(byName['gas-estimate'], 'UNAVAILABLE');
+  assert.equal(byName['sponsor-eligibility'], 'DELEGATED');
+  assert.equal(byName['signed-envelope-verification'], 'DELEGATED');
+});
+
+test('PE-DRAFT-2: definite draft failures are FAIL over HTTP, still never APPROVED', async () => {
+  const { status, body } = await postDraft({ ...DRAFT_OK, to: '0x1234', amountPhars: '0' });
+  assert.equal(status, 200);
+  assert.equal(body.result.classification, 'DRAFT_NOT_READY');
+  assert.equal(body.result.approved, false);
+  const byName = Object.fromEntries(body.result.checks.map((c: any) => [c.name, c.status]));
+  assert.equal(byName['recipient-address'], 'FAIL');
+  assert.equal(byName['amount'], 'FAIL');
+});
+
+test('PE-DRAFT-3: a draft cannot smuggle trust members or an envelope verdict', async () => {
+  for (const smuggled of [
+    { ...DRAFT_OK, verdict: 'APPROVED' },
+    { ...DRAFT_OK, approved: true },
+    { ...DRAFT_OK, sender: DRAFT_OK.from },
+    { ...DRAFT_OK, envelope: '0x53ff' },
+  ]) {
+    const { status, body } = await postDraft(smuggled);
+    assert.equal(status, 400, JSON.stringify(smuggled));
+    assert.equal(body.ok, false);
+  }
+  const wrongChainType = await postDraft({ ...DRAFT_OK, chainId: 'atlantic' });
+  assert.equal(wrongChainType.status, 400);
+});
+
+test('PE-RCPT-1: the receipt route is absent (404) when live reads are disabled', async () => {
+  const response = await fetch(
+    `${baseUrl}/api/receipt?hash=0x${'ab'.repeat(32)}`,
+  );
+  assert.equal(response.status, 404);
+  const body = await readJson(response);
+  assert.equal(body.error, 'NOT_FOUND');
 });

@@ -85,6 +85,33 @@ export type LiveValidationOutcome =
   | { readonly ok: true; readonly value: ValidatedLivePreflightRequest }
   | ValidationFailure;
 
+/**
+ * Simple Mode — the native-transfer DRAFT request shape.
+ *
+ * Deliberately separate from the preflight shapes: a draft carries a sender
+ * (`from`, asserted by the connected wallet in the browser) and an amount,
+ * but it can never carry a verdict, a policy, or an envelope — those members
+ * are refused by name below. The draft endpoint's result type cannot express
+ * APPROVED at all (see `native-transfer-draft.ts`).
+ */
+export interface ValidatedDraftRequest {
+  readonly from: string;
+  readonly to: string;
+  readonly amountPhars: string;
+  readonly chainId: string;
+}
+
+export type DraftValidationOutcome =
+  | { readonly ok: true; readonly value: ValidatedDraftRequest }
+  | ValidationFailure;
+
+const ALLOWED_DRAFT_MEMBERS: readonly string[] = Object.freeze([
+  'from',
+  'to',
+  'amountPhars',
+  'chainId',
+]);
+
 function fail(code: string, message: string): ValidationFailure {
   return { ok: false, code, message };
 }
@@ -196,6 +223,96 @@ export function validateLivePreflightRequest(
   }
 
   return { ok: true, value: { ...base.value, sponsorRole: rawRole as SponsorRole } };
+}
+
+/**
+ * Validate a Simple Mode draft request.
+ *
+ * Boundary rules only (closed member list, string types, bounded lengths,
+ * numeric chain id). Amount/address SEMANTICS are assessed by
+ * `assessNativeTransferDraft` so the UI can show them as draft findings
+ * rather than transport errors — except that no approval can ever result.
+ */
+export function validateDraftRequest(body: unknown): DraftValidationOutcome {
+  try {
+    if (typeof body !== 'object' || body === null) {
+      return fail('BODY_NOT_OBJECT', 'The request body must be a JSON object.');
+    }
+    if (Array.isArray(body)) {
+      return fail('BODY_IS_ARRAY', 'The request body must be a JSON object, not an array.');
+    }
+    const record = body as Record<string, unknown>;
+
+    for (const member of REFUSED_MEMBERS) {
+      /*
+       * `chainId` is refused on the signed-envelope endpoints (the chain is
+       * derived from the envelope there) but is a legitimate, allowed member
+       * of a draft, whose whole point is to declare its target network.
+       */
+      if (member === 'chainId') continue;
+      if (Object.prototype.hasOwnProperty.call(record, member)) {
+        return fail(
+          'REFUSED_MEMBER',
+          `The request must not supply '${member}'. A draft carries only from, to, ` +
+            'amountPhars and chainId; it cannot assert a verdict, a policy or an envelope.',
+        );
+      }
+    }
+    for (const key of Object.keys(record)) {
+      if (!ALLOWED_DRAFT_MEMBERS.includes(key)) {
+        return fail(
+          'UNKNOWN_MEMBER',
+          `The request contains an unsupported member '${key}'. Accepted members are: ` +
+            `${ALLOWED_DRAFT_MEMBERS.join(', ')}.`,
+        );
+      }
+    }
+
+    const readString = (member: string, maxLength: number): string | ValidationFailure => {
+      const value = record[member];
+      if (typeof value !== 'string') {
+        return fail(`${member.toUpperCase()}_NOT_STRING`, `${member} must be a string.`);
+      }
+      if (value.length > maxLength) {
+        return fail(
+          `${member.toUpperCase()}_TOO_LARGE`,
+          `${member} exceeds the maximum accepted length of ${maxLength} characters.`,
+        );
+      }
+      return value;
+    };
+
+    const from = readString('from', 256);
+    if (typeof from !== 'string') return from;
+    const to = readString('to', 256);
+    if (typeof to !== 'string') return to;
+    const amountPhars = readString('amountPhars', 128);
+    if (typeof amountPhars !== 'string') return amountPhars;
+    const chainId = readString('chainId', 32);
+    if (typeof chainId !== 'string') return chainId;
+    if (!/^\d+$/.test(chainId)) {
+      return fail('CHAIN_ID_INVALID', 'chainId must be a decimal chain id such as 688689.');
+    }
+
+    return { ok: true, value: { from, to, amountPhars, chainId } };
+  } catch {
+    return fail('BODY_UNREADABLE', 'The request body could not be read.');
+  }
+}
+
+export type HashValidationOutcome =
+  | { readonly ok: true; readonly hash: string }
+  | ValidationFailure;
+
+/** Validate a receipt-inspector hash (query parameter, already a string). */
+export function validateTransactionHash(value: unknown): HashValidationOutcome {
+  if (typeof value !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(value)) {
+    return fail(
+      'HASH_INVALID',
+      'A transaction hash is required: 0x followed by 64 hexadecimal characters.',
+    );
+  }
+  return { ok: true, hash: value };
 }
 
 /**

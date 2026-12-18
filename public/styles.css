@@ -3405,6 +3405,106 @@ body.modal-open {
   background: var(--mid);
 }
 
+/* --------------------------------------------------------------------------
+   Simple Mode, wallet card, draft checks, Receipt Inspector
+   -------------------------------------------------------------------------- */
+
+.mode-switch-row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-12) var(--spacing-16);
+  flex-wrap: wrap;
+  margin-bottom: var(--spacing-16);
+}
+
+.mode-switch-row p {
+  margin: 0;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.wallet-card {
+  margin-bottom: var(--spacing-24);
+}
+
+.wallet-compact {
+  margin-bottom: var(--spacing-16);
+  padding: var(--spacing-12) var(--spacing-16);
+}
+
+.wallet-compact-title {
+  font-size: var(--text-caption);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: var(--tracking-caption);
+  text-transform: uppercase;
+  color: var(--mid);
+}
+
+.wallet-compact-row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-8) var(--spacing-12);
+  flex-wrap: wrap;
+  margin-top: var(--spacing-8);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+}
+
+.wallet-compact-actions {
+  display: inline-flex;
+  gap: var(--spacing-8);
+  flex-wrap: wrap;
+}
+
+.wallet-card .kv {
+  margin-top: var(--spacing-12);
+}
+
+.pf-simple-title {
+  font-size: var(--text-subheading);
+  line-height: var(--leading-subheading);
+  letter-spacing: -0.01em;
+  margin-top: var(--spacing-4);
+}
+
+.draft-checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-8);
+}
+
+.draft-checks li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-12);
+  min-width: 0;
+}
+
+.draft-checks li .chip {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+.draft-check-body {
+  min-width: 0;
+  color: var(--ink-soft);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
+}
+
+.receipt-hash-input {
+  flex: 1 1 300px;
+  min-width: 0;
+}
+
+.receipt-summary .row {
+  flex-wrap: wrap;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

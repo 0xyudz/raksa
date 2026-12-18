@@ -870,3 +870,122 @@ test('R18.2 L-14 a broken transport factory fails closed with no verdict', async
     await running.close();
   }
 });
+
+/* ════════════════════════════════════════════════════════════════════════
+ * Production evolution: draft endpoint (live) + Receipt Inspector
+ * ════════════════════════════════════════════════════════════════════════ */
+
+const DRAFT_FROM = '0x1111111111111111111111111111111111111111';
+const DRAFT_TO = '0x2222222222222222222222222222222222222222';
+const RECEIPT_HASH = `0x${'cd'.repeat(32)}`;
+
+function draftRpc(): EthCallRpc {
+  const base = healthyRpc().rpc;
+  return {
+    ...base,
+    getChainId: async () => `0x${(688689).toString(16)}`,
+    getBalance: async () => `0x${(5n * 10n ** 18n).toString(16)}`,
+    getTransactionReceipt: async (hash: string) => {
+      if (hash.toLowerCase() !== RECEIPT_HASH) return null;
+      return {
+        transactionHash: RECEIPT_HASH,
+        blockNumber: '0x100',
+        blockHash: BLOCK_HASH,
+        gasUsed: '0x5208',
+        cumulativeGasUsed: '0x5208',
+        logs: [],
+        status: '0x1',
+        from: DRAFT_FROM,
+        value: '0x0',
+        effectiveGasPrice: '0x3b9aca00',
+        gasLimit: '0x7530',
+        to: DRAFT_TO,
+        transactionIndex: '0x0',
+        type: '0x2',
+      };
+    },
+  } as EthCallRpc;
+}
+
+test('PE-LIVE-1: a live draft with all facts is READY_FOR_WALLET_FLOW — still never APPROVED', async () => {
+  const running = await listen({ livePreflight: true, liveRpcFactory: () => draftRpc() });
+  try {
+    const { status, body } = await post(running.baseUrl, '/api/preflight/draft', {
+      from: DRAFT_FROM,
+      to: DRAFT_TO,
+      amountPhars: '1.5',
+      chainId: '688689',
+    });
+    assert.equal(status, 200);
+    assert.equal(body.result.classification, 'DRAFT_READY_FOR_WALLET_FLOW');
+    assert.equal(body.result.approved, false);
+    assert.equal(body.result.signedEnvelopeVerified, false);
+    /* Estimate in the fake is 120,000 → suggested = ceil(×1.20) = 144,000. */
+    assert.equal(body.result.draft.estimatedGas, '120000');
+    assert.equal(body.result.draft.suggestedGasLimit, '144000');
+    const byName = Object.fromEntries(body.result.checks.map((c: any) => [c.name, c.status]));
+    assert.equal(byName['balance'], 'PASS');
+    assert.equal(byName['gas-estimate'], 'PASS');
+    assert.equal(byName['sponsor-eligibility'], 'DELEGATED');
+  } finally {
+    await running.close();
+  }
+});
+
+test('PE-LIVE-2: receipt inspector returns found/not-found distinctly, read-only', async () => {
+  const running = await listen({ livePreflight: true, liveRpcFactory: () => draftRpc() });
+  try {
+    const found = await get(running.baseUrl, `/api/receipt?hash=${RECEIPT_HASH}`);
+    assert.equal(found.status, 200);
+    assert.equal(found.body.found, true);
+    assert.equal(found.body.summary.execution, 'SUCCEEDED');
+    assert.equal(found.body.summary.feeWei, '21000000000000');
+    assert.equal(found.body.summary.sponsorPayment, 'UNVERIFIED');
+
+    const missing = await get(running.baseUrl, `/api/receipt?hash=0x${'99'.repeat(32)}`);
+    assert.equal(missing.status, 200);
+    assert.equal(missing.body.found, false);
+    assert.match(missing.body.message, /pending/);
+
+    const badHash = await get(running.baseUrl, '/api/receipt?hash=0x1234');
+    assert.equal(badHash.status, 400);
+    assert.equal(badHash.body.error, 'HASH_INVALID');
+
+    const wrongMethod = await post(running.baseUrl, `/api/receipt?hash=${RECEIPT_HASH}`, {});
+    assert.equal(wrongMethod.status, 405);
+  } finally {
+    await running.close();
+  }
+});
+
+test('PE-LIVE-3: draft and receipt routes issue only allowlisted reads', async () => {
+  const { rpc, methods } = healthyRpc();
+  const withReceipt = {
+    ...rpc,
+    getChainId: async () => `0x${(688689).toString(16)}`,
+    getBalance: async () => `0x${(5n * 10n ** 18n).toString(16)}`,
+    getTransactionReceipt: async () => null,
+  } as EthCallRpc;
+  const running = await listen({ livePreflight: true, liveRpcFactory: () => withReceipt });
+  try {
+    await post(running.baseUrl, '/api/preflight/draft', {
+      from: DRAFT_FROM,
+      to: DRAFT_TO,
+      amountPhars: '1',
+      chainId: '688689',
+    });
+    await get(running.baseUrl, `/api/receipt?hash=${RECEIPT_HASH}`);
+  } finally {
+    await running.close();
+  }
+  for (const entry of methods) {
+    assert.ok(
+      READ_ONLY_METHODS.has(entry.method),
+      `${entry.method} must be on the read-only allowlist`,
+    );
+    assert.ok(
+      !['eth_sendTransaction', 'eth_sendRawTransaction'].includes(entry.method),
+      'no write method may be issued',
+    );
+  }
+});

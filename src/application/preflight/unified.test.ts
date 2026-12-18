@@ -601,11 +601,13 @@ test('R14.0 U-1 a fully healthy transaction is APPROVED and every mandatory chec
     assert.equal(estimate.blockTag, `0x${BLOCK_NUMBER.toString(16)}`, 'the estimate must use the pinned block');
   }
 
-  /* The gas assessment is echoed into evidence, with the zero default margin. */
+  /* The gas assessment is echoed into evidence, with the documented default
+   * margin (2,000 bps = ceil(estimate × 1.20); see src/gas-policy.ts). */
   assert.ok(result.evidence.gas !== null);
   assert.equal(result.evidence.gas.verdict, 'SUFFICIENT');
-  assert.equal(result.evidence.gas.safetyMarginBps, 0);
+  assert.equal(result.evidence.gas.safetyMarginBps, 2_000);
   assert.equal(result.evidence.gas.estimatedGas, 120_000n);
+  assert.equal(result.evidence.gas.requiredGasWithMargin, 144_000n);
   assert.equal(result.evidence.gas.requestedGasLimit, 150_000n);
 
   /* The simulation is bound to the same transaction hash. */
@@ -1298,9 +1300,8 @@ test('R14.0 U-28 an estimate failure is INCONCLUSIVE, not a rejection', async ()
 
 test('R14.0 U-29 a caller-supplied safety margin is applied and echoed', async () => {
   /*
-   * The product defines no margin, so the default is exactly zero. A caller who
-   * wants headroom must ask explicitly, and the request must appear in evidence
-   * so the decision is reproducible.
+   * A caller-supplied margin overrides the documented default (2,000 bps)
+   * and is echoed verbatim in evidence so the decision is reproducible.
    */
   const { rpc } = makeRpc({
     responses: healthyResponses(),
