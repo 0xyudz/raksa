@@ -24,3 +24,9 @@ reports/
 
 # Local headless-browser profile left by earlier verification runs
 r13_1_chrome_profile/
+
+# Editor / OS noise
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tsbuildinfo

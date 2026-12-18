@@ -84,6 +84,16 @@ The C result is the strongest evidence for that discipline: the preflight said
 `REJECTED`, the node still accepted the transaction, and only the receipt showed
 that it reverted and cost gas. Node acceptance is not success.
 
+### Where RAKSA sits (Track 2)
+
+The challenge names three tracks — a custom `willPay` sponsorship policy
+contract, a preflight guard / diagnostics CLI-SDK, and a minimal gasless dApp or
+agent. RAKSA is submitted to the **preflight guard / diagnostics CLI-SDK track
+(Track 2)**: a preflight verifier and policy-enforcement tool for `0x53`
+transactions. Its Boundary 2 is the reproducible Challenge 01 preflight decision
+(identity and call-isolation previews), not an on-chain receipt; Boundary 1 is
+on-chain. RAKSA is not a `willPay` policy contract and not a gasless dApp/agent.
+
 ---
 
 ## Decision semantics
@@ -98,6 +108,20 @@ Every preflight returns exactly one of three outcomes.
 
 There is no partial success. Eleven passing checks do not compensate for one
 unavailable mandatory check.
+
+### Four things that are not the same
+
+| Stage | What it is | What RAKSA's preflight proves |
+| --- | --- | --- |
+| Preflight approval | A local verdict over one pinned block snapshot and signed bytes | This verdict only (`APPROVED`) |
+| Live sponsor acceptance | The sponsor contract's decision when the transaction is actually submitted | Nothing — preflight never calls `willPay` and never submits |
+| Transaction inclusion | The transaction appearing in a block with a receipt | Nothing — preflight never broadcasts or waits for inclusion |
+| Actual fee payment | The balance movement around the receipt block | Nothing — fee-bearer analysis reads receipts separately |
+
+A preflight approval is **not** live sponsor acceptance, **not** transaction
+inclusion, and **not** proof of who paid. Conversely, inclusion in a block is
+not success: wallet C was included and reverted (`status 0x0`), and Challenge 02
+was included and reverted while the sponsor still paid.
 
 ---
 
