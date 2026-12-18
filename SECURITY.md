@@ -18,7 +18,7 @@ owner's established private channel. Do not open a public issue, and do not
 include key material, seeds, or live credentials in any report.
 
 If you are unsure whether something is a vulnerability, report it privately and
-describe the behaviour you observed. Include the revision (`R18.2`), the exact
+describe the behaviour you observed. Include the revision (`R18.3`), the exact
 input shape (redact secrets), and whether any network access occurred.
 
 ---

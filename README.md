@@ -42,10 +42,11 @@ explicit `--broadcast` flag. See [`EXECUTION_GUIDE.md`](EXECUTION_GUIDE.md).
 | **Official kit v0.20.0** | ✅ **verified read-only** — kit at `v0.20.0` (`9e5d8d65`); preflight `ATLANTIC_PREFLIGHT_OK`; Challenge 01/02 dry-runs preview-only; kit `inspect` accepts the existing receipts. No broadcast. See [`evidence/kit-v0.20.0/`](evidence/kit-v0.20.0/) |
 | Production readiness | ❌ not claimed |
 
-**Latest revision: R18.2 (dashboard live preflight + `--policy` file bound recovery).**
+**Latest revision: R18.3 (receipt fee attribution, target revert reason decoding, gas-limit bloat warning, release hardening).**
 
 See `reports/R18.1/ONCHAIN_EVIDENCE.md` for the transactions, receipts, and
 measured quota impact, and `reports/R18.2/` for the R18.2 implementation record.
+This revision's changes are listed in [`CHANGELOG.md`](CHANGELOG.md).
 
 **Final submission package:** [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) at the
 repository root, and the full package under
@@ -53,7 +54,7 @@ repository root, and the full package under
 `README.md`. Note that `reports/` is gitignored, so that directory is present in
 the working tree but not in Git history.
 
-The build identifies itself as revision `R18.2` and reports
+The build identifies itself as revision `R18.3` and reports
 `liveNetworkVerified: true` in `BUILD_INFO`. That flag describes verification
 against live Atlantic RPC (the live preflight path was exercised against the
 real endpoint, and the recorded transactions were receipt-verified); it is not a

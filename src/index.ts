@@ -173,7 +173,7 @@ export const BUILD_INFO = {
    */
   chainId: PHAROS_ATLANTIC_CONFIG.chainId,
   /** The revision of this SDK's own capability set. Static, not a timestamp. */
-  revision: 'R18.2',
+  revision: 'R18.3',
   /** No build date is claimed: a hardcoded date is a lie for every later build. */
   buildDate: null,
   /**
