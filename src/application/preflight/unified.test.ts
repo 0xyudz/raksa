@@ -1320,6 +1320,88 @@ test('R14.0 U-29 a caller-supplied safety margin is applied and echoed', async (
   assert.equal(result.evidence.gas.requiredGasWithMargin, 168_000n);
 });
 
+test('R14.0 U-29c an oversized gas limit is flagged BLOATED but still PASSES the gas check', async () => {
+  /*
+   * R18.3: gas-limit bloat detection.
+   *
+   * The fixture envelope requests 150,000 gas. The node estimates 21,000, so
+   * the documented sizing target (×1.20) is 25,200 and the requested limit is
+   * ~5.95× that — far above the internal 2× warning threshold.
+   *
+   * What must hold:
+   *   - the warning is recorded in the GAS evidence;
+   *   - the gas check STILL PASSES and the pipeline still APPROVES, because an
+   *     oversized limit executes (calling it a rejection would be false);
+   *   - the threshold is labelled RAKSA_INTERNAL_POLICY, never a Pharos limit.
+   */
+  const { rpc } = makeRpc({
+    responses: healthyResponses(),
+    estimateGas: () => `0x${(21_000n).toString(16)}`,
+  });
+
+  const result = await runUnifiedPreflight(baseRequest({ rpc }));
+  assertResultInvariants(result, 'U-29c');
+
+  assert.equal(result.outcome, 'APPROVED');
+  assert.equal(result.reasonCode, 'ALL_CHECKS_PASSED');
+
+  const gas = result.evidence?.gas;
+  assert.ok(gas !== null && gas !== undefined);
+  assert.equal(gas.verdict, 'SUFFICIENT');
+  assert.equal(gas.requiredGasWithMargin, 25_200n);
+  assert.equal(gas.gasLimitBloat, 'BLOATED');
+  assert.equal(gas.bloatThresholdBps, 20_000);
+  assert.equal(gas.bloatThresholdProvenance, 'RAKSA_INTERNAL_POLICY');
+  assert.equal(gas.gasLimitMultipleBps, Number((150_000n * 10_000n) / 25_200n));
+  assert.match(gas.explanation, /Gas-limit bloat warning \(RAKSA internal policy, not a Pharos limit\)/);
+  assert.match(gas.explanation, /warning only: the gas check still passes/);
+
+  /* The check itself is PASS, with no failure code invented. */
+  const gasCheck = checkNamed(result, 'GAS');
+  assert.equal(gasCheck.status, 'PASS');
+  assert.equal(gasCheck.code, null);
+});
+
+test('R14.0 U-29d a normally sized gas limit is WITHIN_INTERNAL_THRESHOLD, not bloated', async () => {
+  const { rpc } = makeRpc({
+    responses: healthyResponses(),
+    estimateGas: () => `0x${(120_000n).toString(16)}`,
+  });
+
+  const result = await runUnifiedPreflight(baseRequest({ rpc }));
+  assertResultInvariants(result, 'U-29d');
+
+  const gas = result.evidence?.gas;
+  assert.ok(gas !== null && gas !== undefined);
+  assert.equal(gas.gasLimitBloat, 'WITHIN_INTERNAL_THRESHOLD');
+  assert.equal(gas.gasLimitMultipleBps, Number((150_000n * 10_000n) / 144_000n));
+  assert.equal(gas.explanation.includes('Gas-limit bloat warning'), false);
+});
+
+test('R14.0 U-29e bloat is NOT_ASSESSED when no estimate exists — never "not bloated"', async () => {
+  /*
+   * An unmeasured limit is not a within-threshold limit. When the estimate is
+   * unavailable the pipeline is INCONCLUSIVE, and the bloat field must say
+   * NOT_ASSESSED rather than implying the limit was checked and found fine.
+   */
+  const { rpc } = makeRpc({
+    responses: healthyResponses(),
+    estimateGas: () => {
+      throw new ReadOnlyRpcError('TIMEOUT', 'estimate timed out');
+    },
+  });
+
+  const result = await runUnifiedPreflight(baseRequest({ rpc }));
+  assertResultInvariants(result, 'U-29e');
+
+  assert.equal(result.outcome, 'INCONCLUSIVE');
+  assert.equal(result.reasonCode, 'GAS_UNVERIFIABLE');
+  const gas = result.evidence?.gas;
+  assert.ok(gas !== null && gas !== undefined);
+  assert.equal(gas.gasLimitBloat, 'NOT_ASSESSED');
+  assert.equal(gas.gasLimitMultipleBps, null);
+});
+
 test('R14.0 U-29b a fee above the sponsor on-chain cap is REJECTED before estimation', async () => {
   /*
    * REGRESSION GUARD for a real defect found while writing this suite.

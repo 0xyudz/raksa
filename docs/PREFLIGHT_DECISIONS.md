@@ -113,6 +113,27 @@ enum. A revert therefore indicates something outside policy logic (wrong address
 pruned block, node limit). It is reported as `UNAVAILABLE`/`INCONCLUSIVE`, never
 as `SPONSOR_DECLINED`.
 
+### A target revert is reported with a decoded reason
+
+When `TARGET_SIMULATION` reverts, the node's revert payload is decoded so the
+operator can read *why*: an `Error(string)` message, a `Panic(uint256)` code
+with its meaning, or a known custom-error selector (`ZeroInput()` `0xaf458c07`,
+`NotOwner()` `0x30cd7471`, `NotOperator()` `0x7c214f04`, `ZeroAddress()`
+`0xd92e233d`, `InvalidConfig()` `0x35be3ac8`, `TransferFailed()` `0x90b8ec18`).
+An unrecognised selector is reported as `UNRECOGNISED_CUSTOM_ERROR` with the
+selector, never guessed at; an empty payload is `NO_PAYLOAD`, never an invented
+reason. This is a pre-send signal — it does not prove the transaction would
+fail on chain, and a successful simulation does not prove it would succeed.
+
+### An oversized gas limit is a warning, not a protocol limit
+
+No official Pharos source specifies a maximum gas limit. RAKSA flags a requested
+limit above 2× the documented sizing target (`ceil(estimate × 1.20)`) as
+`BLOATED`, with `bloatThresholdProvenance: "RAKSA_INTERNAL_POLICY"`. The gas
+check's verdict is unchanged — the flag exists so an operator can see the
+over-reservation (`ChallengeSponsor` reserves `gasLimit × maxFeePerGas` upfront)
+before broadcasting.
+
 ### An unreadable value is not a pass
 
 An unreadable cap, budget, or preview never defaults to "fine". The legacy gas

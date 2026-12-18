@@ -222,10 +222,14 @@ export interface UnifiedPreflightInput {
   /** Optional explicit sponsor address; must match `sponsorRole`. */
   readonly sponsor?: `0x${string}`;
   /**
-   * Optional gas safety margin, in basis points. Default 0.
+   * Optional gas safety margin, in basis points. Default 2,000 bps (20%), the
+   * documented sizing rule from the official starter kit
+   * (`ceil(eth_estimateGas * 1.20)`) and the Pharos Gas Model example.
    *
-   * Zero because the product defines no margin. Supplying one is an explicit
-   * caller decision and is echoed into the evidence.
+   * Supplying a value overrides that default explicitly (including `0`, which
+   * disables the margin) and the value actually applied is echoed into the
+   * evidence. The margin is a sizing rule only: estimation success never
+   * produces APPROVED on its own.
    */
   readonly safetyMarginBps?: number;
 }

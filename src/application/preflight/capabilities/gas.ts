@@ -27,12 +27,31 @@
  * call fits". It does NOT mean the transaction will be included, will not be
  * outbid, or will succeed later — state changes. The result type says so.
  *
+ * ── R18.3: GAS-LIMIT BLOAT (A RAKSA INTERNAL WARNING, NOT A PHAROS LIMIT) ────
+ * A limit far above the call's requirement is not a sufficiency problem — it
+ * passes — but it is a real cost problem on this protocol. `ChallengeSponsor`
+ * reserves `gasLimit × maxFeePerGas` upfront, and the official kit states that
+ * "setting gasLimit arbitrarily huge silently burns extra user quota inside
+ * willPay". So this module also reports how many times the sizing target the
+ * requested limit is (`gasLimitMultipleBps`) and flags `BLOATED` above the
+ * internal threshold (2× the sizing target).
+ *
+ * No official Pharos source specifies a maximum gas limit, so the threshold is
+ * labelled `RAKSA_INTERNAL_POLICY` and NEVER changes `GasVerdict`: an oversized
+ * limit still executes, and this check still PASSES. The warning travels in the
+ * explanation and in dedicated evidence fields so an operator can see the
+ * over-reservation before broadcasting.
+ *
  * ── NO WRITE, NO BROADCAST ───────────────────────────────────────────────────
  * `eth_estimateGas` is on the read-only allowlist and cannot persist state. This
  * module performs no signing and holds no key.
  */
 
-import { ESTIMATE_SAFETY_MARGIN_BPS } from '../../../gas-policy.js';
+import {
+  ESTIMATE_SAFETY_MARGIN_BPS,
+  GAS_LIMIT_BLOAT_PROVENANCE,
+  GAS_LIMIT_BLOAT_THRESHOLD_BPS,
+} from '../../../gas-policy.js';
 import { isReadOnlyRpcError, type EthCallRpc } from '../../read-only-rpc.js';
 
 /* ══════════════════════════════════════════════════════════════════════════════
@@ -67,6 +86,22 @@ export type GasFailureKind =
   | 'OUT_OF_RANGE'
   | 'ZERO';
 
+/**
+ * Whether the requested gas limit is far larger than the call can use.
+ *
+ * This is a RAKSA INTERNAL warning, not a Pharos protocol verdict, and it never
+ * changes `GasVerdict`: an oversized limit still executes. It exists because
+ * the sponsor reserves `gasLimit × maxFeePerGas` upfront, so an oversized limit
+ * reserves quota the call cannot consume.
+ */
+export type GasLimitBloatVerdict =
+  /** No estimate exists, so over-sizing cannot be judged. Never "not bloated". */
+  | 'NOT_ASSESSED'
+  /** The limit is at or below the internal threshold. */
+  | 'WITHIN_INTERNAL_THRESHOLD'
+  /** The limit is above the internal threshold. A warning, not a rejection. */
+  | 'BLOATED';
+
 /** The result of one gas assessment. */
 export interface GasAssessment {
   readonly verdict: GasVerdict;
@@ -85,6 +120,30 @@ export interface GasAssessment {
   readonly failureKind: GasFailureKind | null;
   /** Human-readable explanation, safe to log. Never contains secret material. */
   readonly explanation: string;
+
+  /* ── R18.3: gas-limit bloat detection (RAKSA internal policy) ───────────── */
+
+  /**
+   * Whether `requestedGasLimit` exceeds the internal over-sizing threshold.
+   *
+   * `NOT_ASSESSED` whenever no estimate exists: an unmeasured limit is not a
+   * "within threshold" limit.
+   */
+  readonly gasLimitBloat: GasLimitBloatVerdict;
+  /**
+   * `floor(requestedGasLimit × 10_000 / requiredGasWithMargin)` — how many
+   * times the sizing target the requested limit is, in basis points. `null`
+   * when no requirement can be computed. A FACT about the two numbers, not a
+   * policy judgement.
+   */
+  readonly gasLimitMultipleBps: number | null;
+  /** The internal threshold applied, in basis points over the sizing target. */
+  readonly bloatThresholdBps: number;
+  /**
+   * Provenance of the threshold. Always `RAKSA_INTERNAL_POLICY`: no official
+   * Pharos source specifies a maximum gas limit.
+   */
+  readonly bloatThresholdProvenance: typeof GAS_LIMIT_BLOAT_PROVENANCE;
 }
 
 /* ══════════════════════════════════════════════════════════════════════════════
@@ -158,6 +217,10 @@ export async function assessGas(parameters: GasAssessmentParameters): Promise<Ga
   const base = {
     requestedGasLimit: requested,
     safetyMarginBps: marginBps,
+    gasLimitBloat: 'NOT_ASSESSED' as GasLimitBloatVerdict,
+    gasLimitMultipleBps: null,
+    bloatThresholdBps: GAS_LIMIT_BLOAT_THRESHOLD_BPS,
+    bloatThresholdProvenance: GAS_LIMIT_BLOAT_PROVENANCE,
   } as const;
 
   /* ── Precondition: the capability must exist. ───────────────────────────── */
@@ -240,6 +303,37 @@ export async function assessGas(parameters: GasAssessmentParameters): Promise<Ga
   /* ── Compare, applying only the margin the caller asked for. ────────────── */
   const required = applyMargin(parsed, marginBps);
 
+  /*
+   * R18.3: how many times the sizing target is the requested limit?
+   *
+   * Computed from the numbers actually used, so it is a fact about this
+   * transaction rather than a policy opinion. `required` is always > 0 here
+   * (the estimate was validated above as non-zero and the margin never shrinks
+   * it), so the division is safe.
+   */
+  const multipleBps = Number((requested * 10_000n) / required);
+  const bloat: GasLimitBloatVerdict =
+    multipleBps > GAS_LIMIT_BLOAT_THRESHOLD_BPS ? 'BLOATED' : 'WITHIN_INTERNAL_THRESHOLD';
+  const bloatFields = {
+    gasLimitBloat: bloat,
+    gasLimitMultipleBps: multipleBps,
+  } as const;
+
+  /*
+   * A bloat warning is appended to the explanation so it travels with the
+   * evidence. It NEVER changes the verdict: an oversized limit executes, and
+   * calling it insufficient or rejected would be false. The label states the
+   * provenance, because no Pharos source defines a maximum gas limit.
+   */
+  const bloatNote =
+    bloat === 'BLOATED'
+      ? ` Gas-limit bloat warning (RAKSA internal policy, not a Pharos limit): the requested ` +
+        `limit is ${(multipleBps / 10_000).toFixed(2)}x the sizing target ` +
+        `(${required.toString()} gas). The sponsor reserves gasLimit x maxFeePerGas upfront, ` +
+        'so an oversized limit reserves quota this call cannot consume. This is a warning ' +
+        'only: the gas check still passes.'
+      : '';
+
   if (requested < required) {
     const marginNote =
       marginBps > 0
@@ -247,6 +341,7 @@ export async function assessGas(parameters: GasAssessmentParameters): Promise<Ga
         : '';
     return {
       ...base,
+      ...bloatFields,
       verdict: 'INSUFFICIENT',
       estimatedGas: parsed,
       requiredGasWithMargin: required,
@@ -264,6 +359,7 @@ export async function assessGas(parameters: GasAssessmentParameters): Promise<Ga
 
   return {
     ...base,
+    ...bloatFields,
     verdict: 'SUFFICIENT',
     estimatedGas: parsed,
     requiredGasWithMargin: required,
@@ -271,7 +367,8 @@ export async function assessGas(parameters: GasAssessmentParameters): Promise<Ga
     explanation:
       `The requested gas limit ${requested.toString()} covers the node's estimate ` +
       `${required.toString()}${marginNote}. This is an estimate at one block, not a ` +
-      'guarantee of execution.',
+      'guarantee of execution.' +
+      bloatNote,
   };
 }
 

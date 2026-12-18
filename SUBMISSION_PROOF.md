@@ -5,9 +5,11 @@
 - **Attribution Method**: Per-transaction `0x53` envelope, `receipt.gasUsed * effectiveGasPrice`, sender balance delta, and decoded payer logs (independent of shared Vault balance noise).
 - **Baseline commit**: `5f065eb8f992502f836e3ec35d4305a2102b1e63` (`main`, UI frozen)
 - **Evidence commit**: `389620ae2f57d4e002a36dd4930d870b1316f342` (`main`) — the commit that adds `evidence/final/` and this file
-- **Kit verification commit**: the `main` commit titled *"Verify official starter kit v0.20.0 read-only against RAKSA evidence"* (2026-12-18) adds `evidence/kit-v0.20.0/` and this section
+- **Kit verification commit**: `29ace8d` (`main`) — *"Verify official starter kit v0.20.0 read-only against RAKSA evidence"* (2026-12-18) adds `evidence/kit-v0.20.0/` and this section
 - **Official starter kit verified**: `v0.20.0` at commit `9e5d8d65ab04525ca082cc3f1d99bc3fba689e9d` (`main`, clean tree). See §"Official kit v0.20.0 verification" below.
-- **Generated**: 2026-12-17 (kit verification appended 2026-12-18)
+- **Fee-attribution correction**: R18.3 (see §"Fee attribution correction (R18.3)" below). The receipt `payer` field is **not** payment proof.
+- **License status**: `UNLICENSED` in `package.json` — no license has been selected by the project owner (see `LICENSE`).
+- **Generated**: 2026-12-17 (kit verification appended 2026-12-18; R18.3 fee-attribution note appended 2026-12-18)
 
 > **Honest scope.** This file is compiled from artifacts that exist in this
 > repository. It is **not** the output of `./lab proof-pack`, which scans and
@@ -46,6 +48,44 @@
 
 A failed receipt alone cannot answer these questions. The sender balance delta
 can, and it is measured here directly.
+
+### Fee attribution correction (R18.3)
+
+**The receipt `payer` field is not payment proof.** All four `0x53` receipts
+above carry `payer = 0xfa219F1493D5ee63cEbC266327E40F0A299D431B` (the sponsor),
+**including tx C, where the sender actually paid.** The field echoes the payer
+the transaction *declared*; it does not report who was debited.
+
+RAKSA's Receipt Inspector (`GET /api/receipt`) and the CLI `receipt` command
+were corrected accordingly. They now report, separately:
+
+| Field | Meaning |
+| --- | --- |
+| `feeBearer` | `SPONSOR` (sender delta `0`) · `SENDER` (delta exactly `−(gasUsed × effectiveGasPrice)`) · `MIXED_OR_UNEXPLAINED` (any other delta) · `UNVERIFIED` (balance unreadable — an absent observation, never assumed `0`) |
+| `sponsorPayment` | `SPONSOR_QUOTA_RESERVED` (a decoded `QuotaReserved` log) · `SPONSOR_PAYER_REPORTED_UNCONFIRMED` (receipt `payer` only) · `SENDER_PAID_NO_SPONSOR_EVIDENCE` · `CONFLICTING_EVIDENCE` · `UNVERIFIED` |
+| `senderBalance` | The two `eth_getBalance` reads at `blockNumber − 1` and `blockNumber`, and the recomputed delta (never trusted from a caller) |
+| `quotaReservations` | Decoded `QuotaReserved` logs; empty means quota consumption is **unknown**, not zero |
+
+The balance delta is always recomputed from the two reads. Read-only: two
+`eth_getBalance` calls and one `eth_getTransactionReceipt`, all on the allowlist.
+
+### Receipt verification for Challenge 02 (`./lab inspect`, read-only)
+
+The existing Challenge 02 receipt
+`0x7b30dce599051cb7273015b42a2915a22f209c4899056ef872ff93fa0bb1221c` was
+re-verified with the official kit's `./lab inspect` command (read-only; the
+receipt was fetched, nothing was broadcast). The kit's forensics engine accepts
+the receipt and labels the sponsor log `CHALLENGE_QUOTA_RESERVED`; see
+[`evidence/kit-v0.20.0/kit-inspect-existing-receipts.json`](evidence/kit-v0.20.0/kit-inspect-existing-receipts.json).
+
+The distinction that matters: **a vault balance change alone is not final
+proof.** Attribution here rests on three independent signals agreeing — the
+sender balance delta (`0`), the decoded `QuotaReserved` log, and the sponsor's
+per-sender budget change (`−1.5e15` wei) — not on the vault balance alone and
+not on the receipt `payer` field. Where those signals disagree or are
+unreadable, RAKSA reports `CONFLICTING_EVIDENCE` / `UNVERIFIED` / `INCONCLUSIVE`
+rather than guessing between *sponsor declined*, *sponsor approved but target
+reverted*, *sender paid*, and *sponsor paid*.
 
 ---
 

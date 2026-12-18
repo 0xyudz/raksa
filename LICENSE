@@ -7,18 +7,21 @@ this repository.
 This file is a deliberate placeholder. It is **not** a license, and it grants no
 rights to use, copy, modify, or distribute the software.
 
-Discrepancy to resolve
-----------------------
+Discrepancy resolved (R18.3)
+---------------------------
 
-`package.json` currently contains:
+Earlier revisions of `package.json` declared:
 
     "author": "RAKSA Team"
     "license": "MIT"
 
-Those values were present before this revision and are **not** authoritative:
-no MIT license text existed in the repository, the copyright holder named by
-`"RAKSA Team"` has not been confirmed as the owner, and a `package.json` field
-alone is not a grant of rights.
+That was **not** authoritative: no MIT license text ever existed in the
+repository, the copyright holder named by `"RAKSA Team"` has not been confirmed
+as the owner, and a `package.json` field alone is not a grant of rights.
+
+`package.json` (and the root entry of `package-lock.json`) now declares
+`"license": "UNLICENSED"`, which is the npm convention for "no licence
+granted". This is a statement of the current status, not a licence choice.
 
 Required decision from the project owner
 ----------------------------------------
@@ -30,9 +33,9 @@ The project owner must decide, in writing:
 
 Until that decision is made:
 
-- do not rely on the `package.json` `license` field as a license grant;
+- do not rely on any `package.json` field as a license grant;
 - do not redistribute this software as if it were licensed; and
 - replace this file with the chosen license text and update `package.json`
-  consistently.
+  (and the lockfile root entry) consistently.
 
 This placeholder intentionally does not invent a license or a copyright holder.

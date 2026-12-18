@@ -25,7 +25,7 @@ explicit `--broadcast` flag. See [`EXECUTION_GUIDE.md`](EXECUTION_GUIDE.md).
 | Item | State |
 | --- | --- |
 | Type-check / build | ✅ passing (`tsc --noEmit` and `tsc` both exit 0) |
-| Local regression suite | ✅ **1,490/1,490 passing, 0 fail** across **45 test files, 0 unreachable** |
+| Local regression suite | ✅ **1,598/1,598 passing, 0 fail** across **51 test files, 0 unreachable** |
 | Live Atlantic RPC validation | ✅ 7/7 checks passing (see `reports/R16.0/LIVE_NETWORK_EVIDENCE.md`) |
 | Production signing path | ✅ implemented (`application/challenge-wallets/signer.ts`) — contract-payer path, offline |
 | Submission transport | ✅ implemented (`application/pharos-0x53/transports/rpc-submission-transport.ts`) — one write method, no auto-retry |
@@ -53,13 +53,15 @@ repository root, and the full package under
 `README.md`. Note that `reports/` is gitignored, so that directory is present in
 the working tree but not in Git history.
 
-The build identifies itself as revision `R14.0` and reports
-`liveNetworkVerified: false` in `BUILD_INFO`. That flag describes the SDK's own
-submission boundary, which performs no network I/O by design; it is not a
-statement that Atlantic connectivity is unverified. Live read-only connectivity,
-chain identity and contract deployment are verified in
-`reports/R16.0/LIVE_NETWORK_EVIDENCE.md`. Treat every "APPROVED" as a local
-verdict about one pinned snapshot, not as a promise about the chain.
+The build identifies itself as revision `R18.2` and reports
+`liveNetworkVerified: true` in `BUILD_INFO`. That flag describes verification
+against live Atlantic RPC (the live preflight path was exercised against the
+real endpoint, and the recorded transactions were receipt-verified); it is not a
+statement that the SDK's own submission boundary performs network I/O — that
+boundary performs none by design. Live read-only connectivity, chain identity
+and contract deployment are recorded in `reports/R16.0/LIVE_NETWORK_EVIDENCE.md`.
+Treat every "APPROVED" as a local verdict about one pinned snapshot, not as a
+promise about the chain.
 
 **Honest positioning.** RAKSA is not category-novel: ERC-4337 paymasters,
 Tenderly/Blowfish simulation, and Pimlico/Biconomy/Gelato sponsorship
@@ -115,8 +117,9 @@ methods the route *actually issued*, not against a comment.
 
 - Node.js 20 or newer (the suite is exercised on Node 24; `.nvmrc` pins `24`
   for version managers, and `package.json` declares `engines.node >=20.0.0`).
-- npm (the lockfile is version 3; no `packageManager` pin is enforced, so any
-  npm that reads lockfile v3 works — verified with npm 11.16.0).
+- npm (the lockfile is version 3; `package.json` declares `packageManager:
+  npm@11.16.0` for Corepack users — verified with npm 11.16.0, and any npm that
+  reads lockfile v3 works).
 
 No other runtime dependency is added: the package depends on `viem` only.
 
@@ -135,13 +138,13 @@ npm run lint       # tsc --noEmit
 exactly the locked tree (verified in R14 from a directory containing only
 `package.json` + `package-lock.json` — 16 packages, `viem 2.58.10`). `npm install`
 is also supported and reuses the same lockfile. A clean `tsc` build is
-byte-identical across runs (432 emitted files, verified in R14).
+byte-identical across runs (464 emitted files, verified by hashing `dist/`
+across two consecutive builds).
 
-`npm test` runs the subset enumerated in the integrity-pinned `test` script. The
-full regression suite is a superset and includes the R13.x guard suites, the
-unified pipeline suite, package-consumer tests, and the web/ops suites. The exact
-command and the current measured pass counts are recorded in
-`reports/R18.2/VERIFICATION.md`.
+`npm test` runs the frozen `test` script's eleven explicit entry points; those
+eleven side-load every other suite from `src/index.test.ts`, so the command
+executes the **whole** regression suite — all 51 test files, 1,598 tests, 0
+unreachable. The measured counts are recorded in `reports/R18.2/VERIFICATION.md`.
 
 Note: `package.json` is integrity-pinned and its `test` script enumerates eleven
 explicit `dist` paths, so a new suite cannot be named there. New suites are
@@ -313,8 +316,10 @@ SUBMISSION_PROOF.md            organizer-required boundary & fee attribution pro
 ## License
 
 No license has been selected by the project owner. See [`LICENSE`](LICENSE).
-`package.json` currently contains a `license` field, but that field is not a
-grant of rights and must be confirmed by the owner before redistribution.
+`package.json` (and the root entry of `package-lock.json`) declares
+`"license": "UNLICENSED"`, the npm convention for "no licence granted" — it is a
+statement of the current status, not a licence choice, and grants no rights.
+The owner must still choose a license and a copyright holder line.
 
 ---
 
@@ -354,3 +359,17 @@ grant of rights and must be confirmed by the owner before redistribution.
   persisted to disk or to browser storage. This is deliberate — an on-disk log of
   evaluated envelopes is a record of signed transactions, and RAKSA does not
   create one without an explicit owner decision.
+- **The receipt `payer` field is not payment proof.** All four recorded `0x53`
+  receipts carry the sponsor's address in `payer` — including wallet C's, where
+  the sender actually paid. RAKSA therefore derives the fee bearer from the
+  sender's balance delta across the receipt block (`eth_getBalance` at
+  `blockNumber − 1` and `blockNumber`, recomputed, never trusted from a caller)
+  and reports `feeBearer` (`SPONSOR` | `SENDER` | `MIXED_OR_UNEXPLAINED` |
+  `UNVERIFIED`) and `sponsorPayment` (`SPONSOR_QUOTA_RESERVED` |
+  `SPONSOR_PAYER_REPORTED_UNCONFIRMED` | `SENDER_PAID_NO_SPONSOR_EVIDENCE` |
+  `CONFLICTING_EVIDENCE` | `UNVERIFIED`) separately. A vault balance change
+  alone is not final proof, and an unreadable balance is `UNVERIFIED` rather
+  than assumed zero. See [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md).
+- **No official Pharos source specifies a maximum gas limit.** RAKSA's
+  gas-limit bloat warning (above 2× the documented sizing target) is labelled
+  `RAKSA_INTERNAL_POLICY` and never changes the gas verdict.

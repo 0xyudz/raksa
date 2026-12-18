@@ -4,8 +4,10 @@ RAKSA is a local preflight tool for Pharos Atlantic sponsored transactions
 (type `0x53`). This document states the threat model, the guarantees the code
 enforces, and the limitations you must not mistake for guarantees.
 
-It does not claim that the product is production-ready. Live network validation
-has not been performed. See `reports/R14.0/REMAINING_BLOCKERS.md`.
+It does not claim that the product is production-ready. Live read-only
+validation against Pharos Atlantic has been performed and is recorded in
+`reports/R16.0/LIVE_NETWORK_EVIDENCE.md` and `reports/R18.1/ONCHAIN_EVIDENCE.md`;
+that is not a security audit. See `reports/R14.0/REMAINING_BLOCKERS.md`.
 
 ---
 
@@ -16,7 +18,7 @@ owner's established private channel. Do not open a public issue, and do not
 include key material, seeds, or live credentials in any report.
 
 If you are unsure whether something is a vulnerability, report it privately and
-describe the behaviour you observed. Include the revision (`R14.0`), the exact
+describe the behaviour you observed. Include the revision (`R18.2`), the exact
 input shape (redact secrets), and whether any network access occurred.
 
 ---

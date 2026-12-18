@@ -5,6 +5,22 @@
   "engines": {
     "node": ">=20.0.0"
   },
+  "packageManager": "npm@11.16.0",
+  "files": [
+    "dist",
+    "public",
+    "docs",
+    "examples",
+    "evidence",
+    "README.md",
+    "LICENSE",
+    "SECURITY.md",
+    "CONTRIBUTING.md",
+    "EXECUTION_GUIDE.md",
+    "SUBMISSION_PROOF.md",
+    "CHANGELOG.md",
+    "tsconfig.json"
+  ],
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -40,7 +56,7 @@
     "build": "tsc",
     "test": "node --test dist/index.test.js dist/application/application.test.js dist/application/sponsor-service.test.js dist/application/pharos-client.test.js dist/application/native-sponsored-transaction/protocol.test.js dist/application/native-sponsored-transaction/validation.test.js dist/application/native-sponsored-transaction/encoding/rlp-primitives.test.js dist/application/native-sponsored-transaction/encoding/envelope.test.js dist/application/native-sponsored-transaction/digests.test.js dist/application/native-sponsored-transaction/recovery.test.js dist/application/native-sponsored-transaction/signing.test.js",
     "dev": "tsc --watch",
-    "clean": "rm -rf dist",
+    "clean": "node scripts/clean.mjs",
     "lint": "tsc --noEmit"
   },
   "keywords": [
@@ -50,7 +66,7 @@
     "web3"
   ],
   "author": "RAKSA Team",
-  "license": "MIT",
+  "license": "UNLICENSED",
   "dependencies": {
     "viem": "^2.0.0"
   },

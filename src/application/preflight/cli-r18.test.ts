@@ -437,6 +437,137 @@ test('R18 C-10b a null receipt is reported as NOT_FOUND, never as failure', asyn
   assert.equal(code, EXIT_INCONCLUSIVE, 'absence of evidence is INCONCLUSIVE, not a decision');
 });
 
+/* ── R18.3: CLI fee attribution parity with the web Receipt Inspector ───── */
+
+/** A receipt lookup plus chosen balances for the two blocks around it. */
+function receiptWithBalancesRpc(
+  result: Record<string, unknown> | null,
+  balances: Readonly<Record<string, string>> | 'throw',
+): { rpc: EthCallRpc; methods: string[] } {
+  const methods: string[] = [];
+  const refuse = async (): Promise<never> => {
+    throw new Error('not used by the receipt command');
+  };
+  const rpc = {
+    ethCall: refuse,
+    getCode: refuse,
+    getBlockByNumber: refuse,
+    getBlockNumber: refuse,
+    getTransactionReceipt: async () => {
+      methods.push('eth_getTransactionReceipt');
+      return result;
+    },
+    getBalance: async (_address: string, tag: string) => {
+      methods.push('eth_getBalance');
+      if (balances === 'throw') throw new Error('historical state unavailable');
+      const value = balances[tag];
+      if (value === undefined) throw new Error('no balance for tag');
+      return value;
+    },
+  } as unknown as EthCallRpc;
+  return { rpc, methods };
+}
+
+test('R18.3 C-10f tx C shape: receipt names the sponsor as payer, balance delta proves the SENDER paid', async () => {
+  /*
+   * Recorded tx C (0xb3b00898…, block 34,421,140): `payer = 0xfa219f…` on the
+   * receipt, no QuotaReserved log, and the sender's balance fell by exactly
+   * 28,612 × 1 gwei. The CLI must report SENDER_PAID, not a sponsor payment.
+   */
+  const hash = '0x' + 'ee'.repeat(32);
+  const fee = 28_612n * 1_000_000_000n;
+  const before = 20_000_000_000_000_000n;
+  const nodeReceipt = {
+    transactionHash: hash,
+    blockNumber: '0x20d2714',
+    blockHash: '0x' + 'cd'.repeat(32),
+    status: '0x0',
+    gasUsed: '0x6fc4',
+    cumulativeGasUsed: '0x6fc4',
+    effectiveGasPrice: '0x3b9aca00',
+    gasLimit: '0x249f0',
+    from: '0xee860b6c3bc592459f3566dfbcc376cc057330bc',
+    to: '0x8c8bd92385a2945b1c9dc3e6e33b4b24e09c0983',
+    payer: '0xfa219f1493d5ee63cebc266327e40f0a299d431b',
+    type: '0x53',
+    logs: [],
+  };
+
+  const { rpc, methods } = receiptWithBalancesRpc(nodeReceipt, {
+    '0x20d2713': `0x${before.toString(16)}`,
+    '0x20d2714': `0x${(before - fee).toString(16)}`,
+  });
+
+  const { result: code, stdout } = await capture(() =>
+    runPreflightCli(['receipt', '--tx-hash', hash, '--json'], {
+      rpcFactory: () => rpc,
+    }),
+  );
+
+  const parsed = JSON.parse(stdout) as {
+    analysis: {
+      payer: string | null;
+      feeBearer: string;
+      sponsorPayment: string;
+      senderBalance: { deltaWei: string };
+      quotaReservations: unknown[];
+    };
+  };
+
+  assert.equal(parsed.analysis.payer?.toLowerCase(), '0xfa219f1493d5ee63cebc266327e40f0a299d431b');
+  assert.equal(parsed.analysis.feeBearer, 'SENDER');
+  assert.equal(parsed.analysis.sponsorPayment, 'SENDER_PAID_NO_SPONSOR_EVIDENCE');
+  assert.equal(parsed.analysis.senderBalance.deltaWei, (-fee).toString());
+  assert.equal(parsed.analysis.quotaReservations.length, 0);
+  assert.equal(code, EXIT_APPROVED);
+
+  /* Only the read-only allowlist was touched: one receipt read + two balance reads. */
+  assert.deepEqual(
+    [...new Set(methods)].sort(),
+    ['eth_getBalance', 'eth_getTransactionReceipt'],
+  );
+});
+
+test('R18.3 C-10g an unreadable balance leaves the CLI fee bearer UNVERIFIED, never sponsor', async () => {
+  const hash = '0x' + 'ee'.repeat(32);
+  const nodeReceipt = {
+    transactionHash: hash,
+    blockNumber: '0x20d2714',
+    blockHash: '0x' + 'cd'.repeat(32),
+    status: '0x0',
+    gasUsed: '0x6fc4',
+    cumulativeGasUsed: '0x6fc4',
+    effectiveGasPrice: '0x3b9aca00',
+    gasLimit: '0x249f0',
+    from: '0xee860b6c3bc592459f3566dfbcc376cc057330bc',
+    to: '0x8c8bd92385a2945b1c9dc3e6e33b4b24e09c0983',
+    payer: '0xfa219f1493d5ee63cebc266327e40f0a299d431b',
+    type: '0x53',
+    logs: [],
+  };
+
+  const { rpc } = receiptWithBalancesRpc(nodeReceipt, 'throw');
+
+  const { result: code, stdout } = await capture(() =>
+    runPreflightCli(['receipt', '--tx-hash', hash, '--json'], {
+      rpcFactory: () => rpc,
+    }),
+  );
+
+  const parsed = JSON.parse(stdout) as {
+    analysis: {
+      feeBearer: string;
+      sponsorPayment: string;
+      senderBalance: unknown;
+    };
+  };
+
+  assert.equal(parsed.analysis.feeBearer, 'UNVERIFIED');
+  assert.equal(parsed.analysis.sponsorPayment, 'SPONSOR_PAYER_REPORTED_UNCONFIRMED');
+  assert.equal(parsed.analysis.senderBalance, null);
+  assert.equal(code, EXIT_APPROVED);
+});
+
 test('R18 C-10c a transport that cannot read receipts is reported, not faked', async () => {
   const hash = '0x' + 'ee'.repeat(32);
 

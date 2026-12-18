@@ -989,3 +989,209 @@ test('PE-LIVE-3: draft and receipt routes issue only allowlisted reads', async (
     );
   }
 });
+
+/* ════════════════════════════════════════════════════════════════════════
+ * R18.3: fee attribution over HTTP rests on the sender balance delta
+ * ════════════════════════════════════════════════════════════════════════ */
+
+const SPONSOR = '0xfa219f1493d5ee63cebc266327e40f0a299d431b';
+const QUOTA_TOPIC0 =
+  '0x4efe7c07b1c032b2c32c584cfba83ea44201aebdfc312825258a9961cceba599';
+const TXC_HASH = `0x${'c3'.repeat(32)}`;
+
+/**
+ * A transport that serves ONE receipt and returns chosen balances for the two
+ * blocks around it. `balances` maps block tag → hex quantity; a missing tag
+ * makes `eth_getBalance` throw, which is how a pruned/limited node behaves.
+ */
+function receiptRpc(options: {
+  readonly receipt: Record<string, unknown>;
+  readonly balances?: Readonly<Record<string, string>>;
+  readonly balanceThrows?: boolean;
+}): { rpc: EthCallRpc; methods: Array<{ method: string }> } {
+  const methods: Array<{ method: string }> = [];
+  const base = healthyRpc().rpc;
+  const rpc = {
+    ...base,
+    getBalance: async (_address: string, tag: string) => {
+      methods.push({ method: 'eth_getBalance' });
+      if (options.balanceThrows === true) {
+        throw new ReadOnlyRpcError('TIMEOUT', 'eth_getBalance timed out');
+      }
+      const value = options.balances?.[tag];
+      if (value === undefined) {
+        throw new ReadOnlyRpcError('RPC_ERROR', 'missing historical state');
+      }
+      return value;
+    },
+    getTransactionReceipt: async (hash: string) => {
+      methods.push({ method: 'eth_getTransactionReceipt' });
+      return hash.toLowerCase() === String(options.receipt['transactionHash']).toLowerCase()
+        ? options.receipt
+        : null;
+    },
+  } as EthCallRpc;
+  return { rpc, methods };
+}
+
+test('R18.3 PE-LIVE-4 tx C shape: receipt names the sponsor, balance delta proves the sender paid', async () => {
+  /*
+   * Recorded tx C (0xb3b00898…, block 34421140): the receipt carries
+   * `payer = 0xfa219f…`, no QuotaReserved log, and the sender's balance fell by
+   * exactly 28,612 × 1 gwei. The route must report SENDER_PAID — not sponsor.
+   */
+  const fee = 28_612n * 1_000_000_000n;
+  const before = 20_000_000_000_000_000n;
+  const { rpc, methods } = receiptRpc({
+    receipt: {
+      transactionHash: TXC_HASH,
+      blockNumber: '0x20d2714',
+      blockHash: BLOCK_HASH,
+      gasUsed: '0x6fc4',
+      cumulativeGasUsed: '0x6fc4',
+      logs: [],
+      status: '0x0',
+      from: DRAFT_FROM,
+      value: '0x0',
+      effectiveGasPrice: '0x3b9aca00',
+      gasLimit: '0x249f0',
+      to: REFERENCE_APP,
+      transactionIndex: '0x0',
+      type: '0x53',
+      payer: SPONSOR,
+    },
+    balances: {
+      '0x20d2713': `0x${before.toString(16)}`,
+      '0x20d2714': `0x${(before - fee).toString(16)}`,
+    },
+  });
+
+  const running = await listen({ livePreflight: true, liveRpcFactory: () => rpc });
+  try {
+    const { status, body } = await get(running.baseUrl, `/api/receipt?hash=${TXC_HASH}`);
+    assert.equal(status, 200);
+    assert.equal(body.found, true);
+
+    const summary = body.summary;
+    assert.equal(summary.execution, 'FAILED');
+    assert.equal(summary.payer?.toLowerCase(), SPONSOR, 'the receipt DOES name the sponsor');
+    assert.equal(summary.feeBearer, 'SENDER', 'the balance delta proves the sender paid');
+    assert.equal(summary.sponsorPayment, 'SENDER_PAID_NO_SPONSOR_EVIDENCE');
+    assert.equal(summary.senderBalance.deltaWei, (-fee).toString());
+    assert.equal(summary.quotaReservations.length, 0);
+  } finally {
+    await running.close();
+  }
+
+  for (const entry of methods) {
+    assert.ok(READ_ONLY_METHODS.has(entry.method), `${entry.method} must be read-only`);
+  }
+});
+
+test('R18.3 PE-LIVE-5 a QuotaReserved receipt with an unchanged sender balance is SPONSOR', async () => {
+  /*
+   * Recorded Challenge 02 shape: status 0x0, one QuotaReserved log reserving
+   * 1.5e15, sender balance unchanged across the block.
+   */
+  const before = 20_000_000_000_000_000n;
+  const reserved = 1_500_000_000_000_000n;
+  const remaining = 17_000_000_000_000_000n;
+  const word = (v: bigint): string => v.toString(16).padStart(64, '0');
+
+  const { rpc } = receiptRpc({
+    receipt: {
+      transactionHash: RECEIPT_HASH,
+      blockNumber: '0x20d5dca',
+      blockHash: BLOCK_HASH,
+      gasUsed: '0x85b9',
+      cumulativeGasUsed: '0x85b9',
+      logs: [
+        {
+          address: SPONSOR,
+          topics: [
+            QUOTA_TOPIC0,
+            `0x${'00'.repeat(12)}${DRAFT_FROM.slice(2)}`,
+            `0x${word(2n)}`,
+          ],
+          data: `0x${word(reserved)}${word(remaining)}`,
+          blockNumber: '0x20d5dca',
+          transactionHash: RECEIPT_HASH,
+          logIndex: '0x0',
+          blockHash: BLOCK_HASH,
+          transactionIndex: '0x0',
+          removed: false,
+        },
+      ],
+      status: '0x0',
+      from: DRAFT_FROM,
+      value: '0x0',
+      effectiveGasPrice: '0x3b9aca00',
+      gasLimit: '0x249f0',
+      to: REFERENCE_APP,
+      transactionIndex: '0x0',
+      type: '0x53',
+      payer: SPONSOR,
+    },
+    balances: {
+      '0x20d5dc9': `0x${before.toString(16)}`,
+      '0x20d5dca': `0x${before.toString(16)}`,
+    },
+  });
+
+  const running = await listen({ livePreflight: true, liveRpcFactory: () => rpc });
+  try {
+    const { body } = await get(running.baseUrl, `/api/receipt?hash=${RECEIPT_HASH}`);
+    const summary = body.summary;
+    assert.equal(summary.execution, 'FAILED');
+    assert.equal(summary.feeBearer, 'SPONSOR');
+    assert.equal(summary.sponsorPayment, 'SPONSOR_QUOTA_RESERVED');
+    assert.equal(summary.quotaReservations.length, 1);
+    assert.equal(summary.quotaReservations[0].reservedWei, reserved.toString());
+    assert.equal(summary.quotaReservations[0].remainingWei, remaining.toString());
+  } finally {
+    await running.close();
+  }
+});
+
+test('R18.3 PE-LIVE-6 an unreadable sender balance leaves the fee bearer UNVERIFIED', async () => {
+  /*
+   * When the node cannot serve historical balances, the receipt still names the
+   * sponsor as payer. The route must NOT fall back to that field as proof.
+   */
+  const { rpc } = receiptRpc({
+    receipt: {
+      transactionHash: TXC_HASH,
+      blockNumber: '0x20d2714',
+      blockHash: BLOCK_HASH,
+      gasUsed: '0x6fc4',
+      cumulativeGasUsed: '0x6fc4',
+      logs: [],
+      status: '0x0',
+      from: DRAFT_FROM,
+      value: '0x0',
+      effectiveGasPrice: '0x3b9aca00',
+      gasLimit: '0x249f0',
+      to: REFERENCE_APP,
+      transactionIndex: '0x0',
+      type: '0x53',
+      payer: SPONSOR,
+    },
+    balanceThrows: true,
+  });
+
+  const running = await listen({ livePreflight: true, liveRpcFactory: () => rpc });
+  try {
+    const { status, body } = await get(running.baseUrl, `/api/receipt?hash=${TXC_HASH}`);
+    assert.equal(status, 200);
+    const summary = body.summary;
+    assert.equal(summary.feeBearer, 'UNVERIFIED');
+    assert.equal(summary.sponsorPayment, 'SPONSOR_PAYER_REPORTED_UNCONFIRMED');
+    assert.equal(summary.senderBalance, null);
+    assert.ok(
+      summary.limitations.some((l: string) => l.includes('absent observation, not a zero delta')),
+      'an unread balance must be reported as unread',
+    );
+  } finally {
+    await running.close();
+  }
+});

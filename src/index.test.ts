@@ -66,6 +66,13 @@ import './application/native-transfer-draft.test.js';
 import './application/receipt-summary.test.js';
 
 /*
+ * R18.3: target revert detection and reason decoding (Track 2 capability #1).
+ * Same side-effect-only registration mechanism: `package.json`'s `test` script
+ * enumerates explicit paths and is integrity-pinned.
+ */
+import './application/preflight/capabilities/simulation.test.js';
+
+/*
  * R13.1: the SDK evidence contract suite. Same side-effect-only registration
  * mechanism, for the same reason: `package.json` is frozen and its `test` script
  * enumerates explicit paths, so a new file cannot be named there.

@@ -3383,6 +3383,9 @@
           ['requiredGasWithMargin', gas.requiredGasWithMargin === null || gas.requiredGasWithMargin === undefined ? nullNote('null — no requirement can be computed without an estimate') : `<span class="mono">${fmtInt(gas.requiredGasWithMargin)}</span> <span class="muted xsmall">gas</span>`],
           ['safetyMarginBps', gas.safetyMarginBps === undefined || gas.safetyMarginBps === null ? '—' : `<span class="mono">${esc(String(gas.safetyMarginBps))}</span>`],
           ['failureKind', gas.failureKind === null || gas.failureKind === undefined ? nullNote('null — no failure kind') : `<span class="mono">${esc(String(gas.failureKind))}</span>`],
+          ['gasLimitBloat', gas.gasLimitBloat === undefined || gas.gasLimitBloat === null ? nullNote('not assessed') : gas.gasLimitBloat === 'BLOATED' ? chip('BLOATED (internal warning)', 'warn') : gas.gasLimitBloat === 'WITHIN_INTERNAL_THRESHOLD' ? chip('within internal threshold', 'good') : chip('NOT ASSESSED', 'warn')],
+          ['gasLimitMultipleBps', gas.gasLimitMultipleBps === null || gas.gasLimitMultipleBps === undefined ? nullNote('null — no requirement to compare against') : `<span class="mono">${esc(String(gas.gasLimitMultipleBps))}</span> <span class="muted xsmall">&middot; ${esc((Number(gas.gasLimitMultipleBps) / 10000).toFixed(2))}× the sizing target</span>`],
+          ['bloatThresholdBps', gas.bloatThresholdBps === undefined || gas.bloatThresholdBps === null ? '—' : `<span class="mono">${esc(String(gas.bloatThresholdBps))}</span> <span class="muted xsmall">&middot; ${esc(dash(gas.bloatThresholdProvenance))}</span>`],
           ['explanation', esc(dash(gas.explanation))],
         ]
       : null;
@@ -3396,6 +3399,7 @@
           ['blockTag', sim.blockTag ? `<span class="mono">${esc(sim.blockTag)}</span>` : '—'],
           ['returnData', sim.returnData === null || sim.returnData === undefined ? nullNote('null — no return data (call reverted or was not executed)') : `<span class="mono break">${esc(String(sim.returnData))}</span>`],
           ['failureKind', sim.failureKind === null || sim.failureKind === undefined ? nullNote('null — no failure kind') : `<span class="mono">${esc(String(sim.failureKind))}</span>`],
+          ['revertReason', isObj(sim.revertReason) ? `${esc(dash(sim.revertReason.summary))}${sim.revertReason.selector ? ` <span class="mono">${esc(String(sim.revertReason.selector))}</span>` : ''}` : nullNote('null — the call did not revert, or the node supplied no payload')],
           ['explanation', esc(dash(sim.explanation))],
         ]
       : null;
@@ -3810,11 +3814,23 @@
     const s = result.summary;
     const executionChip = s.execution === 'SUCCEEDED' ? chip('SUCCEEDED', 'good') : chip('FAILED (included)', 'bad');
     const paymentChip =
-      s.sponsorPayment === 'SPONSOR_PAYER_REPORTED'
-        ? chip('SPONSOR PAYER REPORTED', 'good')
-        : s.sponsorPayment === 'SPONSOR_QUOTA_RESERVED'
-          ? chip('SPONSOR QUOTA RESERVED', 'info')
-          : chip('PAYMENT UNVERIFIED', 'warn');
+      s.sponsorPayment === 'SPONSOR_QUOTA_RESERVED'
+        ? chip('SPONSOR QUOTA RESERVED', 'info')
+        : s.sponsorPayment === 'SPONSOR_PAYER_REPORTED_UNCONFIRMED'
+          ? chip('PAYER REPORTED — UNCONFIRMED', 'warn')
+          : s.sponsorPayment === 'SENDER_PAID_NO_SPONSOR_EVIDENCE'
+            ? chip('SENDER PAID — NO SPONSOR EVIDENCE', 'warn')
+            : s.sponsorPayment === 'CONFLICTING_EVIDENCE'
+              ? chip('CONFLICTING EVIDENCE', 'bad')
+              : chip('PAYMENT UNVERIFIED', 'warn');
+    const bearerChip =
+      s.feeBearer === 'SPONSOR'
+        ? chip('FEE BEARER: SPONSOR (balance delta)', 'info')
+        : s.feeBearer === 'SENDER'
+          ? chip('FEE BEARER: SENDER (balance delta)', 'warn')
+          : s.feeBearer === 'MIXED_OR_UNEXPLAINED'
+            ? chip('FEE BEARER: MIXED / UNEXPLAINED', 'bad')
+            : chip('FEE BEARER UNVERIFIED', 'warn');
     const quotaHtml = Array.isArray(s.quotaReservations) && s.quotaReservations.length
       ? '<ul class="list-clean mt-sm">' +
         s.quotaReservations
@@ -3828,9 +3844,17 @@
     const limitations = Array.isArray(s.limitations) && s.limitations.length
       ? '<ul class="list-clean mt-sm">' + s.limitations.map((l) => `<li>${esc(l)}</li>`).join('') + '</ul>'
       : '';
+    const balance = isObj(s.senderBalance) ? s.senderBalance : null;
+    const balanceRows = balance
+      ? [
+          ['Sender balance before block', `<span class="mono">${esc(fmtInt(balance.balanceBeforeWei))}</span> wei <span class="muted xsmall">(block ${esc(dash(balance.blockNumberBefore))})</span>`],
+          ['Sender balance after block', `<span class="mono">${esc(fmtInt(balance.balanceAfterWei))}</span> wei <span class="muted xsmall">(block ${esc(dash(balance.blockNumberAfter))})</span>`],
+          ['Sender balance delta', `<span class="mono">${esc(String(balance.deltaWei))}</span> wei`],
+        ]
+      : null;
     return (
       '<div class="receipt-summary">' +
-      `<div class="row">${executionChip}${paymentChip}<span class="mono break muted">${esc(dash(s.transactionHash))}</span></div>` +
+      `<div class="row">${executionChip}${paymentChip}${bearerChip}<span class="mono break muted">${esc(dash(s.transactionHash))}</span></div>` +
       '<div class="mt">' +
       kvHtml([
         ['Execution', `${esc(dash(s.execution))} — included in block <span class="mono">${esc(fmtInt(s.blockNumber))}</span>`],
@@ -3840,9 +3864,13 @@
         ['Sender', `<span class="mono break">${esc(dash(s.from))}</span>`],
         ['Recipient', s.to ? `<span class="mono break">${esc(s.to)}</span>` : '<span class="muted">contract creation</span>'],
         ['Value transferred', `<span class="mono">${esc(fmtInt(s.valueWei))}</span> wei`],
-        ['Reported payer', s.payer ? `<span class="mono break">${esc(s.payer)}</span>` : '<span class="muted">not reported on the receipt</span>'],
+        ['Reported payer', s.payer ? `<span class="mono break">${esc(s.payer)}</span> <span class="muted xsmall">— the payer the transaction declared, not proof of payment</span>` : '<span class="muted">not reported on the receipt</span>'],
       ]) +
       '</div>' +
+      (balanceRows
+        ? '<div class="mt">' + kvHtml(balanceRows) + '</div>'
+        : '<p class="xsmall muted mt-sm">No sender balance observation was read across this block, so who bore the fee is UNVERIFIED (an absent observation, not a zero delta).</p>') +
+      `<p class="small mt">${esc(dash(s.feeBearerDetail))}</p>` +
       `<p class="small mt">${esc(dash(s.sponsorPaymentDetail))}</p>` +
       quotaHtml +
       limitations +

@@ -106,6 +106,7 @@ import {
 import type { PayerKind } from '../contract-payer.js';
 import type { NativeSponsoredTransactionUnsigned } from '../native-sponsored-transaction/index.js';
 import { parseRawReceipt } from '../receipt-parser.js';
+import { summarizeReceipt, type SenderBalanceObservation } from '../receipt-summary.js';
 import {
   calculateActualFee,
   didRevert,
@@ -186,7 +187,7 @@ preflight options:
   --sponsor-role <role>       faucet | challenge | targeted (default challenge)
   --sponsor <address>         Explicit sponsor address, checked against the role
   --rpc-url <url>             Default: the configured Atlantic endpoint
-  --safety-margin-bps <n>     Optional gas safety margin (default 0)
+  --safety-margin-bps <n>     Optional gas safety margin (default 2000)
   --json                      Emit machine-readable JSON
 
 sign options:
@@ -1118,6 +1119,50 @@ async function runReceiptCommand(
   const outOfGas = ranOutOfGas(r);
   const fee = calculateActualFee(r);
 
+  /*
+   * R18.3: who actually paid?
+   *
+   * The receipt's `payer` field echoes the payer the transaction DECLARED; on
+   * recorded tx C it names the sponsor while the sender's balance fell by the
+   * whole fee. So the fee bearer is derived from the sender balance delta
+   * across the receipt's block — two `eth_getBalance` reads, pure reads on the
+   * allowlist. When the transport cannot read balances (or the read fails) the
+   * fee bearer is UNVERIFIED with the reason, never assumed from `payer`.
+   */
+  let senderBalance: SenderBalanceObservation | null = null;
+  let senderBalanceFailure: string | null = null;
+  if (typeof rpc.getBalance === 'function' && r.blockNumber > 0n) {
+    try {
+      const beforeTag = `0x${(r.blockNumber - 1n).toString(16)}`;
+      const afterTag = `0x${r.blockNumber.toString(16)}`;
+      const beforeRaw = await rpc.getBalance(r.from, beforeTag);
+      const afterRaw = await rpc.getBalance(r.from, afterTag);
+      const before = BigInt(beforeRaw);
+      const after = BigInt(afterRaw);
+      senderBalance = {
+        address: r.from,
+        blockNumberBefore: (r.blockNumber - 1n).toString(),
+        blockNumberAfter: r.blockNumber.toString(),
+        balanceBeforeWei: before.toString(),
+        balanceAfterWei: after.toString(),
+        deltaWei: (after - before).toString(),
+      };
+    } catch (error) {
+      senderBalanceFailure =
+        error instanceof Error ? error.message : 'the sender balance read failed';
+    }
+  } else {
+    senderBalanceFailure =
+      typeof rpc.getBalance !== 'function'
+        ? 'this transport has no eth_getBalance'
+        : 'the receipt is in genesis; there is no prior block to read';
+  }
+
+  const summary = summarizeReceipt(r, typeof receipt['type'] === 'string' ? receipt['type'] : null, {
+    senderBalance,
+    senderBalanceFailure,
+  });
+
   if (json) {
     console.log(
       JSON.stringify(
@@ -1135,6 +1180,9 @@ async function runReceiptCommand(
             /*
              * R18.1: the receipt DOES carry the 0x53 payer on this chain, so it
              * is reported from the receipt rather than forced to null.
+             *
+             * R18.3: the field is reported, but it is NOT payment proof — see
+             * `sponsorPayment` and `feeBearer` below.
              */
             payer: r.payer ?? null,
             payerSource:
@@ -1142,6 +1190,13 @@ async function runReceiptCommand(
                 ? 'not reported'
                 : 'node-reported receipt field',
             revertReason: r.revertReason ?? null,
+            /* R18.3 fee attribution, derived from the sender balance delta. */
+            feeBearer: summary.feeBearer,
+            feeBearerDetail: summary.feeBearerDetail,
+            sponsorPayment: summary.sponsorPayment,
+            sponsorPaymentDetail: summary.sponsorPaymentDetail,
+            senderBalance: summary.senderBalance,
+            quotaReservations: summary.quotaReservations,
           },
         },
         null,
@@ -1160,11 +1215,19 @@ async function runReceiptCommand(
     console.log(`To               : ${r.to ?? '(contract creation)'}`);
     console.log(`Out of gas       : ${outOfGas ? 'yes (gasUsed == gasLimit, reverted)' : 'no'}`);
     console.log(`Revert reason    : ${r.revertReason ?? '(not reported by the node)'}`);
+    console.log(`Reported payer   : ${r.payer ?? '(not reported by the node)'}`);
+    console.log(`Fee bearer       : ${summary.feeBearer}`);
+    console.log(`  ${summary.feeBearerDetail}`);
+    console.log(`Sponsor payment  : ${summary.sponsorPayment}`);
+    console.log(`  ${summary.sponsorPaymentDetail}`);
+    console.log(
+      `Quota logs       : ${summary.quotaReservations.length === 0 ? 'none decoded (quota consumption unknown, not zero)' : `${summary.quotaReservations.length} QuotaReserved log(s)`}`,
+    );
     console.log('');
     console.log(
       succeeded
         ? 'The transaction executed successfully. This says nothing about whether the ' +
-            'sponsor paid — check the quota snapshot.'
+            'sponsor paid — see the fee bearer above.'
         : reverted
           ? 'The transaction REVERTED but was still included, and gas was still consumed. ' +
             'An included-but-reverted transaction is a real, paid outcome, not a failure to send.'

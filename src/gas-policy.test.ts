@@ -15,6 +15,8 @@ import assert from 'node:assert/strict';
 
 import {
   ESTIMATE_SAFETY_MARGIN_BPS,
+  GAS_LIMIT_BLOAT_PROVENANCE,
+  GAS_LIMIT_BLOAT_THRESHOLD_BPS,
   GAS_POLICY_EVIDENCE,
   GAS_POLICY_SUMMARY,
   INTERNAL_TEMPLATE_GAS_CEILINGS,
@@ -138,4 +140,36 @@ test('GP-9 every evidence entry carries a provenance and an official source or g
   const former = GAS_POLICY_EVIDENCE.find((e) => e.parameter.startsWith('Former 10,000,000'));
   assert.ok(former);
   assert.equal(former.provenance, 'RAKSA_INTERNAL_POLICY');
+});
+
+test('GP-10 gas-limit bloat detection is an internal warning, never a Pharos limit', () => {
+  /*
+   * No official Pharos source specifies a maximum gas limit, so the bloat
+   * threshold must be labelled RAKSA_INTERNAL_POLICY and must never be
+   * presented as a protocol rule or a rejection.
+   */
+  assert.equal(GAS_LIMIT_BLOAT_PROVENANCE, 'RAKSA_INTERNAL_POLICY');
+  assert.equal(GAS_LIMIT_BLOAT_THRESHOLD_BPS, 20_000);
+
+  const summary = GAS_POLICY_SUMMARY.gasLimitBloatWarning;
+  assert.equal(summary.provenance, 'RAKSA_INTERNAL_POLICY');
+  assert.equal(summary.severity, 'WARNING');
+  assert.equal(summary.thresholdBpsOverSizingTarget, 20_000);
+  assert.equal(summary.thresholdMultipleOfSizingTarget, '2x');
+
+  /* The evidence table must carry the entry with its internal-policy label. */
+  const entry = GAS_POLICY_EVIDENCE.find((e) => e.parameter.includes('Gas-limit bloat'));
+  assert.ok(entry, 'the bloat threshold must be documented in the evidence table');
+  assert.equal(entry.provenance, 'RAKSA_INTERNAL_POLICY');
+  assert.match(entry.detail, /never a rejection/i);
+  assert.match(entry.detail, /not a Pharos/i);
+
+  /*
+   * The protocol ceiling must STAY absent: adding a bloat warning must not
+   * smuggle in an invented ceiling.
+   */
+  assert.equal(GAS_POLICY_SUMMARY.protocolPerTransactionGasCeiling, null);
+  for (const cls of ['NATIVE_TRANSFER', 'CONTRACT_INTERACTION', 'UNKNOWN'] as const) {
+    assert.equal(gasPolicyForClass(cls).ceilingGas, null);
+  }
 });

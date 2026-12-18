@@ -114,8 +114,8 @@ never replaced with a synthetic "skipped" entry.
 | 7 | `SNAPSHOT` | yes | Exactly one block was pinned and reused for every read. |
 | 8 | `SPONSOR_STATE` | yes | Not paused, target/selector/limit configuration, gas-price cap, sender budget, watermark observation. |
 | 9 | `SENDER_ACTIVATION` | no | Reported as typed `UNKNOWN`; no authoritative activation method exists. |
-| 10 | `GAS` | yes | Gas estimate and the caller-supplied margin. Default margin is zero. |
-| 11 | `TARGET_SIMULATION` | yes | `eth_call` against the decoded callee at the pinned block. |
+| 10 | `GAS` | yes | Gas estimate plus the safety margin (`safetyMarginBps`, default 2,000 bps from the documented sizing rule; a caller may override it). An oversized limit is also flagged as a RAKSA-internal bloat warning without changing the verdict. |
+| 11 | `TARGET_SIMULATION` | yes | `eth_call` against the decoded callee at the pinned block. A revert is reported with a decoded reason (`Error(string)`, `Panic(uint256)`, or a known custom-error selector); a success is not proof of inclusion or success. |
 | 12 | `SPONSOR_PREVIEW` | yes | The sponsor's `checkPayment` preview returns a recognised approval. |
 
 Only after all mandatory checks pass does the pipeline return `APPROVED` with
@@ -189,7 +189,10 @@ own object does not become unexpectedly immutable.
 - No broadcast, submission, or deploy path reachable from a preflight. Signing and
   broadcasting exist only as separate CLI commands (`sign`, `submit`) that cannot
   be reached from evaluation.
-- No invented activation rule, watermark threshold, or gas margin.
+- No invented activation rule, watermark threshold, or gas margin. The 2,000 bps
+  default margin is the documented kit sizing rule, and the gas-limit bloat
+  warning threshold is labelled `RAKSA_INTERNAL_POLICY` — it is a RAKSA policy,
+  never presented as a Pharos protocol constant.
 - No FaucetSponsor or TargetedSponsor read path; those roles are `INCONCLUSIVE`.
 - No multi-chain support: the chain profile list is a binding list, not a network
   list.

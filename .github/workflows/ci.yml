@@ -1,0 +1,56 @@
+name: CI
+
+# RAKSA — continuous verification.
+#
+# Every step here is one of the local gates a contributor is expected to run
+# before committing (`npm ci`, `npm run lint`, `npm run build`, `npm test`).
+# Nothing in this workflow signs, broadcasts, or touches a network endpoint:
+# the test suite is fully offline (RPC transports are injected fakes), so CI
+# needs no secrets and no Atlantic connectivity.
+#
+# The Node version is read from `.nvmrc` so the workflow and the documented
+# version cannot drift apart.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: lint · build · test (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 20 is the declared `engines.node` floor; 24 is what `.nvmrc` pins.
+        node: [20, 24]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node ${{ matrix.node }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install from the lockfile
+        run: npm ci
+
+      - name: Type-check
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+
+      - name: Test
+        run: npm test
+
+      - name: Recorded-examples asset is reproducible
+        run: node scripts/build-recorded-examples.mjs --check
+
+      - name: Package contents match `files`
+        run: npm pack --dry-run

@@ -87,7 +87,10 @@ import {
   type DraftChainFacts,
 } from '../application/native-transfer-draft.js';
 import { parseRawReceipt } from '../application/receipt-parser.js';
-import { summarizeReceipt } from '../application/receipt-summary.js';
+import {
+  summarizeReceipt,
+  type SenderBalanceObservation,
+} from '../application/receipt-summary.js';
 import {
   CONFIGURED_NETWORK_VALUES,
   HISTORICAL_RPC_EVIDENCE,
@@ -733,6 +736,56 @@ async function handleDraftPreflight(
 }
 
 /**
+ * Read the sender's balance immediately BEFORE and AFTER the receipt's block.
+ *
+ * This is what actually settles who paid: the official kit's forensics rules
+ * attribute the fee from the sender balance delta, not from the receipt's
+ * `payer` field (which echoes the declared payer even when the sender paid —
+ * recorded tx C proves it).
+ *
+ * Two `eth_getBalance` calls at `blockNumber - 1` and `blockNumber`. Both are
+ * pure reads on the allowlist. Every failure is returned as a stated reason so
+ * an unread balance is visibly UNVERIFIED, never silently a zero delta.
+ */
+async function readSenderBalanceAcrossBlock(
+  rpc: EthCallRpc,
+  sender: string,
+  blockNumber: bigint,
+): Promise<{
+  readonly observation: SenderBalanceObservation | null;
+  readonly failure: string | null;
+}> {
+  if (typeof rpc.getBalance !== 'function') {
+    return { observation: null, failure: 'this transport has no eth_getBalance' };
+  }
+  if (blockNumber === 0n) {
+    return { observation: null, failure: 'the receipt is in genesis; there is no prior block to read' };
+  }
+
+  const beforeTag = `0x${(blockNumber - 1n).toString(16)}`;
+  const afterTag = `0x${blockNumber.toString(16)}`;
+  try {
+    const beforeRaw = await rpc.getBalance(sender, beforeTag);
+    const afterRaw = await rpc.getBalance(sender, afterTag);
+    const before = parseQuantity(beforeRaw, 'eth_getBalance');
+    const after = parseQuantity(afterRaw, 'eth_getBalance');
+    return {
+      observation: {
+        address: sender,
+        blockNumberBefore: (blockNumber - 1n).toString(),
+        blockNumberAfter: blockNumber.toString(),
+        balanceBeforeWei: before.toString(),
+        balanceAfterWei: after.toString(),
+        deltaWei: (after - before).toString(),
+      },
+      failure: null,
+    };
+  } catch (error) {
+    return { observation: null, failure: readFailureText(error) };
+  }
+}
+
+/**
  * `GET /api/receipt?hash=0x…` — Receipt Inspector (read-only).
  *
  * Exists only when the operator enabled the read-only live path; when
@@ -740,6 +793,11 @@ async function handleDraftPreflight(
  * preflight route. A missing receipt is a normal 200 (`found: false`):
  * the transaction may be pending or may never have been sent. Execution,
  * payment and quota are classified separately by `summarizeReceipt`.
+ *
+ * The sender balance across the receipt's block is read alongside the receipt
+ * so fee attribution rests on the balance delta rather than on the receipt's
+ * `payer` field. That read is optional: if it fails the fee bearer is reported
+ * as UNVERIFIED with the reason, never as a zero delta.
  */
 async function handleReceipt(
   res: ServerResponse,
@@ -811,12 +869,27 @@ async function handleReceipt(
     return;
   }
 
+  /*
+   * Read the sender balance across the receipt's block, AFTER the receipt has
+   * been fetched. The block number comes from the receipt itself, so the two
+   * balance reads are pinned to the exact block that included the transaction
+   * rather than to `latest`.
+   */
+  const balance = await readSenderBalanceAcrossBlock(
+    rpc,
+    parsed.receipt.from,
+    parsed.receipt.blockNumber,
+  );
+
   sendJson(res, 200, {
     ok: true,
     found: true,
     transactionHash: hash,
     rawType,
-    summary: summarizeReceipt(parsed.receipt, rawType),
+    summary: summarizeReceipt(parsed.receipt, rawType, {
+      senderBalance: balance.observation,
+      senderBalanceFailure: balance.failure,
+    }),
   });
 }
 

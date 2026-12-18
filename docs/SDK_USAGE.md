@@ -106,7 +106,7 @@ const result = await runUnifiedPreflight({
   rpc,                     // EthCallRpc you supply
   // optional:
   // sponsor: '0xfa21...', // must match the role
-  // safetyMarginBps: 0,   // clamped to 0..10_000; default 0
+  // safetyMarginBps: 2000, // clamped to 0..10_000; default 2000 (20%)
 });
 ```
 

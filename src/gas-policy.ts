@@ -130,6 +130,34 @@ export const NATIVE_TRANSFER_INTRINSIC_GAS = 21_000n;
  */
 export const ESTIMATE_SAFETY_MARGIN_BPS = 2_000;
 
+/**
+ * Gas-limit bloat detection threshold, in basis points, as a MULTIPLE of the
+ * documented sizing target (`ceil(eth_estimateGas × 1.20)`).
+ *
+ * `20_000` bps = 2× the documented sizing target, i.e. 2.4× the raw estimate.
+ *
+ * ── PROVENANCE: RAKSA INTERNAL POLICY, NOT A PHAROS LIMIT ────────────────────
+ * No official Pharos source specifies a maximum gas limit (see the
+ * "Per-transaction protocol gas ceiling" evidence entry). This number is
+ * therefore a RAKSA internal WARNING threshold, and it is labelled as such
+ * everywhere it appears. It never rejects a transaction: a gas limit above it
+ * still executes. It exists because the official kit documents the cost of
+ * over-sizing:
+ *
+ *   "Setting gasLimit arbitrarily huge silently burns extra user quota inside
+ *    willPay even though SponsorRegistry only settles gasUsed *
+ *    effectiveGasPrice at block end."
+ *   — starter kit v0.20.0, lib/gas_sizer.mjs
+ *
+ * and because `ChallengeSponsor._evaluate` reserves
+ * `reserveWei = gasLimit × maxFeePerGas` upfront, so an over-sized limit
+ * reserves proportionally more quota than the call can possibly use.
+ */
+export const GAS_LIMIT_BLOAT_THRESHOLD_BPS = 20_000;
+
+/** The provenance label attached to the bloat threshold. Never a protocol fact. */
+export const GAS_LIMIT_BLOAT_PROVENANCE = 'RAKSA_INTERNAL_POLICY' as const;
+
 /** The same margin as an exact rational, for integer-safe arithmetic. */
 export const ESTIMATE_SAFETY_MARGIN_NUMERATOR = 120n;
 export const ESTIMATE_SAFETY_MARGIN_DENOMINATOR = 100n;
@@ -368,6 +396,20 @@ export const GAS_POLICY_EVIDENCE: readonly GasPolicyEvidence[] = Object.freeze([
       'ceiling has been invented in its place.',
   }),
   Object.freeze({
+    parameter: 'Gas-limit bloat warning (2× the documented sizing target)',
+    provenance: 'RAKSA_INTERNAL_POLICY' as const,
+    source: 'RAKSA internal threshold. Cost of over-sizing: kit v0.20.0 lib/gas_sizer.mjs; ' +
+      'upfront reservation: kit contracts/ChallengeSponsor.sol (_evaluate)',
+    detail:
+      'A WARNING, never a rejection and not a Pharos limit (no official Pharos source specifies a ' +
+      'maximum gas limit). The official kit documents that "setting gasLimit arbitrarily huge ' +
+      'silently burns extra user quota inside willPay", and ChallengeSponsor reserves ' +
+      'gasLimit × maxFeePerGas upfront. RAKSA flags a requested limit above 2× the documented ' +
+      'sizing target (ceil(estimate × 1.20)) as bloated. The gas check still PASSES; the flag ' +
+      'is reported in the GAS evidence so an operator can see the over-reservation before ' +
+      'broadcasting.',
+  }),
+  Object.freeze({
     parameter: 'Standard value ceiling (100 PHRS)',
     provenance: 'RAKSA_INTERNAL_POLICY' as const,
     source: 'RAKSA server-owned standard preset (src/web/config.ts)',
@@ -398,6 +440,17 @@ export const GAS_POLICY_SUMMARY = Object.freeze({
   estimateSafetyMargin: 'ceil(eth_estimateGas * 1.20)',
   protocolPerTransactionGasCeiling: null,
   protocolPerTransactionGasCeilingStatement: NOT_SPECIFIED_BY_OFFICIAL_PHAROS_DOCUMENTATION,
+  gasLimitBloatWarning: Object.freeze({
+    thresholdBpsOverSizingTarget: GAS_LIMIT_BLOAT_THRESHOLD_BPS,
+    thresholdMultipleOfSizingTarget: '2x',
+    provenance: GAS_LIMIT_BLOAT_PROVENANCE,
+    severity: 'WARNING',
+    detail:
+      'A RAKSA internal warning threshold, not a Pharos limit and not a rejection. Flags a ' +
+      'requested gas limit above 2x the documented sizing target, because the sponsor ' +
+      'reserves gasLimit x maxFeePerGas upfront and the official kit documents that an ' +
+      'oversized limit burns extra user quota.',
+  }),
   sponsorGasCap: Object.freeze({
     parameter: 'maxGasLimitPerTx',
     mode: 'live-read',

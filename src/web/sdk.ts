@@ -715,6 +715,18 @@ export interface LiveGasAssessment {
   readonly safetyMarginBps: number;
   readonly failureKind: string | null;
   readonly explanation: string;
+  /**
+   * R18.3: gas-limit bloat warning. `NOT_ASSESSED` when no estimate exists,
+   * `WITHIN_INTERNAL_THRESHOLD` or `BLOATED` otherwise. A RAKSA internal
+   * warning — never a Pharos limit and never a rejection.
+   */
+  readonly gasLimitBloat: string;
+  /** Requested limit as a multiple of the sizing target, in basis points. */
+  readonly gasLimitMultipleBps: number | null;
+  /** The internal threshold applied, in basis points. */
+  readonly bloatThresholdBps: number;
+  /** Always `RAKSA_INTERNAL_POLICY`. */
+  readonly bloatThresholdProvenance: string;
 }
 
 /** Target simulation, flattened. */
@@ -725,6 +737,18 @@ export interface LiveSimulationAssessment {
   readonly returnData: string | null;
   readonly failureKind: string | null;
   readonly explanation: string;
+  /**
+   * R18.3: the revert reason decoded from the node's payload. `null` when the
+   * call did not revert or no payload was available.
+   */
+  readonly revertReason: {
+    readonly kind: string;
+    readonly selector: string | null;
+    readonly summary: string;
+    readonly message: string | null;
+    readonly panicCode: string | null;
+    readonly errorName: string | null;
+  } | null;
 }
 
 /** Sender activation, flattened. */
@@ -917,6 +941,10 @@ function buildLiveObservations(result: UnifiedPreflightResult): LiveObservations
             safetyMarginBps: gas.safetyMarginBps,
             failureKind: gas.failureKind,
             explanation: gas.explanation,
+            gasLimitBloat: gas.gasLimitBloat,
+            gasLimitMultipleBps: gas.gasLimitMultipleBps,
+            bloatThresholdBps: gas.bloatThresholdBps,
+            bloatThresholdProvenance: gas.bloatThresholdProvenance,
           },
     simulation:
       simulation === null
@@ -928,6 +956,17 @@ function buildLiveObservations(result: UnifiedPreflightResult): LiveObservations
             returnData: simulation.returnData,
             failureKind: simulation.failureKind,
             explanation: simulation.explanation,
+            revertReason:
+              simulation.revertReason === null
+                ? null
+                : {
+                    kind: simulation.revertReason.kind,
+                    selector: simulation.revertReason.selector,
+                    summary: simulation.revertReason.summary,
+                    message: simulation.revertReason.message,
+                    panicCode: simulation.revertReason.panicCode,
+                    errorName: simulation.revertReason.errorName,
+                  },
           },
     activation:
       activation === null

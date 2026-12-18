@@ -3,9 +3,13 @@
 This document records what RAKSA knows about Pharos Atlantic sponsored
 transactions, and — just as importantly — what it has **not** verified.
 
-> **Live network validation has not been performed.** Everything below is derived
-> from the repository's pinned protocol/adapter code and public configuration.
-> It is not a live-chain compatibility claim. See
+> **Live verification status.** Read-only validation against Pharos Atlantic has
+> been performed and recorded: `reports/R16.0/LIVE_NETWORK_EVIDENCE.md`,
+> `reports/R18.1/ONCHAIN_EVIDENCE.md`, `evidence/final/` and
+> `evidence/kit-v0.20.0/`. Everything else below is derived from the
+> repository's pinned protocol/adapter code and public configuration. That
+> evidence covers specific recorded reads and transactions; it is not a general
+> live-chain compatibility claim, and it is not a security audit. See
 > `reports/R14.0/REMAINING_BLOCKERS.md`.
 
 ---
@@ -138,8 +142,13 @@ Other deliberate limits:
   callee to estimate or simulate.
 - **Simulation** uses `eth_call` only; `eth_simulateV1` and `debug_traceCall`
   are not used.
-- **Gas safety margin** defaults to exactly zero. A caller may pass
-  `safetyMarginBps`; it is clamped to `0..10_000` and echoed into evidence.
+- **Gas safety margin** defaults to 2,000 bps (20%) — the documented sizing
+  rule from the official starter kit (`ceil(eth_estimateGas * 1.20)`) and the
+  Pharos Gas Model example. A caller may pass `safetyMarginBps`; it is clamped
+  to `0..10_000` and echoed into evidence. Passing `0` disables the margin
+  explicitly and the evidence says so. The threshold above which RAKSA warns
+  about gas-limit bloat (2× the sizing target) is a **RAKSA internal policy**,
+  not a Pharos limit; no official Pharos source specifies a maximum gas limit.
 
 ---
 
@@ -150,11 +159,13 @@ Other deliberate limits:
 | Envelope decode / canonical round-trip | yes | no |
 | Sender recovery | yes | no |
 | Payer authorization (EOA and delegation) | yes | no |
-| Sponsor read ABI selectors | yes (pinned) | no |
-| Gas-price cap enforcement | yes | no |
-| Simulation semantics | yes (via `eth_call`) | no |
-| Real RPC behaviour | n/a (offline) | **no** |
+| Sponsor read ABI selectors | yes (pinned) | **yes** — read against Atlantic (`evidence/final/`, `evidence/kit-v0.20.0/`) |
+| Gas-price cap enforcement | yes | **yes** — sponsor state read live; cap compared locally |
+| Simulation semantics | yes (via `eth_call`) | **yes** — recorded live `eth_call`/`eth_estimateGas` at pinned blocks |
+| Real RPC behaviour | n/a (offline) | **yes** — read-only, at stated blocks (`reports/R16.0/LIVE_NETWORK_EVIDENCE.md`) |
 
-The absence of live verification is a blocker, not a footnote. Any statement
-that RAKSA is "live-verified" or "production-ready" would be false for this
-revision.
+Live verification here means: the recorded reads and the four recorded
+transactions were checked against Atlantic, at the block heights named in the
+evidence. It does not mean every code path has been exercised live, and it is
+not a security audit. Any statement that RAKSA is "live-verified" or
+"production-ready" would be false for this revision.
