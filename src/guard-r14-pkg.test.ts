@@ -290,10 +290,27 @@ test('R14.0 P-5 the package metadata still declares the preflight subpath', asyn
    */
   const packageJson = requireFromRoot('./package.json') as {
     exports: Record<string, { types?: string; import?: string }>;
+    license?: string;
+    author?: unknown;
   };
 
   const preflight = packageJson.exports['./preflight'];
   assert.ok(preflight !== undefined, 'package.json must export ./preflight');
   assert.equal(preflight.types, './dist/application/preflight/index.d.ts');
   assert.equal(preflight.import, './dist/application/preflight/index.js');
+
+  /*
+   * R18.6: no licence has been chosen and no copyright holder has been
+   * confirmed. The package metadata must not re-state an unconfirmed owner.
+   */
+  assert.equal(
+    packageJson.license,
+    'UNLICENSED',
+    'package.json must declare UNLICENSED until the owner chooses a license',
+  );
+  assert.equal(
+    packageJson.author,
+    undefined,
+    'package.json must not assert an unconfirmed author/copyright holder',
+  );
 });

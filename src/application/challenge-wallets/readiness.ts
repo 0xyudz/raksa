@@ -37,6 +37,7 @@ import type {
 } from './config.js';
 import { PHAROS_ATLANTIC_CONFIG } from '../../network.js';
 import { parseChainId } from '../../chain-id.js';
+import { parseQuantity } from '../read-only-rpc.js';
 
 // ============================================================================
 // EXPECTED NETWORK
@@ -187,13 +188,6 @@ export interface WalletReadinessReport {
 // HELPERS
 // ============================================================================
 
-function parseQuantity(value: string): bigint {
-  if (typeof value !== 'string' || !/^0x[0-9a-fA-F]+$/.test(value)) {
-    throw new Error('Malformed hex quantity in RPC response');
-  }
-  return BigInt(value);
-}
-
 function hexBodyByteLength(code: string): number {
   if (typeof code !== 'string' || !code.startsWith('0x')) return 0;
   return (code.length - 2) / 2;
@@ -255,7 +249,7 @@ export async function verifyChainId(rpc: ReadOnlyRpc): Promise<ChainVerification
      * configured chain id, and a malformed or unreadable value becomes a FAIL
      * with no observed chain — never a substitute for the expected chain.
      */
-    const observed = parseQuantity(raw);
+    const observed = parseQuantity(raw, 'eth_chainId');
     const expected = parseChainId(EXPECTED_CHAIN_ID);
     const verified = expected.ok && observed === expected.value;
     return {
@@ -291,11 +285,11 @@ export async function observeHeadBlock(
   };
 
   try {
-    const blockNumber = parseQuantity(await rpc.getBlockNumber());
+    const blockNumber = parseQuantity(await rpc.getBlockNumber(), 'block.number');
     const header = await rpc.getBlockByNumber('latest');
     if (!header) return { ...empty, blockNumber };
 
-    const timestamp = parseQuantity(header.timestamp);
+    const timestamp = parseQuantity(header.timestamp, 'block.timestamp');
     const nowSeconds = BigInt(Math.floor(nowMs / 1000));
     const rawAge = nowSeconds - timestamp;
     // Clamp negative ages: a head timestamp ahead of local time indicates local
@@ -330,7 +324,7 @@ export async function readWalletBalance(
   rpc: ReadOnlyRpc,
   wallet: PublicChallengeWallet,
 ): Promise<WalletBalanceReading> {
-  const balanceWei = parseQuantity(await rpc.getBalance(wallet.address));
+  const balanceWei = parseQuantity(await rpc.getBalance(wallet.address), 'eth_getBalance');
 
   let accountType: WalletBalanceReading['accountType'] = 'UNKNOWN';
   try {
@@ -342,7 +336,10 @@ export async function readWalletBalance(
 
   let nonce: bigint | null = null;
   try {
-    nonce = parseQuantity(await rpc.getTransactionCount(wallet.address));
+    nonce = parseQuantity(
+      await rpc.getTransactionCount(wallet.address),
+      'eth_getTransactionCount',
+    );
   } catch {
     nonce = null;
   }

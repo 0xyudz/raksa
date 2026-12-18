@@ -65,7 +65,6 @@
     "gas-sponsorship",
     "web3"
   ],
-  "author": "RAKSA Team",
   "license": "UNLICENSED",
   "dependencies": {
     "viem": "^2.0.0"

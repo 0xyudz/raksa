@@ -467,6 +467,18 @@ test('readiness - wrong chain ID fails verification and blocks', async () => {
   assert.equal(report.chain.expectedChainId, EXPECTED_CHAIN_ID);
   assert.equal(report.verdict, 'BLOCKED');
   assert.ok(report.blockers.some((b) => b.startsWith('CHAIN_ID_NOT_VERIFIED')));
+
+  // R18.6: malformed hex quantities fail closed through the shared parser.
+  const { rpc: malformedRpc } = makeFakeRpc({ chainId: '0xzz' });
+  const malformedReport = await verifyChallengeWalletReadiness({
+    rpc: malformedRpc,
+    config,
+    nowMs: 1_766_000_000_000,
+  });
+  assert.equal(malformedReport.chain.chainIdVerified, false);
+  assert.equal(malformedReport.chain.observedChainId, null);
+  assert.equal(malformedReport.chain.status, 'FAIL');
+  assert.equal(malformedReport.verdict, 'BLOCKED');
 });
 
 test('readiness - correct chain ID 688689 verifies', async () => {
@@ -522,6 +534,21 @@ test('readiness - per-wallet balance failure is recorded without throwing', asyn
   const report = await verifyChallengeWalletReadiness({ rpc, config });
   assert.equal(report.wallets.length, 3);
   for (const wallet of report.wallets) {
+    assert.equal(wallet.balanceWei, 0n);
+    assert.equal(wallet.isZero, true);
+  }
+
+  // R18.6: a malformed hex quantity is rejected, not silently coerced to zero.
+  const { rpc: malformedRpc } = makeFakeRpc({
+    async getBalance() {
+      return '0xnot-hex';
+    },
+  });
+  const malformedReport = await verifyChallengeWalletReadiness({
+    rpc: malformedRpc,
+    config,
+  });
+  for (const wallet of malformedReport.wallets) {
     assert.equal(wallet.balanceWei, 0n);
     assert.equal(wallet.isZero, true);
   }
