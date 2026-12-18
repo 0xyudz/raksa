@@ -1,5 +1,17 @@
 # PHASE 2C.0: HACKATHON ACCEPTANCE PLAN
 
+> **Historical document — readiness language corrected (R15.1).** This file is
+> a Phase 0 / Phase 2C planning artefact written on 2026-12-08, before the tool
+> was built. Any statement below that treats the project as finished or
+> deployable to mainnet described an INTENDED end state, not a verified one,
+> and has been corrected in place where it was stated as fact.
+>
+> The currently verified deployment profile is a **local operator tool**:
+> loopback-only, single operator, no authentication, no tenant isolation.
+> Hosted multi-user deployment is **DEFERRED**. Passing automated tests is not
+> evidence of production readiness, and no such claim is made by this
+> repository.
+
 **Planning Date:** 2026-12-08  
 **Event:** Hackathon (May 2024)  
 **Submission Scope:** Complete RAKSA platform launch  
@@ -301,7 +313,7 @@ novelty. Present it that way.
 ### Criterion 2: Technical Execution
 
 **RAKSA Implementation:**
-- ✅ **Foundation Layer:** Clean, tested, production-ready code
+- ✅ **Foundation Layer:** Clean, tested code (automated-test verified; not verified in a production environment)
 - ✅ **Architecture:** Modular, extensible design (PRIMARY + FALLBACK)
 - ✅ **Type Safety:** 100% TypeScript strict mode
 - ✅ **Testing:** Comprehensive test coverage
@@ -331,7 +343,7 @@ novelty. Present it that way.
 - ✅ **Demo:** End-to-end sponsor + user flow
 - ✅ **Documentation:** User guides + technical docs
 
-**Hackathon Score:** HIGH (not a proof-of-concept; near production)
+**Hackathon Score:** HIGH (not a proof-of-concept; a working local operator tool — hosted deployment deferred)
 
 ---
 
@@ -513,7 +525,7 @@ using your sponsorship, gas saved, success rates."
 [180-240s] Technical Depth
 "Built on Pharos Atlantic, using the new 0x53
 transaction type. Fully open source.
-Production-ready. Ready for mainnet."
+A working local preflight tool. Hosted deployment deferred."
 
 [240-300s] Call to Action
 "Join us. Sponsor transactions. Enable mainstream
@@ -570,10 +582,12 @@ Answer questions from judges
 ### Q1: "Is this production-ready?"
 
 **Answer:**
-Partially. Foundation layer (Phase 2A) is production-ready.
-Application layer (Phase 2C) is complete for hackathon.
-Sponsor management (Phase 2D) is UI/UX focused, not full production.
-Roadmap includes hardening, audit, and optimization post-hackathon.
+No. The verified profile is a local operator tool (loopback-only, single
+operator, no authentication, no tenant isolation). The foundation layer
+(Phase 2A) is clean and covered by automated tests; the application layer
+(Phase 2C) is complete for the hackathon; sponsor management (Phase 2D) is
+UI/UX focused. Hosted multi-user deployment is deferred, and the roadmap still
+includes hardening, an external audit, and optimisation.
 
 ---
 

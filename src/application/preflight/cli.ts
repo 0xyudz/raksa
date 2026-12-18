@@ -78,6 +78,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 import { PHAROS_ATLANTIC_CONFIG } from '../../network.js';
+import { PACKAGE_NAME, PACKAGE_VERSION } from '../../version.js';
 import {
   PharosReadOnlyRpc,
   ReadOnlyRpcError,
@@ -165,7 +166,7 @@ export class PreflightCliUsageError extends Error {
   }
 }
 
-const USAGE = `RAKSA — sponsored-transaction preflight (Pharos Atlantic, chain 688689)
+const USAGE = `RAKSA — sponsored-transaction preflight (Pharos Atlantic, chain ${PHAROS_ATLANTIC_CONFIG.chainId})
 
 Usage:
   node dist/application/preflight/cli.js <command> [options]
@@ -211,6 +212,10 @@ receipt options:
   --tx-hash <hash>            The transaction hash to look up (required)
   --rpc-url <url>             Default: the configured Atlantic endpoint
   --json                      Emit machine-readable JSON
+
+Global options:
+  --version                   Print the package version and exit
+  --help                      Print this text and exit
 
 Exit codes:
   0 APPROVED/success, 1 REJECTED, 2 INCONCLUSIVE, 3 usage error,
@@ -779,6 +784,18 @@ export async function main(
 ): Promise<number> {
   if (hasFlag(argv, '--help') || hasFlag(argv, '-h')) {
     console.log(USAGE);
+    return EXIT_APPROVED;
+  }
+
+  /*
+   * R15.1: the version is printed from `src/version.ts`, which reads it from
+   * `package.json`. There is no second copy of the number in this file.
+   *
+   * `--version` is handled BEFORE any command parsing, so it never reads a
+   * policy file, an envelope, an environment variable or the network.
+   */
+  if (hasFlag(argv, '--version') || hasFlag(argv, '-v')) {
+    console.log(`${PACKAGE_NAME}@${PACKAGE_VERSION}`);
     return EXIT_APPROVED;
   }
 

@@ -35,19 +35,27 @@ import type {
   ChallengeWalletConfig,
   PublicChallengeWallet,
 } from './config.js';
+import { PHAROS_ATLANTIC_CONFIG } from '../../network.js';
+import { parseChainId } from '../../chain-id.js';
 
 // ============================================================================
 // EXPECTED NETWORK
 // ============================================================================
 
-/** Pharos Atlantic Testnet chain ID, per official configuration. */
-export const EXPECTED_CHAIN_ID = 688689;
+/**
+ * Pharos Atlantic Testnet chain ID, per official configuration.
+ *
+ * R15.1: derived from `PHAROS_ATLANTIC_CONFIG.chainId` (the single chain-id
+ * declaration in this repository) rather than restated as an independent
+ * literal. The exported NAME is unchanged; the VALUE is now the one authority.
+ */
+export const EXPECTED_CHAIN_ID = PHAROS_ATLANTIC_CONFIG.chainId;
 
-export const EXPECTED_RPC_URL = 'https://atlantic.dplabs-internal.com';
+export const EXPECTED_RPC_URL = PHAROS_ATLANTIC_CONFIG.rpcUrl;
 
-export const EXPECTED_EXPLORER_URL = 'https://atlantic.pharosscan.xyz';
+export const EXPECTED_EXPLORER_URL = PHAROS_ATLANTIC_CONFIG.explorerUrl;
 
-export const EXPECTED_NATIVE_TOKEN = 'PHRS';
+export const EXPECTED_NATIVE_TOKEN = PHAROS_ATLANTIC_CONFIG.nativeToken;
 
 /** Head older than this is reported as stale (Atlantic produces ~1 block/2s). */
 export const BLOCK_STALENESS_THRESHOLD_SECONDS = 120n;
@@ -241,8 +249,15 @@ export async function retryRead<T>(
 export async function verifyChainId(rpc: ReadOnlyRpc): Promise<ChainVerification> {
   try {
     const raw = await rpc.getChainId();
+    /*
+     * R15.1: the node's `eth_chainId` is a hex quantity, so `parseQuantity`
+     * stays strict about its FORM; the COMPARISON is by value against the one
+     * configured chain id, and a malformed or unreadable value becomes a FAIL
+     * with no observed chain — never a substitute for the expected chain.
+     */
     const observed = parseQuantity(raw);
-    const verified = observed === BigInt(EXPECTED_CHAIN_ID);
+    const expected = parseChainId(EXPECTED_CHAIN_ID);
+    const verified = expected.ok && observed === expected.value;
     return {
       expectedChainId: EXPECTED_CHAIN_ID,
       observedChainId: Number(observed),

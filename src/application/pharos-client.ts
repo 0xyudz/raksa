@@ -11,6 +11,8 @@
  * - RPC error normalization
  */
 
+import { parseChainId } from '../chain-id.js';
+
 export interface RpcError {
   code: number;
   message: string;
@@ -82,17 +84,30 @@ export class PharosClient {
   async verifyChain(): Promise<number> {
     try {
       const response = await this.call('eth_chainId', []);
-      const chainId = parseInt(response as string, 16);
-      
-      if (chainId !== this.expectedChainId) {
+      /*
+       * R15.1: `parseInt(response, 16)` silently truncated a chain id above
+       * 2^53 and turned a malformed response into `NaN`, which then compared
+       * unequal and was reported as a CHAIN_MISMATCH with a fabricated
+       * `actualChainId`. The shared chain-id parser is exact and fail-closed:
+       * a value that is not a chain id is an INVALID_RESPONSE, and a value
+       * that is one is compared by VALUE against the configured expectation.
+       */
+      const parsed = parseChainId(response);
+      if (!parsed.ok) {
+        throw {
+          type: 'INVALID_RESPONSE',
+          message: `eth_chainId did not return a usable chain id: ${parsed.reason}`,
+        } as PharosClientError;
+      }
+      if (parsed.value !== BigInt(this.expectedChainId)) {
         throw {
           type: 'CHAIN_MISMATCH',
           expectedChainId: this.expectedChainId,
-          actualChainId: chainId,
+          actualChainId: Number(parsed.value),
         } as PharosClientError;
       }
-      
-      return chainId;
+
+      return Number(parsed.value);
     } catch (error) {
       if (typeof error === 'object' && error !== null && 'type' in error) {
         throw error;

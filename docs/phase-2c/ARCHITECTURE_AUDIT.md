@@ -1,5 +1,17 @@
 # PHASE 2C.0 ARCHITECTURE AUDIT
 
+> **Historical document — readiness language corrected (R15.1).** This file is
+> a Phase 0 / Phase 2C planning artefact written on 2026-12-08, before the tool
+> was built. Any statement below that treats the project as finished or
+> deployable to mainnet described an INTENDED end state, not a verified one,
+> and has been corrected in place where it was stated as fact.
+>
+> The currently verified deployment profile is a **local operator tool**:
+> loopback-only, single operator, no authentication, no tenant isolation.
+> Hosted multi-user deployment is **DEFERRED**. Passing automated tests is not
+> evidence of production readiness, and no such claim is made by this
+> repository.
+
 **Audit Date:** 2026-12-08  
 **Codebase:** RAKSA Phase 2A Implementation  
 **Status:** COMPLETE AUDIT - READY FOR PHASE 2C PLANNING
@@ -301,7 +313,7 @@ External Dependencies:
 
 **Overall Grade:** ✅ **A- (Excellent)**
 
-Minor issues are cosmetic or expected Phase 2C work. Code is production-ready for the foundation layer.
+Minor issues are cosmetic or expected Phase 2C work. The foundation layer is structurally clean and covered by automated tests; that is an automated-test result, not a finding about readiness to run in production.
 
 ---
 
@@ -836,7 +848,7 @@ Tasks:
 
 **Phase 2C.2: Hardening (Days 2-3, ~6-8 hrs)**
 
-Objective: Pass hackathon test suite, production-ready
+Objective: Pass the hackathon test suite and harden the local operator tool (not a readiness-to-ship milestone)
 
 Tasks:
 1. Persistent Storage

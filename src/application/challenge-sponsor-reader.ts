@@ -65,6 +65,7 @@ import {
   type EthCallRpc,
 } from './read-only-rpc.js';
 import { assertSponsorRole, resolveChallengeSponsor } from './sponsor-roles.js';
+import { PHAROS_ATLANTIC_CONFIG } from '../network.js';
 
 // Re-exported so callers can type a fake RPC without reaching into the
 // transport module directly.
@@ -747,7 +748,13 @@ export async function readChallengeSponsorSnapshot(
   const ctx: ReadContext = {
     sponsor,
     block,
-    chainId: params.chainId ?? 688689n,
+    /*
+     * R15.1: the default chain id is derived from `PHAROS_ATLANTIC_CONFIG`
+     * rather than restated. It is used to ENCODE the `checkPayment` preview
+     * call, so a drifting literal would silently preview against a different
+     * chain than the one the rest of the build is bound to.
+     */
+    chainId: params.chainId ?? BigInt(PHAROS_ATLANTIC_CONFIG.chainId),
   };
 
   const paused = await readStaticView(params.rpc, ctx, 'paused', decodeBool);
@@ -919,7 +926,7 @@ export interface WillPayPreviewResult {
  */
 export async function previewWillPay(input: WillPayPreviewInput): Promise<WillPayPreviewResult> {
   const sponsor = resolveSponsorAddress(input.sponsor);
-  const chainId = input.chainId ?? 688689n;
+  const chainId = input.chainId ?? BigInt(PHAROS_ATLANTIC_CONFIG.chainId);
   const value = input.value ?? 0n;
   const payerData = input.payerData ?? '0x';
 

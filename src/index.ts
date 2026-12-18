@@ -22,6 +22,8 @@
 import { SponsoredTransactionBuilder } from './transaction-builder.js';
 import { PolicyBuilder } from './policy.js';
 import { IntelligenceSystem } from './intelligence.js';
+import { PHAROS_ATLANTIC_CONFIG } from './network.js';
+import { PACKAGE_VERSION } from './version.js';
 
 // Network configuration
 export { PHAROS_ATLANTIC_CONFIG } from './network.js';
@@ -139,8 +141,13 @@ export * as nativeSponsored from './application/native-sponsored-transaction/ind
 
 /**
  * RAKSA SDK Version
+ *
+ * R15.1: read from `package.json` (via `src/version.ts`), which is the ONE
+ * authoritative place a version is declared. The literal that used to live here
+ * could drift from the manifest that npm actually stamps on the tarball, and no
+ * test would have noticed.
  */
-export const RAKSA_VERSION = '0.1.0';
+export const RAKSA_VERSION = PACKAGE_VERSION;
 
 /**
  * RAKSA SDK Build Info
@@ -158,7 +165,13 @@ export const BUILD_INFO = {
    * live state is baked in: `liveNetworkVerified` covers that, and it is true.
    */
   network: 'Pharos Atlantic Testnet',
-  chainId: 688689,
+  /*
+   * R15.1: derived from `PHAROS_ATLANTIC_CONFIG.chainId` rather than restated.
+   * The chain id has exactly one declaration in this repository; a second
+   * literal here could drift from the network module and from the submission
+   * boundary without any test noticing.
+   */
+  chainId: PHAROS_ATLANTIC_CONFIG.chainId,
   /** The revision of this SDK's own capability set. Static, not a timestamp. */
   revision: 'R18.2',
   /** No build date is claimed: a hardcoded date is a lie for every later build. */
@@ -183,7 +196,7 @@ export const BUILD_INFO = {
  * resolution, so this works in any ESM consumer.
  */
 export function createSponsoredTransactionBuilder(): SponsoredTransactionBuilder {
-  return new SponsoredTransactionBuilder(688689);
+  return new SponsoredTransactionBuilder(PHAROS_ATLANTIC_CONFIG.chainId);
 }
 
 /**

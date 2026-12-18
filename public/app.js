@@ -968,8 +968,22 @@
       }
     }
     const versionEl = document.querySelector('.sidebar-version');
-    if (versionEl && cfg && cfg.build && cfg.network) {
-      versionEl.textContent = `${cleanText(cfg.build.packageName)}@${cleanText(cfg.build.packageVersion)} \u00b7 ${cleanText(cfg.network.chainName)}`;
+    if (versionEl) {
+      /*
+       * R15.1: the sidebar identity is rendered from GET /api/config, never from
+       * a literal in index.html or app.js. Each state is distinguishable: a
+       * failed or pending read must not leave a stale version on screen.
+       */
+      if (cfg && cfg.build && cfg.network) {
+        versionEl.textContent = `${cleanText(cfg.build.packageName)}@${cleanText(cfg.build.packageVersion)} \u00b7 ${cleanText(cfg.network.chainName)}`;
+        versionEl.title = 'Package identity and configured network from GET /api/config. Not a live chain observation.';
+      } else if (resource.error) {
+        versionEl.textContent = 'Package identity unavailable';
+        versionEl.title = `GET /api/config failed: ${resource.error.code || 'error'} \u2014 ${resource.error.message}`;
+      } else if (resource.promise) {
+        versionEl.textContent = 'Package identity loading\u2026';
+        versionEl.title = 'Waiting for GET /api/config.';
+      }
     }
   }
 
@@ -4916,6 +4930,32 @@
     );
   }
 
+  /*
+   * R15.1: package identity is read from GET /api/config, which the server
+   * reads out of package.json. A literal here would be a second, independently
+   * maintained copy of the version and could silently disagree with the package
+   * that is actually running. When the config is unavailable, the chip says so
+   * instead of inventing a version.
+   */
+  function packageIdentityChip() {
+    const cfg = configData();
+    const build = cfg && isObj(cfg.build) ? cfg.build : null;
+    const name = build && build.packageName ? String(build.packageName) : '';
+    const version = build && build.packageVersion ? String(build.packageVersion) : '';
+    if (!name || !version) {
+      return chip(
+        'Package version unavailable',
+        'warn',
+        'GET /api/config did not report build.packageName and build.packageVersion. No version is guessed in the browser.',
+      );
+    }
+    return chip(
+      `${name}@${version}`,
+      'info',
+      'Package identity reported by GET /api/config. The server reads it from package.json; it is not a chain observation.',
+    );
+  }
+
   async function renderDocs(token, route) {
     const slug = route && route.slug ? String(route.slug) : 'introduction';
     if (!DOCS.length) {
@@ -4925,6 +4965,9 @@
       scrollToTop();
       return;
     }
+    /* The article text is bundled; only the package-identity chip needs config. */
+    await ensureConfig();
+    if (token !== state.renderSeq) return;
     const idx = DOCS.findIndex((d) => d && d.slug === slug);
     if (idx === -1) {
       $('view').innerHTML = renderDocsNotFound(slug);
@@ -4945,7 +4988,7 @@
       `<button class="btn btn-sm" type="button" id="docs-open-search">${ICONS.search}<span>Search docs</span><kbd>Ctrl</kbd><kbd>K</kbd></button>` +
       '<a class="btn btn-sm btn-ghost" href="#/preflight">Preflight Check</a>' +
       '</div></div>' +
-      `<p class="lede">${DOCS.length} static articles bundled with this build &mdash; SDK, CLI, preflight pipeline, API, policy, chain configuration, security and troubleshooting. No API request is made to render an article.</p>` +
+      `<p class="lede">${DOCS.length} static articles bundled with this build &mdash; SDK, CLI, preflight pipeline, API, policy, chain configuration, security and troubleshooting. Article content is bundled and needs no request; the package-identity chip is read from <code>GET /api/config</code>.</p>` +
       '</div>' +
       docsSelectHtml(slug) +
       '<div class="docs-layout">' +
@@ -4954,7 +4997,7 @@
       `<div class="doc-kicker">${esc(doc.group)} &middot; Article ${idx + 1} of ${DOCS.length}</div>` +
       `<h1>${esc(doc.title)}</h1>` +
       `<p class="lede">${esc(doc.summary)}</p>` +
-      `<div class="row mt-sm">${chip('raksa@0.1.0', 'info', 'Package version documented in this build')}${chip('Static · bundled offline', 'neutral')}${codeChip(doc.slug)}</div>` +
+      `<div class="row mt-sm">${packageIdentityChip()}${chip('Static · bundled offline', 'neutral')}${codeChip(doc.slug)}</div>` +
       '<hr class="hr-soft" />' +
       `<div class="doc-body" id="doc-body">${doc.body}</div>` +
       '<div class="doc-next">' +

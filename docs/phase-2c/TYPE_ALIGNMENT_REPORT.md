@@ -1,5 +1,17 @@
 # PHASE 2C.1 — TYPE ALIGNMENT REPORT
 
+> **Historical document — readiness language corrected (R15.1).** This file is
+> a Phase 0 / Phase 2C planning artefact written on 2026-12-08, before the tool
+> was built. Any statement below that treats the project as finished or
+> deployable to mainnet described an INTENDED end state, not a verified one,
+> and has been corrected in place where it was stated as fact.
+>
+> The currently verified deployment profile is a **local operator tool**:
+> loopback-only, single operator, no authentication, no tenant isolation.
+> Hosted multi-user deployment is **DEFERRED**. Passing automated tests is not
+> evidence of production readiness, and no such claim is made by this
+> repository.
+
 **Report Date:** 2026-12-08  
 **Status:** COMPLETE - All Type Issues Resolved  
 **Tests:** 42/42 Passing ✅  
@@ -361,7 +373,7 @@ All type alignment issues resolved.
 
 ## NEXT PHASE AUTHORIZATION
 
-Phase 2C.1 is **production-ready** for Phase 2C.2 (Fallback Architecture) or Phase 2C.3 (Sponsor Management UI).
+Phase 2C.1 is **integration-ready** for Phase 2C.2 (Fallback Architecture) or Phase 2C.3 (Sponsor Management UI). That is an integration finding, not a claim about readiness to run in production.
 
 **Recommended Next Step:**
 Begin Phase 2C.2 or Phase 2C.3 implementation with same type alignment protocol.

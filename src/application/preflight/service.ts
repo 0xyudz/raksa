@@ -86,6 +86,7 @@ import type { Address, Hex } from 'viem';
 
 import { runPreflightValidation } from '../../guard.js';
 import type { PolicySet, SponsoredTransaction } from '../../types.js';
+import { PHAROS_ATLANTIC_CONFIG } from '../../network.js';
 
 import {
   previewWillPay,
@@ -648,7 +649,8 @@ export async function runPreflight(
   const diagnostics: PreflightDiagnostic[] = [];
   const notes: string[] = [];
 
-  const expectedChainId = context.expectedChainId ?? 688689;
+  const expectedChainId =
+    context.expectedChainId ?? PHAROS_ATLANTIC_CONFIG.chainId;
   const sharedSnapshot = request.sharedSnapshot ?? true;
 
   // Placeholder snapshot, replaced once a block is known. Declared up front so

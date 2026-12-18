@@ -1,5 +1,17 @@
 # PHASE 0 DISCOVERY — EXECUTIVE SUMMARY
 
+> **Historical document — readiness language corrected (R15.1).** This file is
+> a Phase 0 / Phase 2C planning artefact written on 2026-12-08, before the tool
+> was built. Any statement below that treats the project as finished or
+> deployable to mainnet described an INTENDED end state, not a verified one,
+> and has been corrected in place where it was stated as fact.
+>
+> The currently verified deployment profile is a **local operator tool**:
+> loopback-only, single operator, no authentication, no tenant isolation.
+> Hosted multi-user deployment is **DEFERRED**. Passing automated tests is not
+> evidence of production readiness, and no such claim is made by this
+> repository.
+
 **Status:** COMPLETE  
 **Date:** 2026-12-08  
 **Network:** Pharos Atlantic Testnet v18.0  
@@ -214,7 +226,7 @@
 | Phase 3 | Above + End-to-End | Testnet integration |
 | Phase 4 | Above + Intelligence | Monitoring |
 | Phase 5 | Above + CLI, Docs | Developer experience |
-| Phase 6 | All | Production ready |
+| Phase 6 | All | Mainnet readiness — NOT IMPLEMENTED; hosted deployment deferred |
 
 ### MVP Feature Set (After Phase 3)
 
@@ -350,7 +362,7 @@ Proceed based on Phase 1 findings
 
 ✅ **If Conditions Met**
 - RAKSA can be fully implemented (PRIMARY or FALLBACK)
-- Timeline: 12-16 weeks to production-ready
+- Timeline: 12-16 weeks (a planning estimate, never measured; not a readiness commitment)
 - Team: 5-7 FTE
 - Scope: Complete product with SDK, Guard, Lens, Intelligence, CLI
 
@@ -440,9 +452,9 @@ Phase 0 discovery has:
 - Phases 2-6: Implement RAKSA based on Phase 1 findings
 
 **Timeline:** 
-- If all conditions met: 12-16 weeks to production-ready product
+- If all conditions met: 12-16 weeks (a planning estimate, never measured)
 - Testnet launch: Weeks 10-12 (Phase 3)
-- Mainnet-ready: Week 16 (Phase 6)
+- Mainnet readiness: Week 16 (Phase 6) — NOT IMPLEMENTED; hosted deployment deferred
 
 **Confidence Level:** MEDIUM (depends on Phase 1 verification results)
 

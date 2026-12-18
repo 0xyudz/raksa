@@ -48,6 +48,8 @@
  * NOT consume quota.
  */
 
+import { PHAROS_ATLANTIC_CONFIG } from '../network.js';
+
 /* ════════════════════════════════════════════════════════════════════════
  * Observation state of THIS PAYLOAD
  * ════════════════════════════════════════════════════════════════════════ */
@@ -196,51 +198,56 @@ export interface ConfiguredNetworkValue {
 export const CONFIGURED_NETWORK_VALUES: readonly ConfiguredNetworkValue[] = Object.freeze([
   Object.freeze({
     label: 'Chain ID',
-    value: '688689',
+    /*
+     * R15.1: derived from `PHAROS_ATLANTIC_CONFIG.chainId`, the single network
+     * declaration. This list is described as "configured, not observed", and a
+     * literal here could disagree with the configuration it claims to report.
+     */
+    value: PHAROS_ATLANTIC_CONFIG.chainId.toString(),
     note: 'Configured target. Not re-verified against the live chain by this build.',
   }),
   Object.freeze({
     label: 'Chain name',
-    value: 'Pharos Atlantic Testnet',
+    value: PHAROS_ATLANTIC_CONFIG.chainName,
     note: 'Configured label from the SDK network module.',
   }),
   Object.freeze({
     label: 'Native token',
-    value: 'PHRS',
+    value: PHAROS_ATLANTIC_CONFIG.nativeToken,
     note: 'Configured token symbol.',
   }),
   Object.freeze({
     label: 'RPC endpoint',
-    value: 'https://atlantic.dplabs-internal.com',
+    value: PHAROS_ATLANTIC_CONFIG.rpcUrl,
     note:
       'Configured endpoint. Contacted only by the opt-in live preflight (read-only methods), ' +
       'never while rendering this page.',
   }),
   Object.freeze({
     label: 'Explorer',
-    value: 'https://atlantic.pharosscan.xyz',
+    value: PHAROS_ATLANTIC_CONFIG.explorerUrl,
     note: 'Configured explorer URL. Never contacted by this build.',
   }),
   Object.freeze({
     label: 'Faucet sponsor',
-    value: '0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356',
+    value: PHAROS_ATLANTIC_CONFIG.sponsorAddresses.faucet,
     note: 'Configured address. Role: Step 1 warmup only. Not observed in this build.',
   }),
   Object.freeze({
     label: 'Challenge sponsor',
-    value: '0xfa219F1493D5ee63cEbC266327E40F0A299D431B',
+    value: PHAROS_ATLANTIC_CONFIG.sponsorAddresses.challenge,
     note:
       'Configured address. Role: Step 2 quota exercises. Deployed code was observed ' +
       'historically (see evidence), but funding and readiness were not.',
   }),
   Object.freeze({
     label: 'Targeted sponsor',
-    value: '0x78e4F60a08118F57b63f063bAC296cC38a4adA66',
+    value: PHAROS_ATLANTIC_CONFIG.sponsorAddresses.targeted,
     note: 'Configured address. Role: Step 3 participant apps. Not observed in this build.',
   }),
   Object.freeze({
     label: 'Reference app',
-    value: '0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983',
+    value: PHAROS_ATLANTIC_CONFIG.referenceApp,
     note: 'Configured allowed target for the ChallengeSponsor. Not observed in this build.',
   }),
 ]);

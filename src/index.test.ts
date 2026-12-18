@@ -208,6 +208,45 @@ import './web/live.test.js';
  */
 import './application/preflight/cli-policy-file.test.js';
 
+/*
+ * ═══════════════════════════════════════════════════════════════════════════
+ * R15.1: configuration integrity and documentation consistency
+ * ═══════════════════════════════════════════════════════════════════════════
+ * Five workstreams closed consistency gaps that no existing test could see:
+ *
+ *   A. Chain-id canonicalization — the Atlantic chain id is declared ONCE in
+ *      `src/network.ts` and every consumer derives from it; `src/chain-id.ts`
+ *      parses decimal and 0x-hex spellings by VALUE and refuses everything else.
+ *   B. Documentation accuracy — 28 overstated readiness claims in tracked
+ *      planning documents were corrected, and a regression suite prevents them
+ *      from returning.
+ *   C. Version consistency — `src/version.ts` reads `package.json` once,
+ *      fail-closed; the SDK barrel, `GET /api/config` and the CLI all derive
+ *      from it.
+ *   D. Evidence reproducibility — `scripts/build-recorded-examples.mjs`
+ *      regenerates `public/recorded-examples.js` byte-for-byte from tracked
+ *      evidence.
+ *   E. These suites.
+ *
+ * Same frozen-manifest reason as every import above: `package.json` cannot name
+ * these files, so they are registered here by side effect.
+ */
+
+/* Chain-id parsing, canonicalization, and the single-declaration pin. */
+import './chain-id.test.js';
+
+/* Server-side chain-id validation boundary and draft semantics. */
+import './chain-id-boundary.test.js';
+
+/* Version consistency, fail-closed manifest parsing, and server configuration. */
+import './version.test.js';
+
+/* Documentation readiness claims: corrected, banner-pinned, and guarded. */
+import './guard-r15-1-docs-readiness.test.js';
+
+/* Recorded-examples regeneration from tracked evidence. */
+import './guard-r15-1-recorded-examples.test.js';
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

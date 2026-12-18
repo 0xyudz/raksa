@@ -103,6 +103,7 @@ import {
   type EthCallRpc,
 } from '../application/read-only-rpc.js';
 import { PHAROS_ATLANTIC_CONFIG } from '../network.js';
+import { PACKAGE_NAME, PACKAGE_VERSION } from '../version.js';
 import type { SponsorRole } from '../application/sponsor-roles.js';
 
 /* ════════════════════════════════════════════════════════════════════════
@@ -309,8 +310,14 @@ function handleConfig(res: ServerResponse, live: LivePreflightContext): void {
      * reported so the UI does not have to hard-code it.
      */
     build: {
-      packageName: 'raksa',
-      packageVersion: '0.1.0',
+      /*
+       * R15.1: name and version are read from `package.json` through
+       * `src/version.ts`, never restated here. A literal in this handler could
+       * disagree with the manifest npm stamps on the tarball, and the dashboard
+       * would then display a version the running package does not have.
+       */
+      packageName: PACKAGE_NAME,
+      packageVersion: PACKAGE_VERSION,
       service: 'raksa-web',
     },
     chainProfiles: CHAIN_PROFILES.map((profile) => ({

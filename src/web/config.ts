@@ -40,6 +40,7 @@ import {
   NATIVE_TRANSFER_INTRINSIC_GAS,
   STANDARD_VALUE_CEILING_WEI,
 } from '../gas-policy.js';
+import { PHAROS_ATLANTIC_CONFIG } from '../network.js';
 
 /* ════════════════════════════════════════════════════════════════════════
  * Chain profiles
@@ -65,11 +66,15 @@ export interface ChainProfile {
 export const CHAIN_PROFILES: readonly ChainProfile[] = Object.freeze([
   Object.freeze({
     id: 'atlantic',
-    chainId: 688689n,
-    label: 'Pharos Atlantic Testnet',
+    /*
+     * R15.1: derived from the single network declaration in `src/network.ts`.
+     * A second literal here could drift from the SDK's own chain binding.
+     */
+    chainId: BigInt(PHAROS_ATLANTIC_CONFIG.chainId),
+    label: PHAROS_ATLANTIC_CONFIG.chainName,
     description:
-      'Production baseline. Envelopes are bound to chain id 688689. This is the ' +
-      'only profile that reflects real Pharos Atlantic sponsorship eligibility.',
+      `Production baseline. Envelopes are bound to chain id ${PHAROS_ATLANTIC_CONFIG.chainId}. ` +
+      'This is the only profile that reflects real Pharos Atlantic sponsorship eligibility.',
     isProductionBaseline: true,
   }),
   Object.freeze({

@@ -40,9 +40,18 @@ import {
   suggestedNativeTransferGasLimit,
   type TransactionClass,
 } from '../gas-policy.js';
+import { PHAROS_ATLANTIC_CONFIG } from '../network.js';
+import { chainIdsEqual, normalizeChainId } from '../chain-id.js';
 
-/** The Atlantic chain id a native-transfer draft is bound to. */
-export const ATLANTIC_CHAIN_ID_DECIMAL = '688689';
+/**
+ * The Atlantic chain id a native-transfer draft is bound to, in canonical
+ * decimal form.
+ *
+ * R15.1: derived from `PHAROS_ATLANTIC_CONFIG.chainId`, which is the single
+ * chain-id declaration in this repository. The exported NAME is kept because
+ * existing consumers import it; the VALUE is no longer an independent literal.
+ */
+export const ATLANTIC_CHAIN_ID_DECIMAL = String(PHAROS_ATLANTIC_CONFIG.chainId);
 
 /** Wei per PHRS (18 decimals, consistent with the repository's value ceiling). */
 export const WEI_PER_PHRS = 10n ** 18n;
@@ -263,12 +272,30 @@ export function assessNativeTransferDraft(
   }
 
   /* ── Network ───────────────────────────────────────────────────────── */
-  if (input.chainId !== ATLANTIC_CHAIN_ID_DECIMAL) {
+  /*
+   * R15.1: chain ids are compared BY VALUE, never by spelling. The draft may
+   * declare `688689` or `0xa8231`; both denote Pharos Atlantic. A draft value
+   * that is not a chain id at all is a definite failure, never a pass and never
+   * silently replaced with the configured chain.
+   */
+  const expectedChainId = ATLANTIC_CHAIN_ID_DECIMAL;
+  const draftChainIdValid = normalizeChainId(input.chainId) !== null;
+
+  if (!draftChainIdValid) {
     checks.push(
       check(
         'network',
         'FAIL',
-        `Draft chain ${input.chainId} is not Pharos Atlantic Testnet (688689). ` +
+        `The draft declares '${input.chainId}', which is not a valid chain id. ` +
+          'Rebuild the draft from the connected wallet.',
+      ),
+    );
+  } else if (!chainIdsEqual(input.chainId, expectedChainId)) {
+    checks.push(
+      check(
+        'network',
+        'FAIL',
+        `Draft chain ${input.chainId} is not Pharos Atlantic Testnet (${expectedChainId}). ` +
           'Switch the wallet network or rebuild the draft on Atlantic.',
       ),
     );
@@ -277,7 +304,7 @@ export function assessNativeTransferDraft(
       check(
         'network',
         'PASS',
-        'Draft is bound to Pharos Atlantic Testnet (688689). The chain id was not ' +
+        `Draft is bound to Pharos Atlantic Testnet (${expectedChainId}). The chain id was not ` +
           'observed live because live reads are disabled on this server.',
       ),
     );
@@ -287,15 +314,15 @@ export function assessNativeTransferDraft(
         'network',
         'UNAVAILABLE',
         'The node chain id could not be read, so the network could not be observed. ' +
-          'The draft itself declares 688689.',
+          `The draft itself declares ${expectedChainId}.`,
       ),
     );
-  } else if (facts.observedChainId !== ATLANTIC_CHAIN_ID_DECIMAL) {
+  } else if (!chainIdsEqual(facts.observedChainId, expectedChainId)) {
     checks.push(
       check(
         'network',
         'FAIL',
-        `The node reports chain ${facts.observedChainId}, not 688689. The chain the ` +
+        `The node reports chain ${facts.observedChainId}, not ${expectedChainId}. The chain the ` +
           'server read is not Pharos Atlantic Testnet.',
       ),
     );
@@ -304,7 +331,7 @@ export function assessNativeTransferDraft(
       check(
         'network',
         'PASS',
-        `Draft and node both report Pharos Atlantic Testnet (688689)${facts.blockTag ? ` at block ${facts.blockTag}` : ''}.`,
+        `Draft and node both report Pharos Atlantic Testnet (${expectedChainId})${facts.blockTag ? ` at block ${facts.blockTag}` : ''}.`,
       ),
     );
   }
@@ -452,7 +479,13 @@ export function assessNativeTransferDraft(
       to: input.to,
       valueWei: valueWei === null ? '0' : valueWei.toString(),
       amountPhars: valueWei === null ? input.amountPhars : formatWeiAsPhars(valueWei),
-      chainId: input.chainId,
+      /*
+       * R15.1: reported in canonical decimal form when the declared chain id
+       * parses (so `0xa8231` is reported as `688689`), and echoed verbatim
+       * otherwise — an unparseable declaration is never rewritten into a
+       * plausible-looking chain id.
+       */
+      chainId: normalizeChainId(input.chainId) ?? input.chainId,
       transactionClass,
       suggestedGasLimit:
         estimatedGas === null

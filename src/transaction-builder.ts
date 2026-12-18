@@ -15,6 +15,7 @@ import {
   getAddress,
 } from 'viem';
 import type { SponsoredTransaction, SponsoredTransactionSerialized } from './types.js';
+import { PHAROS_ATLANTIC_CONFIG } from './network.js';
 
 /**
  * SponsoredTransactionBuilder
@@ -223,7 +224,11 @@ export function decodeSponsoredTransaction(encoded: Hex): SponsoredTransaction {
   // Full decoding would require RLP decoder
   return {
     type: 0x53,
-    chainId: 688689,
+    /*
+     * R15.1: the chain id is derived from the single network declaration
+     * (`src/network.ts`) instead of being restated here.
+     */
+    chainId: PHAROS_ATLANTIC_CONFIG.chainId,
     nonce: 0,
     gasPrice: 0n,
     gasLimit: 0n,

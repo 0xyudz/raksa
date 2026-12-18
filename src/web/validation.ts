@@ -36,6 +36,7 @@ import {
   type PolicyPreset,
 } from './config.js';
 import type { SponsorRole } from '../application/sponsor-roles.js';
+import { normalizeChainId } from '../chain-id.js';
 
 /* ════════════════════════════════════════════════════════════════════════
  * Result type
@@ -290,11 +291,31 @@ export function validateDraftRequest(body: unknown): DraftValidationOutcome {
     if (typeof amountPhars !== 'string') return amountPhars;
     const chainId = readString('chainId', 32);
     if (typeof chainId !== 'string') return chainId;
-    if (!/^\d+$/.test(chainId)) {
-      return fail('CHAIN_ID_INVALID', 'chainId must be a decimal chain id such as 688689.');
+    /*
+     * R15.1: accept BOTH decimal and 0x-prefixed hex chain ids, and compare by
+     * VALUE downstream. The previous rule accepted only `/^\d+$/`, which
+     * rejected the `0xa8231` form every wallet actually reports through
+     * `eth_chainId` — the browser then had to re-spell the value before it
+     * could be assessed.
+     *
+     * A chain id that does not parse (including `0`, `0x`, signs, exponents,
+     * separators, and anything above uint64) is refused here with the same
+     * `CHAIN_ID_INVALID` code. Nothing is substituted for it.
+     */
+    const normalizedChainId = normalizeChainId(chainId);
+    if (normalizedChainId === null) {
+      return fail(
+        'CHAIN_ID_INVALID',
+        'chainId must be a positive chain id in decimal (688689) or 0x-prefixed hex (0xa8231).',
+      );
     }
 
-    return { ok: true, value: { from, to, amountPhars, chainId } };
+    /*
+     * The canonical decimal form is what leaves the boundary, so downstream
+     * code never has to re-parse and two spellings of the same chain cannot
+     * disagree.
+     */
+    return { ok: true, value: { from, to, amountPhars, chainId: normalizedChainId } };
   } catch {
     return fail('BODY_UNREADABLE', 'The request body could not be read.');
   }

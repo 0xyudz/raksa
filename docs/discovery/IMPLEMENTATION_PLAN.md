@@ -1,5 +1,17 @@
 # IMPLEMENTATION PLAN
 
+> **Historical document — readiness language corrected (R15.1).** This file is
+> a Phase 0 / Phase 2C planning artefact written on 2026-12-08, before the tool
+> was built. Any statement below that treats the project as finished or
+> deployable to mainnet described an INTENDED end state, not a verified one,
+> and has been corrected in place where it was stated as fact.
+>
+> The currently verified deployment profile is a **local operator tool**:
+> loopback-only, single operator, no authentication, no tenant isolation.
+> Hosted multi-user deployment is **DEFERRED**. Passing automated tests is not
+> evidence of production readiness, and no such claim is made by this
+> repository.
+
 **Status:** PHASE 0 DESIGN  
 **Date:** 2026-12-08  
 **Network:** Pharos Atlantic Testnet v18.0  
@@ -1429,7 +1441,7 @@ docs/
 - [ ] All medium-severity findings documented and risk-accepted
 - [ ] Performance benchmarks met
 - [ ] Disaster recovery tested
-- [ ] Ready for mainnet deployment
+- [ ] Ready for mainnet deployment (NOT MET — no mainnet deployment exists; hosted deployment deferred)
 
 ---
 
@@ -1574,7 +1586,7 @@ TOTAL: ~12-16 weeks, 5-7 FTE
 - [ ] Audit findings resolved
 - [ ] No critical or high-severity issues
 - [ ] Disaster recovery tested
-- [ ] Confirm: Ready for production?
+- [ ] Confirm: ready to run in production? (OUTSTANDING — no such claim is made)
 
 ---
 

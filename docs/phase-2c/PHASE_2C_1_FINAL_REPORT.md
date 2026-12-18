@@ -1,5 +1,17 @@
 # PHASE 2C.1 — FINAL REPORT
 
+> **Historical document — readiness language corrected (R15.1).** This file is
+> a Phase 0 / Phase 2C planning artefact written on 2026-12-08, before the tool
+> was built. Any statement below that treats the project as finished or
+> deployable to mainnet described an INTENDED end state, not a verified one,
+> and has been corrected in place where it was stated as fact.
+>
+> The currently verified deployment profile is a **local operator tool**:
+> loopback-only, single operator, no authentication, no tenant isolation.
+> Hosted multi-user deployment is **DEFERRED**. Passing automated tests is not
+> evidence of production readiness, and no such claim is made by this
+> repository.
+
 **Completion Date:** 2026-12-08  
 **Start Time:** 2026-12-08T10:00:00Z  
 **End Time:** 2026-12-08T14:24:00Z  
@@ -11,7 +23,7 @@
 
 **Phase 2C.1: Foundation Integration — COMPLETE ✅**
 
-RAKSA Phase 2C.1 successfully delivered the application infrastructure layer with full type alignment to Phase 2A foundation. All workstreams (A-D) completed. 42/42 tests passing. TypeScript strict mode clean (0 errors). Production-ready for Phase 2C.2.
+RAKSA Phase 2C.1 successfully delivered the application infrastructure layer with full type alignment to Phase 2A foundation. All workstreams (A-D) completed. 42/42 tests passing. TypeScript strict mode clean (0 errors). Integration-ready for Phase 2C.2 (an integration finding, not a claim about readiness to run in production).
 
 ---
 
@@ -393,7 +405,7 @@ RAKSA now has a fully integrated, type-safe application layer. All 5 type alignm
 | Execution Boundaries | ✅ MAINTAINED | No real transactions |
 | Blockers | ✅ NONE | Ready for next phase |
 
-**Phase 2C.1 Status: ✅ PRODUCTION-READY**
+**Phase 2C.1 Status: ✅ INTEGRATION-READY (NOT production-ready)**
 
 **Next Phase Authorization:** Ready for Phase 2C.2 or Phase 2C.3
 

@@ -104,7 +104,14 @@
             <strong>Local preflight tool</strong>
             <span>Read-only wallet &middot; no signing &middot; no broadcast</span>
           </div>
-          <span class="sidebar-version">raksa@0.1.0 &middot; Pharos Atlantic Testnet</span>
+          <!--
+            R15.1: the package version and the network label are NOT written
+            here. Both are reported by GET /api/config (the server reads the
+            version from package.json) and this element is filled from that
+            response. A literal in this file would be an independently
+            maintained copy that could disagree with the running package.
+          -->
+          <span class="sidebar-version">Package identity loading&hellip;</span>
         </div>
       </aside>
 
