@@ -56,13 +56,13 @@ globalThis.RAKSA_DOCS = Object.freeze([
 <li><strong>Envelope bytes.</strong> Sender identity, transaction hash and payer come from decoding and recovering the signed bytes, never from a caller-supplied field.</li>
 <li><strong>Read-only transport.</strong> Chain reads happen only through an injected read-only RPC transport with an explicit read-method allowlist. Live preflight is opt-in; the SDK's unified pipeline does not ship a transport.</li>
 <li><strong>Caller input.</strong> The HTTP boundary accepts only an envelope plus server-owned identifiers (<code>policyPresetId</code>, <code>chainProfileId</code>, and <code>sponsorRole</code> on the live endpoint). Sender, hash, verdict, policy objects and chain IDs are refused by name.</li>
-<li><strong>Browser.</strong> No private keys, no wallet connection, no signing, no broadcasting. Live preflight results are returned to the caller and never persisted.</li>
+<li><strong>Browser.</strong> No private keys and no key input: the wallet connection is read-only (account, chain ID and balance reads only), and there is no signing and no broadcasting. Preflight and draft results are returned to the caller and never persisted.</li>
 </ul>
 
 <h2 id="product-surfaces">Product surfaces</h2>
 <ul>
 <li><a href="#/dashboard">Dashboard</a> — local process health, build and SDK facts, configured network, and recorded evidence read from the API.</li>
-<li><a href="#/preflight">Preflight Check</a> — evaluate a signed envelope offline, or live when the operator opted in, and export the actual result.</li>
+<li><a href="#/preflight">Preflight Check</a> — Simple Mode builds an unsigned native-transfer draft from a read-only wallet connection; Developer Mode evaluates a signed envelope offline, or live when the operator opted in, and exports the actual result.</li>
 <li><a href="#/studio">Transaction Studio</a> — inspect the recorded <code>run(1)</code> and <code>run(0)</code> ReferenceApp examples and hand them to Preflight Check.</li>
 <li><a href="#/analytics">Analytics</a> — point-in-time recorded evidence; no fabricated charts, counters or trends.</li>
 <li><a href="#/deployments">Deployments</a> — build/package facts and integration guidance; no registry or deployment service exists.</li>
@@ -722,8 +722,8 @@ if (check.status === 'VERIFIED') {
 <tr>
 <td><code>standard</code></td>
 <td>Standard sponsorship</td>
-<td><code>gas-ceiling</code> — <code>GAS_LIMIT</code> max 10,000,000 gas<br><code>value-ceiling</code> — <code>VALUE_LIMIT</code> max 100 PHRS (100 × 10<sup>18</sup> wei)</td>
-<td>Permissive protocol-shaped ceilings. Both rules are decidable for any valid envelope, so this preset reaches the approval path on live preflight.</td>
+<td><code>value-ceiling</code> — <code>VALUE_LIMIT</code> max 100 PHRS (100 × 10<sup>18</sup> wei)<br>No RAKSA gas ceiling: official Pharos documentation specifies no per-transaction protocol gas ceiling (see the evidence-classified gas policy in Settings). Live evaluations read the sponsor gas cap and check estimate sufficiency instead.</td>
+<td>Value-ceiling policy with no invented gas ceiling. The value rule is decidable for any valid envelope, so this preset reaches the approval path on live preflight.</td>
 </tr>
 <tr>
 <td><code>transfer-gas</code></td>
@@ -749,7 +749,6 @@ if (check.status === 'VERIFIED') {
 <div class="table-wrap"><table class="table">
 <thead><tr><th>Preset</th><th>Rule ID</th><th>Type</th><th>Layer</th><th>Mandatory</th><th>Value</th></tr></thead>
 <tbody>
-<tr><td><code>standard</code></td><td><code>gas-ceiling</code></td><td><code>GAS_LIMIT</code></td><td><code>ONCHAIN</code></td><td>Yes</td><td><code>maxGasLimit = 10000000</code></td></tr>
 <tr><td><code>standard</code></td><td><code>value-ceiling</code></td><td><code>VALUE_LIMIT</code></td><td><code>ONCHAIN</code></td><td>Yes</td><td><code>maxValue = 100000000000000000000</code> wei = 100 PHRS</td></tr>
 <tr><td><code>transfer-gas</code></td><td><code>gas-ceiling-transfer</code></td><td><code>GAS_LIMIT</code></td><td><code>ONCHAIN</code></td><td>Yes</td><td><code>maxGasLimit = 21000</code></td></tr>
 <tr><td><code>target-scoped</code></td><td><code>target-allowlist</code></td><td><code>TARGET_ALLOWLIST</code></td><td><code>OFFCHAIN</code></td><td>Yes</td><td><code>allowedTargets = ["0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983"]</code></td></tr>
@@ -1016,8 +1015,8 @@ if (check.status === 'VERIFIED') {
     { "id": "standard", "label": "Standard sponsorship", "description": "...",
       "evaluationMode": "ALL",
       "rules": [
-        { "ruleId": "gas-ceiling", "type": "GAS_LIMIT", "enforcementLayer": "ONCHAIN",
-          "isMandatory": true, "description": "...", "maxGasLimit": "10000000" }
+        { "ruleId": "value-ceiling", "type": "VALUE_LIMIT", "enforcementLayer": "ONCHAIN",
+          "isMandatory": true, "description": "...", "maxValue": "100000000000000000000" }
       ] }
   ],
   "sdk": { "submissionProtocol": "...", "transactionType": "0x53", "atlanticChainId": "688689" },
@@ -1240,8 +1239,8 @@ const result = body.result;
 <h2 id="principles">Principles</h2>
 <ul>
 <li><strong>Preflight is read-only.</strong> No preflight path loads a key, signs, submits, broadcasts, or calls <code>willPay</code>.</li>
-<li><strong>No keys in the browser.</strong> The web console has no wallet connection, no key input, no signing library, and no broadcast call.</li>
-<li><strong>Server-owned verdict inputs.</strong> The HTTP API accepts an envelope plus identifiers for server-owned policy presets, chain profiles, and (live only) sponsor roles. It never accepts a policy object, chain ID, sponsor address, sender, hash, or verdict.</li>
+<li><strong>Read-only wallet only.</strong> The web console connects to a wallet solely to read the account, chain ID and PHRS balance. It has no key input, no signing library, and no broadcast call, and it never requests a signature.</li>
+<li><strong>Server-owned verdict inputs.</strong> The HTTP API accepts an envelope plus identifiers for server-owned policy presets, chain profiles, and (live only) sponsor roles. It never accepts a policy object, chain ID, sponsor address, sender, hash, or verdict. The Simple Mode draft endpoint accepts only <code>from</code>, <code>to</code>, <code>amountPhars</code> and <code>chainId</code> for an UNSIGNED draft; its result cannot express an approval.</li>
 <li><strong>Closed request shapes.</strong> Unknown members are refused, not ignored; forged trust members are refused by name.</li>
 <li><strong>Offline by default, live by explicit opt-in.</strong> Live chain reads exist only when the operator sets <code>RAKSA_LIVE_PREFLIGHT=1</code> before starting the server.</li>
 <li><strong>Stateless.</strong> No persistence of envelopes, results, or history. Live results are returned only to the caller who requested them.</li>

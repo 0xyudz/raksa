@@ -986,3 +986,15 @@ test('PE-RCPT-1: the receipt route is absent (404) when live reads are disabled'
   const body = await readJson(response);
   assert.equal(body.error, 'NOT_FOUND');
 });
+
+test('PE-DOCS-1: documentation matches the shipped wallet and gas-policy behavior', async () => {
+  const docs = await (await fetch(`${baseUrl}/docs-content.js`)).text();
+  /* The read-only wallet exists; docs must not claim otherwise. */
+  assert.doesNotMatch(docs, /no wallet connection/i);
+  assert.match(docs, /read-only/i);
+  /* The removed internal 10,000,000 standard ceiling must not be documented
+   * as enforced configuration anywhere. */
+  assert.doesNotMatch(docs, /maxGasLimit = 10000000/);
+  assert.doesNotMatch(docs, /"maxGasLimit": "10000000"/);
+  assert.match(docs, /no per-transaction protocol gas ceiling/i);
+});

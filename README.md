@@ -25,7 +25,7 @@ explicit `--broadcast` flag. See [`EXECUTION_GUIDE.md`](EXECUTION_GUIDE.md).
 | Item | State |
 | --- | --- |
 | Type-check / build | ✅ passing (`tsc --noEmit` and `tsc` both exit 0) |
-| Local regression suite | ✅ **1,456/1,456 passing, 0 fail** across **42 test files, 0 unreachable** |
+| Local regression suite | ✅ **1,490/1,490 passing, 0 fail** across **42 test files, 0 unreachable** |
 | Live Atlantic RPC validation | ✅ 7/7 checks passing (see `reports/R16.0/LIVE_NETWORK_EVIDENCE.md`) |
 | Production signing path | ✅ implemented (`application/challenge-wallets/signer.ts`) — contract-payer path, offline |
 | Submission transport | ✅ implemented (`application/pharos-0x53/transports/rpc-submission-transport.ts`) — one write method, no auto-retry |
@@ -94,7 +94,9 @@ unavailable mandatory check.
 - It never reads, prints, parses, or stores private keys, seeds, or credentials
   during preflight. (The separate, explicitly-invoked `sign` CLI command reads a
   key from the environment; it never prints it and never broadcasts.)
-- It never connects to a wallet and never signs anything during preflight.
+- It connects to a wallet in read-only mode only (account, chain ID and PHRS
+  balance reads) and never signs anything during preflight; the browser never
+  requests a signature and holds no key material.
 - It never calls `willPay` (which reserves sponsor quota).
 - It never calls `eth_sendRawTransaction` from any preflight path.
 - The **offline** evaluation path (`POST /api/preflight`, the default) performs
@@ -137,6 +139,28 @@ Note: `package.json` is integrity-pinned and its `test` script enumerates eleven
 explicit `dist` paths, so a new suite cannot be named there. New suites are
 registered by side-effect import in `src/index.test.ts`, which is one of those
 eleven entry points.
+
+### Web console
+
+```bash
+npm run build                        # tsc -> dist/
+node dist/web/server.js              # serves http://127.0.0.1:4173
+```
+
+The server binds **loopback only** (`127.0.0.1`) by design: it is a local
+operator console with no authentication. Environment variables:
+
+- `RAKSA_PORT` — port (default `4173`).
+- `RAKSA_LIVE_PREFLIGHT=1` — opt in to the read-only live path
+  (`POST /api/preflight/live`, draft chain reads, and the Receipt Inspector).
+  Without it those routes are absent and drafts report UNAVAILABLE live checks.
+- `RAKSA_ALLOW_REMOTE=1` — explicit opt-in required before any non-loopback
+  bind is accepted; there are still no credentials, so remote exposure puts the
+  decision surface on the network. Do not use it casually.
+
+Simple Mode (default) uses a **read-only** wallet connection and an unsigned
+native-transfer draft; Developer Mode evaluates signed 0x53 envelopes. Only
+the unified pipeline over a signed envelope can produce `APPROVED`.
 
 ---
 
