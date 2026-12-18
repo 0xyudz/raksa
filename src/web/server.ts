@@ -1316,7 +1316,7 @@ if (invokedDirectly) {
           `  ─────────────────────────────────────────────\n` +
           `  Listening on http://${host}:${port}\n` +
           `  Bound to ${isLoopbackHost(host) ? 'loopback' : 'a ROUTABLE interface (RAKSA_ALLOW_REMOTE=1)'}.\n` +
-          `  No wallet, no signing, no broadcast: every chain read is read-only.\n` +
+          `  Read-only wallet only; no signing, no broadcast: every chain read is read-only.\n` +
           `  Live preflight is ${allowsLivePreflight() ? 'ENABLED' : 'disabled (set RAKSA_LIVE_PREFLIGHT=1)'}.\n\n`,
       );
 
@@ -1324,6 +1324,11 @@ if (invokedDirectly) {
        * Graceful shutdown: stop accepting work, let in-flight requests finish
        * within the grace period, then release the process. A signal must not
        * leave the port bound while the operator waits for a restart.
+       */
+      /*
+       * Bind each signal to its own literal name. The handler must not depend
+       * on Node passing the signal name as an argument: a synthetic emit (or a
+       * future runtime change) would otherwise log "undefined received".
        */
       const shutdown = (signal: NodeJS.Signals): void => {
         process.stdout.write(
@@ -1339,8 +1344,8 @@ if (invokedDirectly) {
         );
       };
 
-      process.once('SIGINT', shutdown);
-      process.once('SIGTERM', shutdown);
+      process.once('SIGINT', () => shutdown('SIGINT'));
+      process.once('SIGTERM', () => shutdown('SIGTERM'));
     })
     .catch((error: unknown) => {
       const message = error instanceof Error ? error.message : String(error);

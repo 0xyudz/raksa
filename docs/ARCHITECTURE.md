@@ -183,7 +183,9 @@ own object does not become unexpectedly immutable.
 
 - No transport is bundled with the server, so the default posture is no live RPC.
   The live path is opt-in and must be handed a transport (or a factory) explicitly.
-- No wallet integration and no key handling in any preflight path.
+- No wallet integration in any preflight path beyond the console's read-only
+  EIP-1193 reader (account, chain ID, balance) and no key handling anywhere in
+  the server or the browser.
 - No broadcast, submission, or deploy path reachable from a preflight. Signing and
   broadcasting exist only as separate CLI commands (`sign`, `submit`) that cannot
   be reached from evaluation.

@@ -23,6 +23,8 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { AddressInfo } from 'node:net';
 
 import {
@@ -250,4 +252,15 @@ test('R14.0 O-6 graceful shutdown releases the listener and is idempotent', asyn
   /* Calling stop again on a stopped server must resolve, not hang or throw. */
   await stopRaksaServer(server);
   assert.equal(server.listening, false);
+});
+
+test('R14.0 O-7 the startup banner describes the shipped wallet posture', () => {
+  /*
+   * The banner is the first thing an operator reads. It previously said
+   * "No wallet" after the read-only wallet shipped — a claim the product no
+   * longer makes. Pin the honest wording so it cannot drift again.
+   */
+  const source = readFileSync(resolve('src/web/server.ts'), 'utf8');
+  assert.match(source, /Read-only wallet only; no signing, no broadcast/);
+  assert.doesNotMatch(source, /No wallet, no signing, no broadcast/);
 });

@@ -25,7 +25,7 @@ explicit `--broadcast` flag. See [`EXECUTION_GUIDE.md`](EXECUTION_GUIDE.md).
 | Item | State |
 | --- | --- |
 | Type-check / build | ✅ passing (`tsc --noEmit` and `tsc` both exit 0) |
-| Local regression suite | ✅ **1,490/1,490 passing, 0 fail** across **42 test files, 0 unreachable** |
+| Local regression suite | ✅ **1,490/1,490 passing, 0 fail** across **45 test files, 0 unreachable** |
 | Live Atlantic RPC validation | ✅ 7/7 checks passing (see `reports/R16.0/LIVE_NETWORK_EVIDENCE.md`) |
 | Production signing path | ✅ implemented (`application/challenge-wallets/signer.ts`) — contract-payer path, offline |
 | Submission transport | ✅ implemented (`application/pharos-0x53/transports/rpc-submission-transport.ts`) — one write method, no auto-retry |
@@ -113,8 +113,10 @@ methods the route *actually issued*, not against a comment.
 
 ## Requirements
 
-- Node.js 20 or newer (the suite is exercised on Node 24).
-- npm.
+- Node.js 20 or newer (the suite is exercised on Node 24; `.nvmrc` pins `24`
+  for version managers, and `package.json` declares `engines.node >=20.0.0`).
+- npm (the lockfile is version 3; no `packageManager` pin is enforced, so any
+  npm that reads lockfile v3 works — verified with npm 11.16.0).
 
 No other runtime dependency is added: the package depends on `viem` only.
 
@@ -123,11 +125,17 @@ No other runtime dependency is added: the package depends on `viem` only.
 ## Build and test
 
 ```bash
-npm install        # install declared dependencies (already pinned)
+npm ci             # clean install from package-lock.json (exact tree)
 npm run build      # tsc -> dist/
 npm test           # the frozen published-core test set
 npm run lint       # tsc --noEmit
 ```
+
+`npm ci` is the reproducible install: it deletes `node_modules/` and installs
+exactly the locked tree (verified in R14 from a directory containing only
+`package.json` + `package-lock.json` — 16 packages, `viem 2.58.10`). `npm install`
+is also supported and reuses the same lockfile. A clean `tsc` build is
+byte-identical across runs (432 emitted files, verified in R14).
 
 `npm test` runs the subset enumerated in the integrity-pinned `test` script. The
 full regression suite is a superset and includes the R13.x guard suites, the
@@ -158,9 +166,25 @@ operator console with no authentication. Environment variables:
   bind is accepted; there are still no credentials, so remote exposure puts the
   decision surface on the network. Do not use it casually.
 
+Health check: `GET /api/health` returns `{"status":"ok","service":"raksa-web",
+"scope":"local-process-only","networkObserved":false,"sdkLoaded":true,...}`. It
+reports process liveness only — never Pharos network health.
+
+Shutdown: the process handles `SIGINT`/`SIGTERM`, stops accepting connections,
+lets in-flight requests finish within 5 s, and releases the port. On Windows a
+console Ctrl+C works; a programmatic `TerminateProcess` (for example
+`child.kill()` from Node) ends the process immediately without the grace path.
+
 Simple Mode (default) uses a **read-only** wallet connection and an unsigned
 native-transfer draft; Developer Mode evaluates signed 0x53 envelopes. Only
 the unified pipeline over a signed envelope can produce `APPROVED`.
+
+### Hosted deployment
+
+**Not supported.** This build has no authentication, no tenant isolation, and no
+per-user RPC accounting; it is a single-operator loopback tool. See
+`reports/R14_DEPLOYMENT_ASSESSMENT.md` for the controls that would be required
+before any hosted deployment. Do not expose the server publicly.
 
 ---
 

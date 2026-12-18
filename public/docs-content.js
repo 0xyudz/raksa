@@ -25,7 +25,7 @@ globalThis.RAKSA_DOCS = Object.freeze([
     body: `
 <p>RAKSA is a <strong>preflight verification and policy-enforcement tool</strong> for Pharos Atlantic sponsored transactions (transaction type <code>0x53</code>, chain ID <code>688689</code>). It answers one question from the signed bytes alone:</p>
 <div class="notice notice-info"><div><strong>Would this exact signed transaction be sponsored, according to the envelope bytes, one pinned chain snapshot, and a fixed policy?</strong></div></div>
-<p>Package identity: <code>raksa@0.1.0</code>, MIT license. The build contains an SDK, a command-line interface, and this local web console. None of the preflight paths sign, submit, broadcast, or spend anything.</p>
+<p>Package identity: <code>raksa@0.1.0</code> — license status not yet determined by the project owner (see the <code>LICENSE</code> file; no license is granted by this documentation). The build contains an SDK, a command-line interface, and this local web console. None of the preflight paths sign, submit, broadcast, or spend anything.</p>
 
 <h2 id="what-preflight-means">What a preflight decision means</h2>
 <p>Every evaluation produces one of three outcomes, with no fourth outcome and no partial approval:</p>
@@ -69,7 +69,7 @@ globalThis.RAKSA_DOCS = Object.freeze([
 <li><a href="#/settings">Settings</a> — read-only view of server-owned configuration.</li>
 <li><a href="#/docs">Documentation</a> — this guide, searchable with <kbd>Ctrl</kbd>+<kbd>K</kbd>.</li>
 </ul>
-<p>HTTP endpoints: <code>GET /api/health</code>, <code>GET /api/config</code>, <code>GET /api/evidence</code>, <code>POST /api/preflight</code>, and the opt-in <code>POST /api/preflight/live</code>. CLI commands: <code>preflight</code>, <code>sign</code>, <code>submit</code>, <code>receipt</code>.</p>
+<p>HTTP endpoints: <code>GET /api/health</code>, <code>GET /api/config</code>, <code>GET /api/evidence</code>, <code>POST /api/preflight</code>, the opt-in <code>POST /api/preflight/live</code>, <code>POST /api/preflight/draft</code> (Simple Mode unsigned-draft assessment — its result cannot express an approval), and the opt-in <code>GET /api/receipt</code> (Receipt Inspector). CLI commands: <code>preflight</code>, <code>sign</code>, <code>submit</code>, <code>receipt</code>.</p>
 
 <h2 id="stateless-by-design">Stateless by design</h2>
 <p>RAKSA persists no preflight history, counters, or time series. Every evaluation is returned to the caller and forgotten. The Analytics page therefore shows only recorded evidence that already exists in repository evidence files, clearly separated into offline/live preflight decisions and externally executed on-chain transactions.</p>
@@ -172,7 +172,7 @@ node examples/custom-policy/index.mjs
 <h2 id="package">Package identity</h2>
 <dl class="kv">
 <dt>Name / version</dt><dd><code>raksa@0.1.0</code></dd>
-<dt>License</dt><dd>MIT</dd>
+<dt>License</dt><dd>See the <code>LICENSE</code> file — license status not yet determined by the project owner (no license is granted by this documentation)</dd>
 <dt>Module system</dt><dd>ESM (<code>"type": "module"</code>), compiled by TypeScript to <code>dist/</code></dd>
 <dt>Entry points</dt><dd><code>dist/index.js</code> with types at <code>dist/index.d.ts</code>; subpaths declared in the <code>exports</code> map</dd>
 <dt>Runtime dependency</dt><dd><code>viem ^2.0.0</code></dd>
@@ -205,7 +205,7 @@ npm test
 <thead><tr><th>Variable</th><th>Used by</th><th>Effect</th></tr></thead>
 <tbody>
 <tr><td><code>RAKSA_PORT</code></td><td>Web server</td><td>Listening port. Default <code>4173</code>; an invalid value falls back to <code>4173</code>.</td></tr>
-<tr><td><code>RAKSA_LIVE_PREFLIGHT</code></td><td>Web server</td><td>Exact value <code>1</code> enables <code>POST /api/preflight/live</code>. Any other value or absence leaves the route absent (404).</td></tr>
+<tr><td><code>RAKSA_LIVE_PREFLIGHT</code></td><td>Web server</td><td>Exact value <code>1</code> enables read-only chain reads: <code>POST /api/preflight/live</code>, the live checks in <code>POST /api/preflight/draft</code> (node chain ID, balance, <code>eth_estimateGas</code>), and <code>GET /api/receipt</code>. Any other value or absence leaves the two routes absent (404) and the draft's live checks <code>UNAVAILABLE</code>.</td></tr>
 <tr><td><code>RAKSA_ALLOW_REMOTE</code></td><td>Programmatic server start</td><td>Exact value <code>1</code> permits a non-loopback bind host passed to <code>startRaksaServer(port, host)</code>. Not recommended; the build has no authentication.</td></tr>
 <tr><td><code>PHAROS_RPC_URL</code></td><td>CLI preflight/RPC helpers</td><td>Optional RPC endpoint override in CLI code that reads it; the web server's live transport uses the configured Atlantic endpoint. CLI commands also accept <code>--rpc-url</code>.</td></tr>
 </tbody></table></div>
@@ -1119,6 +1119,12 @@ Content-Type: application/json
 <li>Transport/RPC failures are reported as <code>INCONCLUSIVE</code> outcomes inside a 200 response, never as approval.</li>
 </ul>
 
+<h2 id="post-preflight-draft">POST /api/preflight/draft — Simple Mode (unsigned draft)</h2>
+<p>Assesses an unsigned native-transfer draft (<code>from</code>, <code>to</code>, <code>amountPhars</code>, <code>chainId</code> — the closed member list; trust members such as <code>verdict</code> or <code>envelope</code> are refused). A draft is not a signed envelope: the result carries <code>approved: false</code> and <code>signedEnvelopeVerified: false</code> as literals and classifies as <code>DRAFT_READY_FOR_WALLET_FLOW</code>, <code>DRAFT_NOT_READY</code>, or <code>DRAFT_UNVERIFIABLE</code>. Local checks (addresses, exact bigint amount parsing, the independent 100 PHRS value ceiling, network) always run; live reads (node chain ID, balance, <code>eth_estimateGas</code>) run only under the same opt-in as the live endpoint and are <code>UNAVAILABLE</code> otherwise. Sponsor eligibility, signed-envelope verification and execution simulation are <code>DELEGATED</code> — never <code>PASS</code>. Only the unified pipeline over a signed envelope in Developer Mode can produce <code>APPROVED</code>.</p>
+
+<h2 id="get-receipt">GET /api/receipt — Receipt Inspector (opt-in read-only)</h2>
+<p>Exists only when the server was started with <code>RAKSA_LIVE_PREFLIGHT=1</code>; otherwise the generic <code>404 NOT_FOUND</code>. Requires <code>?hash=0x…</code> (64 hex characters; otherwise <code>400 HASH_INVALID</code>). A missing receipt is a normal 200 with <code>found: false</code> (pending, dropped, or never sent — it proves nothing). A found receipt is classified into three separate answers: execution (<code>SUCCEEDED</code>/<code>FAILED</code>), sponsor-payment evidence (node-reported <code>payer</code> or a decoded ChallengeSponsor <code>QuotaReserved</code> log), and quota consumption (only when such a log was decoded; otherwise explicitly unknown). A failed receipt alone never proves who paid for gas.</p>
+
 <h2 id="http-status">HTTP status summary</h2>
 <div class="table-wrap"><table class="table">
 <thead><tr><th>Status</th><th>When</th></tr></thead>
@@ -1376,6 +1382,16 @@ On PowerShell: <code>$env:RAKSA_LIVE_PREFLIGHT = "1"</code> before <code>node di
 <li><strong>Copy button reports failure:</strong> clipboard access may be blocked in some headless or permission-restricted contexts. Select the text in the code block and copy manually.</li>
 <li><strong>Unknown page route:</strong> the console shows a "Page not found" page with links to all seven areas. Valid routes are <code>#/dashboard</code>, <code>#/preflight</code>, <code>#/studio</code>, <code>#/analytics</code>, <code>#/deployments</code>, <code>#/settings</code>, and <code>#/docs</code> (with <code>#/docs/&lt;slug&gt;</code>).</li>
 <li><strong>Changes to server code not reflected:</strong> rebuild with <code>npm run build</code> and restart <code>node dist/web/server.js</code>. Static files in <code>public/</code> are read per request and served with <code>Cache-Control: no-store</code>.</li>
+</ul>
+
+<h2 id="wallet-issues">Read-only wallet issues (Simple Mode)</h2>
+<ul>
+<li><strong>"No wallet provider was found":</strong> no EIP-1193 provider is injected in this browser context. Install a compatible wallet extension and reload, or use Developer Mode with a signed envelope. Nothing was signed or sent.</li>
+<li><strong>Connection was rejected in the wallet:</strong> the request was declined (EIP-1193 code <code>4001</code>). RAKSA only ever asks for the account, chain ID and balance — never a signature — so declining is always safe.</li>
+<li><strong>Unsupported network:</strong> the wallet is on a chain other than Pharos Atlantic Testnet (688689). Switch the wallet's network and reconnect; Simple Mode blocks the draft locally rather than evaluating against the wrong chain.</li>
+<li><strong>PHRS balance shows "unavailable":</strong> the wallet refused or failed the <code>eth_getBalance</code> read. This is a wallet-side read failure and does not block Developer Mode.</li>
+<li><strong>Disconnect does not clear the extension's own permission:</strong> RAKSA calls <code>wallet_revokePermissions</code> where supported and always clears its local state; some wallets keep their own connection until revoked in the extension.</li>
+<li><strong>Draft says <code>DRAFT_UNVERIFIABLE</code>:</strong> the server has live reads disabled, so node chain ID, balance and gas estimate are <code>UNAVAILABLE</code>. Restart with <code>RAKSA_LIVE_PREFLIGHT=1</code> to let the draft consult the chain. A draft is never an approval in either case.</li>
 </ul>
 
 <h2 id="cli-issues">CLI issues</h2>

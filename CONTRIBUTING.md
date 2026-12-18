@@ -23,8 +23,9 @@ outright.
 5. **No identity from the caller.** Sender and payer identity must come from
    signatures over the exact bytes, never from an input field.
 6. **No write paths in a preflight.** No `willPay`, no
-   `eth_sendRawTransaction`, no broadcast, no deploy, no wallet connection, no
-   signing during preflight.
+   `eth_sendRawTransaction`, no broadcast, no deploy, no signing during preflight.
+   The browser's wallet connection is read-only (account, chain ID and balance
+   reads only) and never requests a signature or exposes key material.
 7. **No test weakening.** Do not skip, delete, loosen, or rename a test to make a
    change pass. Add a regression test for every fixed defect.
 8. **No dependency churn** without explicit project-owner approval.

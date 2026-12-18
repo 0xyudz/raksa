@@ -997,4 +997,13 @@ test('PE-DOCS-1: documentation matches the shipped wallet and gas-policy behavio
   assert.doesNotMatch(docs, /maxGasLimit = 10000000/);
   assert.doesNotMatch(docs, /"maxGasLimit": "10000000"/);
   assert.match(docs, /no per-transaction protocol gas ceiling/i);
+  /* Both newer endpoints are documented with their honest semantics. */
+  assert.match(docs, /\/api\/preflight\/draft/);
+  assert.match(docs, /\/api\/receipt/);
+  assert.match(docs, /cannot express an approval/);
+  /* License status must not be overstated: the LICENSE file records that no
+   * license has been selected yet, so docs must not claim MIT anywhere. */
+  assert.doesNotMatch(docs, /<dt>License<\/dt><dd>MIT<\/dd>/);
+  assert.doesNotMatch(docs, /MIT license/i);
+  assert.match(docs, /not yet determined/i);
 });
