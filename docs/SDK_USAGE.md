@@ -274,6 +274,123 @@ a new value instead.
 
 ---
 
+## 9. Reading fee metrics: `averageFee: bigint | 'UNKNOWN'`
+
+**This is a type change.** Before R19.2 the sponsor-intelligence surfaces
+declared an average fee as a plain `bigint`:
+
+| Surface | Type before | Type now |
+| --- | --- | --- |
+| `IntelligenceMetric.averageFee` | `bigint` | `bigint \| 'UNKNOWN'` |
+| `SponsorMonitor.getAverageFee()` | `bigint` | `bigint \| 'UNKNOWN'` |
+| `IntelligenceSystem.getGlobalMetrics().averageFeePerTransaction` | `bigint` | `bigint \| 'UNKNOWN'` |
+
+The old type could only be satisfied by inventing a number. When no transaction
+had been recorded there was no fee history to average, and the implementation
+returned `0n` — a **claim that fees were zero**, which is a different statement
+from "no observation exists". `0n` is now reserved for a genuine observed zero,
+and an absent observation reports the string `'UNKNOWN'`.
+
+### Narrowing on `'UNKNOWN'`
+
+`'UNKNOWN'` is a string literal in the union, so an equality check narrows the
+value to `bigint` in the other branch — no cast and no runtime assertion:
+
+```ts
+import type { IntelligenceMetric } from 'raksa';
+
+function describeAverageFee(averageFee: IntelligenceMetric['averageFee']): string {
+  if (averageFee === 'UNKNOWN') {
+    return 'no fee observations recorded';
+  }
+  // TypeScript now knows `averageFee` is `bigint`.
+  return `${averageFee.toString()} wei/tx`;
+}
+```
+
+`typeof averageFee === 'bigint'` is equally valid and also narrows:
+
+```ts
+if (typeof averageFee === 'bigint') {
+  // bigint branch
+} else {
+  // 'UNKNOWN' branch
+}
+```
+
+### Safe arithmetic after narrowing
+
+Arithmetic is only safe in the `bigint` branch. Doing it before the check is a
+compile error against the union under `strict`, and in plain JavaScript it fails
+at runtime — `'UNKNOWN' * 2n` throws a `TypeError` ("Cannot mix BigInt and other
+types"), while `2n + 'UNKNOWN'` silently concatenates to `'2UNKNOWN'`. Neither
+is a fee:
+
+```ts
+const metric = monitor.generateMetric();
+
+// WRONG — does not compile against the union, and throws at runtime in
+// plain JavaScript: 'UNKNOWN' * 2n is a TypeError.
+// const doubled = metric.averageFee * 2n;
+
+// RIGHT — narrow first, then compute.
+const doubled = metric.averageFee === 'UNKNOWN' ? null : metric.averageFee * 2n;
+
+// A budget projection that has no data yet is `null`, not `0n`:
+const projectedCost =
+  metric.averageFee === 'UNKNOWN' ? null : metric.averageFee * 10n;
+```
+
+### Handling unavailable fee observations
+
+Treat `'UNKNOWN'` as *missing data*, not as a failure and not as zero. The
+distinction matters wherever a fee feeds a decision:
+
+```ts
+const averageFee = monitor.getAverageFee();
+
+if (averageFee === 'UNKNOWN') {
+  // No transactions have been recorded for this sponsor.
+  // Do NOT: substitute 0n, skip the check silently, or treat it as "free".
+  // DO: report the observation as unavailable and let the caller decide.
+  console.log('Average fee: unavailable (no observations)');
+} else {
+  console.log(`Average fee: ${averageFee.toString()} wei/tx`);
+}
+```
+
+The same rule applies to `SponsorMonitor.estimateRemainingBudget()`, which also
+returns `bigint | 'UNKNOWN'`: `'UNKNOWN'` means no initial budget was supplied,
+while `0n` means the budget is known and exhausted (or the spend exceeded it).
+And `SponsorMonitor.isRunningLow()` answers `false` when no burn rate can be
+derived — that is "no projection", not "the sponsor is healthy".
+
+`IntelligenceSystem.generateReport()` already follows this rule: with an empty
+system it prints `Average Fee: UNKNOWN`, never `0 wei/tx`.
+
+### Why zero is not equivalent to unknown
+
+- **`0n` is an observation.** A transaction whose fee was genuinely zero (or an
+  average that computes to zero) supports the statement "the average fee is
+  zero". A consumer may act on that.
+- **`'UNKNOWN'` is the absence of an observation.** It supports no statement
+  about fees at all. Mapping it to `0n` fabricates evidence: a dashboard would
+  render `0`, a threshold check would pass, a report would print `0 wei/tx`.
+- **The two are not interchangeable in either direction.** Collapsing `'UNKNOWN'`
+  to `0n` hides missing data; collapsing an observed `0n` to `'UNKNOWN'` discards
+  a real measurement. Keep them distinct at the type level and in your handling.
+
+### Migration checklist
+
+- Search for `.averageFee` and `.averageFeePerTransaction` in your code.
+- Replace unconditional `.toString()` / arithmetic with a narrowing check.
+- Replace any `?? 0n` fallback with explicit `'UNKNOWN'` handling — a `?? 0n`
+  fallback reintroduces exactly the fabrication this change removed.
+- If you exhaustively switch on the union, add an exhaustive check (a
+  `never`-typed default branch) so a future member fails compilation.
+
+---
+
 ## Error handling
 
 `runUnifiedPreflight` does not throw for chain/input conditions; it returns a

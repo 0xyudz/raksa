@@ -20,7 +20,7 @@ include key material, seeds, or live credentials in any report.
 
 If you are unsure whether something is a vulnerability, report it privately and
 describe the behaviour you observed. Include the repository revision (currently
-`R19.2`; `BUILD_INFO.revision` is `R18.3`), the exact input shape (redact
+`R19.3`; `BUILD_INFO.revision` is `R18.3`), the exact input shape (redact
 secrets), and whether any network access occurred.
 
 ---

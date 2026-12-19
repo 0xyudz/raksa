@@ -7,6 +7,78 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 versioning promise is made). Versions are `0.1.0` until the project owner
 decides on a release and a license.
 
+## [Unreleased] — R19.3 (package closure and SDK compatibility hardening)
+
+Distribution and documentation hardening. No protocol, CLI, web, runtime or
+evidence behaviour changed; `BUILD_INFO.revision` stays `R18.3` because the
+capability set did not change. The only code edit outside tests is a module
+header comment.
+
+### Fixed
+
+- **A published JavaScript file contained an unresolved relative import.**
+  `dist/application/middleware.js` was in the npm tarball and imported
+  `./pharos-client.js`, which R19.2 excluded — a dangling import in the shipped
+  package. `middleware.ts` has no production importer (its only consumers are
+  four test suites) and is unreachable from every `exports`-map entry point, so
+  it is now excluded with `!dist/application/middleware.*` rather than
+  reintroducing the write-capable `pharos-client`.
+- **Compiled test artefacts are no longer published.** `!dist/**/*.test.*`
+  removes the 220 `*.test.*` files from the tarball (55 `.test.js` suites plus
+  their declarations and maps). They are repository-only; five of them were the
+  other files that transitively reached the excluded client. The frozen `test`
+  script still runs them from the repository — `package.json`'s `test` script
+  and `exports` map are untouched.
+
+### Added
+
+- **`src/distribution-boundary.test.ts` extended** (7 → 17 tests) — `CLOSE-1`
+  asserts no packed `dist` `.js`/`.d.ts` file has an unresolved relative import
+  (covers `from`, bare `import`, dynamic `import()` and triple-slash forms);
+  `CLOSE-2` asserts no packed module has a missing transitive dependency;
+  `CLOSE-3`/`CLOSE-4` assert no `middleware` or `*.test.*` artefact is packed;
+  `CLOSE-5` re-derives from `src/` that no production module imports the
+  middleware. `BCAST-1`…`BCAST-4` pin the broadcast-transport boundary: no
+  read-only entry point (`raksa`, `unified.js`, `service.js`, `pharos-0x53`,
+  `submission.js`, `native-sponsored`, `challenge-wallets`, `read-only-rpc`,
+  the dashboard server) reaches `rpc-submission-transport.js`; the CLI is the
+  one route and constructs the transport only after the `--broadcast` gate
+  returns; no read-only closure names a chain-write method; the submission
+  boundary never constructs a transport. `SMOKE-1` copies the pack listing into
+  a temporary `node_modules/raksa` and imports all five published specifiers
+  for real (45 / 18 / 29 / 52 / 34 exports).
+- **`src/intelligence.test.ts` extended** (18 → 23 tests) — `FEE-1`…`FEE-5` pin
+  the `averageFee: bigint | 'UNKNOWN'` migration: the emitted declaration, the
+  narrowing pattern with safe arithmetic afterwards, exhaustive coverage, an
+  observed `0n` staying distinct from `'UNKNOWN'`, no shipped doc or example
+  restating the old `bigint` type, and the substance of the new SDK guide
+  section.
+- **`docs/SDK_USAGE.md` §9 "Reading fee metrics"** — documents the
+  `averageFee: bigint | 'UNKNOWN'` type change with TypeScript examples for
+  narrowing on `'UNKNOWN'`, safe arithmetic after narrowing, handling an
+  unavailable observation, and why `0n` is not equivalent to `'UNKNOWN'`, plus a
+  migration checklist.
+
+### Changed
+
+- **`package.json` `files`** — two new negations,
+  `!dist/application/middleware.*` and `!dist/**/*.test.*`. `npm pack --dry-run`
+  now lists **473 entries** (was 697: 4 middleware artefacts and 220 test
+  artefacts removed). The published package is closed: 0 unresolved relative
+  imports and 0 missing transitive dependencies across every packed module. The
+  exports map, the `test` script, the license declaration and the 45/18/29/52/34
+  export counts are unchanged.
+- **`src/application/pharos-0x53/transports/rpc-submission-transport.ts` header**
+  — the claim that the transport "is not reachable through `raksa/preflight`"
+  was inaccurate: `raksa/preflight` also exports the CLI, which imports the
+  transport. The comment now states the real boundary — the CLI constructs it
+  in `submit` only after the `--broadcast` gate, and no read-only command or
+  pipeline reaches it. Comment only; no behaviour change.
+- **Documentation** — `README.md` and `public/docs-content.js` describe the
+  middleware and test exclusions, the closed dependency graph and the
+  `averageFee` type change.
+- **Test counts** — 1,678 tests across 56 files, 0 unreachable (was 1,663 / 56).
+
 ## [Unreleased] — R19.2 (public API safety and legacy isolation)
 
 API-safety hardening. No protocol, CLI, web or evidence behaviour changed;

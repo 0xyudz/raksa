@@ -9,6 +9,8 @@
   "files": [
     "dist",
     "!dist/application/pharos-client.*",
+    "!dist/application/middleware.*",
+    "!dist/**/*.test.*",
     "public",
     "docs",
     "examples",

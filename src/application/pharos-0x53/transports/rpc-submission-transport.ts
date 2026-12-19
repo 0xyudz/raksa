@@ -7,11 +7,14 @@
  * is a separate single-purpose object that:
  *
  *   - is constructed explicitly by a caller who intends to submit,
- *   - is never imported by the preflight pipeline, the dashboard, or the
- *     read-only CLI,
+ *   - is never imported by the preflight pipeline or the dashboard,
  *   - exposes exactly one method, `submit()`, issuing exactly one JSON-RPC
  *     method, `eth_sendRawTransaction`,
- *   - is not reachable through `raksa/preflight` (the read-only surface).
+ *   - is reachable from `raksa/preflight` only because that entry point also
+ *     exports the CLI, and the CLI constructs this transport in its `submit`
+ *     command only AFTER the `--broadcast` gate has been passed. No read-only
+ *     command (`preflight`, `sign`, `receipt`) imports or constructs it, and
+ *     `runUnifiedPreflight` / `runPreflight` do not reach it at all.
  *
  * It never signs (it receives an already-signed payload), never retries an
  * ambiguous outcome (a retry could double-submit), and never falls back to a

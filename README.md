@@ -25,7 +25,7 @@ explicit `--broadcast` flag. See [`EXECUTION_GUIDE.md`](EXECUTION_GUIDE.md).
 | Item | State |
 | --- | --- |
 | Type-check / build | ✅ passing (`tsc --noEmit` and `tsc` both exit 0) |
-| Local regression suite | ✅ **1,663/1,663 passing, 0 fail** across **56 test files, 0 unreachable** |
+| Local regression suite | ✅ **1,678/1,678 passing, 0 fail** across **56 test files, 0 unreachable** |
 | Live Atlantic RPC validation | ✅ recorded live reads in [`evidence/final/`](evidence/final/) and [`evidence/kit-v0.20.0/`](evidence/kit-v0.20.0/) (see [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md)) |
 | Production signing path | ✅ implemented (`application/challenge-wallets/signer.ts`) — contract-payer path, offline |
 | Submission transport | ✅ implemented (`application/pharos-0x53/transports/rpc-submission-transport.ts`) — one write method, no auto-retry |
@@ -42,14 +42,16 @@ explicit `--broadcast` flag. See [`EXECUTION_GUIDE.md`](EXECUTION_GUIDE.md).
 | **Official kit v0.20.0** | ✅ **verified read-only** — kit at `v0.20.0` (`9e5d8d65`); preflight `ATLANTIC_PREFLIGHT_OK`; Challenge 01/02 dry-runs preview-only; kit `inspect` accepts the existing receipts. No broadcast. Two kit invariants (`directChargedToSender`, `directBudgetUntouched`) remain **NOT VERIFIED** — see [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md). Artifacts: [`evidence/kit-v0.20.0/`](evidence/kit-v0.20.0/) |
 | Production readiness | ❌ not claimed |
 
-**Latest repository revision: R19.2** (public API safety and legacy isolation:
-three runtime defects fixed in `intelligence.ts`, the non-canonical Phase 2A
-codec deprecated and isolated, configuration-drift and distribution-boundary
-tests added; no capability change).
+**Latest repository revision: R19.3** (package closure and SDK compatibility
+hardening: the dangling `middleware` import is removed from the published
+tarball, compiled test artefacts are no longer shipped, the published dependency
+graph is closed and pinned, the broadcast-transport boundary is pinned, and the
+`averageFee: bigint | 'UNKNOWN'` type change is documented; no capability
+change).
 **Latest capability change: R18.3** (receipt fee attribution, target revert
 reason decoding, gas-limit bloat warning). `BUILD_INFO.revision` stays `R18.3`;
-R18.4–R19.2 were documentation, metadata, comment/module-layout,
-test-hardening and API-safety changes only.
+R18.4–R19.3 were documentation, metadata, comment/module-layout,
+test-hardening, API-safety and packaging changes only.
 
 See [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) for the transactions, receipts,
 measured quota impact, kit verification and fee attribution; machine-readable
@@ -186,7 +188,7 @@ across two consecutive builds).
 
 `npm test` runs the frozen `test` script's eleven explicit entry points; those
 eleven side-load every other suite from `src/index.test.ts`, so the command
-executes the **whole** regression suite — all 56 test files, 1,663 tests, 0
+executes the **whole** regression suite — all 56 test files, 1,678 tests, 0
 unreachable. The measured counts are recorded in
 [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) §"Reproduction Commands".
 
@@ -326,9 +328,22 @@ to decode, verify, hash and recover a sender.
 
 **Not distributed:** `dist/application/pharos-client.*` (a write-capable RPC
 client containing `eth_sendRawTransaction`) is excluded from the npm tarball by
-a `files` negation. It remains in the repository so its own suite can run; the
-only write-capable module in the published package is the explicit
-`RpcSubmissionTransport`.
+a `files` negation, together with `dist/application/middleware.*` (its only
+production importer, which is unreachable from the `exports` map) and every
+compiled `dist/**/*.test.*` artefact. All three remain in the repository so the
+frozen `test` script can still run them; only DISTRIBUTION is narrowed. With
+those exclusions the published package is closed: every relative import in every
+packed module resolves inside the tarball. The only write-capable module in the
+published package is the explicit `RpcSubmissionTransport`, which no read-only
+entry point reaches and which the CLI constructs only after the `--broadcast`
+gate.
+
+**Type change — `averageFee`.** `IntelligenceMetric.averageFee`,
+`SponsorMonitor.getAverageFee()` and
+`IntelligenceSystem.getGlobalMetrics().averageFeePerTransaction` are
+`bigint | 'UNKNOWN'`. `'UNKNOWN'` means no fee observation exists; `0n` is
+reserved for an observed zero. Narrow before doing arithmetic — see
+[`docs/SDK_USAGE.md`](docs/SDK_USAGE.md) §9.
 
 ---
 

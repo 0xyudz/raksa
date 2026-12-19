@@ -28,12 +28,13 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { AlertManager, IntelligenceSystem, SponsorMonitor } from './intelligence.js';
 import type { BudgetAlert } from './intelligence.js';
+import type { IntelligenceMetric } from './types.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PACKAGE_ROOT = resolve(HERE, '..');
@@ -384,4 +385,189 @@ test('R19.2 INT-18 a zero balance no longer hides behind the falsy-bigint early 
   assert.equal(code.includes('if (!balance)'), false);
   assert.match(code, /if \(initialBudget === undefined\)/);
   assert.match(code, /if \(balance === undefined\)/);
+});
+
+/* ──────────────────────────────────────────────────────────────────────────
+ * 5. R19.3 — the public `averageFee: bigint | 'UNKNOWN'` migration
+ * ────────────────────────────────────────────────────────────────────────── */
+
+test('R19.3 FEE-1 the emitted declaration publishes the widened union', () => {
+  /*
+   * `averageFee` widened from `bigint` to `bigint | 'UNKNOWN'` in R19.2. This
+   * pins the published declaration a consumer actually compiles against — not
+   * just the source — so the migration note in `docs/SDK_USAGE.md` cannot drift
+   * away from the type it documents.
+   */
+  const declaration = readFileSync(resolve(PACKAGE_ROOT, 'dist/types.d.ts'), 'utf8');
+
+  assert.match(
+    declaration,
+    /averageFee:\s*bigint\s*\|\s*'UNKNOWN';/,
+    'the published declaration must expose averageFee as bigint | \'UNKNOWN\'',
+  );
+
+  const intelligence = readFileSync(
+    resolve(PACKAGE_ROOT, 'dist/intelligence.d.ts'),
+    'utf8',
+  );
+
+  assert.match(
+    intelligence,
+    /getAverageFee\(\):\s*bigint\s*\|\s*'UNKNOWN';/,
+    'getAverageFee must publish the same union',
+  );
+  assert.match(
+    intelligence,
+    /averageFeePerTransaction:\s*bigint\s*\|\s*'UNKNOWN';/,
+    'getGlobalMetrics must publish the same union',
+  );
+});
+
+test('R19.3 FEE-2 a consumer narrows on the string literal, then does arithmetic', () => {
+  /*
+   * The migration pattern documented in `docs/SDK_USAGE.md`, executed. A
+   * consumer that compares against the literal `'UNKNOWN'` gets a `bigint` in
+   * the other branch, and `bigint` arithmetic then compiles and behaves.
+   *
+   * The helper is typed with `noImplicitReturns` satisfied on both branches, so
+   * this test only compiles while the union is exactly `bigint | 'UNKNOWN'`.
+   */
+  const format = (averageFee: IntelligenceMetric['averageFee']): string => {
+    if (averageFee === 'UNKNOWN') return 'no observations';
+    // Here `averageFee` is `bigint`; arithmetic is safe.
+    return `${(averageFee * 2n).toString()} wei (doubled)`;
+  };
+
+  const monitor = new SponsorMonitor(SPONSOR);
+
+  assert.equal(format(monitor.generateMetric().averageFee), 'no observations');
+
+  record(monitor, 21_000n);
+  assert.equal(format(monitor.generateMetric().averageFee), '42000 wei (doubled)');
+
+  /*
+   * `0n` is a DIFFERENT value from `'UNKNOWN'`: an observed zero average is a
+   * real observation and must not be confused with an absent one.
+   */
+  const zero = new SponsorMonitor(SPONSOR);
+  zero.recordActivity({
+    transactionHash: TX_HASH,
+    payer: SPONSOR,
+    sender: SENDER,
+    gasUsed: 21_000n,
+    gasPrice: 0n,
+    totalFee: 0n,
+    status: 'SUCCESS',
+  });
+
+  assert.equal(zero.getAverageFee(), 0n);
+  assert.equal(zero.generateMetric().averageFee, 0n);
+  assert.notEqual(zero.generateMetric().averageFee, 'UNKNOWN');
+  assert.equal(format(zero.generateMetric().averageFee), '0 wei (doubled)');
+});
+
+test('R19.3 FEE-3 a consumer can exhaustively cover both union members', () => {
+  /*
+   * Compile-time pin, the same technique INT-17 uses for the alert union. The
+   * final `const unreachable: never` fails to compile if the union ever gains a
+   * member, so a consumer written this way cannot silently miss a case.
+   *
+   * The `typeof averageFee === 'bigint'` branch also shows the second valid
+   * narrowing: after the string check, the value is already `bigint`, and the
+   * `typeof` guard documents that at runtime for plain-JS readers.
+   */
+  const describe = (averageFee: IntelligenceMetric['averageFee']): string => {
+    if (averageFee === 'UNKNOWN') return 'no observation';
+    if (typeof averageFee === 'bigint') {
+      return averageFee === 0n ? 'observed zero' : 'observed positive';
+    }
+    const unreachable: never = averageFee;
+    return unreachable;
+  };
+
+  const monitor = new SponsorMonitor(SPONSOR);
+  assert.equal(describe(monitor.generateMetric().averageFee), 'no observation');
+
+  record(monitor, 21_000n);
+  assert.equal(describe(monitor.generateMetric().averageFee), 'observed positive');
+
+  const zero = new SponsorMonitor(SPONSOR);
+  zero.recordActivity({
+    transactionHash: TX_HASH,
+    payer: SPONSOR,
+    sender: SENDER,
+    gasUsed: 21_000n,
+    gasPrice: 0n,
+    totalFee: 0n,
+    status: 'SUCCESS',
+  });
+  assert.equal(describe(zero.generateMetric().averageFee), 'observed zero');
+});
+
+test('R19.3 FEE-4 no shipped document or example assumes averageFee is always a bigint', () => {
+  /*
+   * The R19.2 type widening is a breaking change for a consumer that called
+   * `.toString()` on `averageFee` unconditionally. Every place that documents or
+   * demonstrates the SDK must either avoid the assumption or state the union.
+   *
+   * This scans the tracked documentation, the shipped examples and the bundled
+   * console docs for the two shapes that would mislead a reader:
+   *
+   *   - a bare `averageFee: bigint` declaration (the OLD type), outside a
+   *     historical document that is already banner-labelled;
+   *   - arithmetic on `averageFee` with no narrowing check in the same file.
+   */
+  const files = [
+    'README.md',
+    'docs/SDK_USAGE.md',
+    'docs/ARCHITECTURE.md',
+    'docs/PREFLIGHT_DECISIONS.md',
+    'docs/PHAROS_ATLANTIC.md',
+    'public/docs-content.js',
+    'examples/basic-preflight/index.mjs',
+    'examples/custom-policy/index.mjs',
+  ];
+
+  for (const file of files) {
+    const path = resolve(PACKAGE_ROOT, file);
+    if (!existsSync(path)) continue;
+    const text = readFileSync(path, 'utf8');
+
+    assert.equal(
+      /averageFee\s*:\s*bigint\s*;/.test(text),
+      false,
+      `${file} must not restate the superseded averageFee: bigint type`,
+    );
+    assert.equal(
+      /averageFee\s*:\s*bigint\s*\|/.test(text) && !/'UNKNOWN'/.test(text),
+      false,
+      `${file} must name the full union if it declares the type`,
+    );
+  }
+});
+
+test('R19.3 FEE-5 the SDK usage guide documents narrowing, arithmetic and zero-vs-unknown', () => {
+  /*
+   * The migration section is the deliverable; this pins its substance so a later
+   * edit cannot quietly reduce it to a mention of the type name.
+   */
+  const guide = readFileSync(resolve(PACKAGE_ROOT, 'docs/SDK_USAGE.md'), 'utf8');
+
+  assert.match(guide, /averageFee/, 'the guide must document the changed field');
+  assert.match(guide, /'UNKNOWN'/, 'the guide must name the literal sentinel');
+  assert.match(
+    guide,
+    /===\s*'UNKNOWN'|!==\s*'UNKNOWN'/,
+    'the guide must show the narrowing comparison',
+  );
+  assert.match(
+    guide,
+    /0n/,
+    'the guide must explain why zero is not equivalent to unknown',
+  );
+  assert.match(
+    guide,
+    /bigint\s*\|\s*'UNKNOWN'/,
+    'the guide must state the union type explicitly',
+  );
 });

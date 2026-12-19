@@ -11,7 +11,7 @@
 - **License status**: `UNLICENSED` in `package.json` — no license has been selected by the project owner (see `LICENSE` and §"Owner decisions" below).
 - **Explorer links (R18.4)**: every transaction table below carries a `PharosScan` column. All four `/tx/<hash>` routes resolve (HTTP 200), but PharosScan is a client-rendered SPA with no public API, so the page body cannot confirm a transaction; the transaction facts are verified against the chain instead. See §"PharosScan explorer links — what was verified".
 - **Evidence requirements reconciled (R18.4)**: see §"Submission evidence requirements (Step 2 guide reconciliation)".
-- **Generated**: 2026-12-17 (kit verification appended 2026-12-18; R18.3 fee-attribution note appended 2026-12-18; R18.4 explorer links, evidence reconciliation and owner-decision notes appended 2026-12-18; R18.9 tracked-file and documentation references reconciled 2026-12-19; R19.2 API-safety and tarball-boundary counts reconciled 2026-12-19)
+- **Generated**: 2026-12-17 (kit verification appended 2026-12-18; R18.3 fee-attribution note appended 2026-12-18; R18.4 explorer links, evidence reconciliation and owner-decision notes appended 2026-12-18; R18.9 tracked-file and documentation references reconciled 2026-12-19; R19.2 API-safety and tarball-boundary counts reconciled 2026-12-19; R19.3 package-closure and test counts reconciled 2026-12-19)
 
 > **Honest scope.** This file is compiled from artifacts that exist in this
 > repository. It is **not** the output of `./lab proof-pack`, which scans and
@@ -451,13 +451,13 @@ key is needed for any command in this section.
 npm ci
 npm run lint          # tsc --noEmit
 npm run build         # tsc → dist/
-npm test              # 1,663 tests, 56 test files
+npm test              # 1,678 tests, 56 test files
 node examples/basic-preflight/index.mjs     # → INCONCLUSIVE / SNAPSHOT_UNAVAILABLE
 node examples/custom-policy/index.mjs       # → REJECTED / POLICY_REJECTED, 0 chain reads
 node scripts/build-recorded-examples.mjs --check   # recorded-examples.js is up to date
 ```
 
-Expected: `npm test` reports **1,663 passing, 0 failing** (7 top-level suites; 56
+Expected: `npm test` reports **1,678 passing, 0 failing** (7 top-level suites; 56
 test files loaded, 0 unreachable).
 
 ### 2. Read-only — preflight a recorded envelope with the CLI
@@ -605,10 +605,15 @@ mean a reviewer can see it. Every essential submission artifact is tracked:
 Total tracked files: **265** (`git ls-files`, 261 before the four R19.2 suites).
 `dist/` is build output and is not tracked; `npm run build` regenerates it from
 `src/` (612 emitted files, byte-identical across two builds). `npm pack
---dry-run` = **697 entries**, and contains no `src/`, `reports/`, `.env` or
+--dry-run` = **473 entries**, and contains no `src/`, `reports/`, `.env` or
 `node_modules`. It also excludes `dist/application/pharos-client.*` (8
-artefacts; a write-capable RPC client); see [`CHANGELOG.md`](CHANGELOG.md)
-R19.2.
+artefacts; a write-capable RPC client), `dist/application/middleware.*` (4
+artefacts; its only production importer, unreachable from the exports map) and
+every compiled `dist/**/*.test.*` artefact (220 files). All three remain in the
+repository so the frozen `test` script can still run them; only distribution is
+narrowed. With those exclusions the published package is closed: **0 unresolved
+relative imports** and **0 missing transitive dependencies** across every packed
+module. See [`CHANGELOG.md`](CHANGELOG.md) R19.2 and R19.3.
 
 **Gitignored and therefore NOT part of the public repository:** `reports/**`
 (phase reports, `reports/FINAL-SUBMISSION/`, `reports/_r153/`), `.env`, `dist/`,

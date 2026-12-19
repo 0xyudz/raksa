@@ -12,7 +12,7 @@ local operator tool; see [`../README.md`](../README.md) for current status and
 | [`SUBMISSION_PROOF.md`](../SUBMISSION_PROOF.md) | Boundary record, fee attribution, kit invariants, owner decisions and tracked evidence map. |
 | [`SECURITY.md`](../SECURITY.md) | Threat model, enforced guarantees, limitations and reporting. |
 | [`CONTRIBUTING.md`](../CONTRIBUTING.md) | Invariants, test registration and change workflow. |
-| [`CHANGELOG.md`](../CHANGELOG.md) | Revision history through R19.2. |
+| [`CHANGELOG.md`](../CHANGELOG.md) | Revision history through R19.3. |
 | [`LICENSE`](../LICENSE) | Placeholder: no license has been chosen (`UNLICENSED`). |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Layers, trust boundaries and pipeline structure. |
 | [`PHAROS_ATLANTIC.md`](PHAROS_ATLANTIC.md) | Chain facts, sponsor roles, read surface and verification scope. |
