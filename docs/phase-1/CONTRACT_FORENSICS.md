@@ -1,5 +1,10 @@
 # PHASE 1 WS-A: CONTRACT FORENSICS REPORT
 
+> **Historical document (R18.9).** Retained for provenance. This file describes an
+> earlier project phase and is not current status or usage guidance. Start at
+> [`docs/README.md`](../README.md) for the documentation map and
+> [`SUBMISSION_PROOF.md`](../../SUBMISSION_PROOF.md) for the tracked evidence record.
+
 **Status:** IN PROGRESS  
 **Date:** 2026-12-08  
 **Investigation:** Read-only bytecode analysis and storage querying  

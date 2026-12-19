@@ -1,5 +1,10 @@
 # PHASE 2C.2B.2.0 — IMPLEMENTATION PLAN
 
+> **Historical document (R18.9).** Retained for provenance. This file describes an
+> earlier project phase and is not current status or usage guidance. Start at
+> [`docs/README.md`](../README.md) for the documentation map and
+> [`SUBMISSION_PROOF.md`](../../SUBMISSION_PROOF.md) for the tracked evidence record.
+
 **Revision:** 1
 **Date:** 2026-06-09
 **Status:** AUDIT OUTPUT — plan only. No production code written in this phase.

@@ -169,11 +169,9 @@ const STATUS_LABELS = new Map([
 /**
  * The block comment at the top of the asset.
  *
- * Kept verbatim from the committed asset so regeneration is byte-for-byte and
- * the shipped file does not change. The machine-readable sources the broadcast
- * rows are actually read from are named in `BROADCAST_SOURCE` below; the two
- * prose reports this header cites are the human-readable record of the same
- * events.
+ * R18.9: the header cites tracked evidence files only (evidence/step2/ and
+ * evidence/final/onchain-transactions-verification.json), never gitignored
+ * reports/ prose. Regeneration stays byte-for-byte reproducible.
  */
 const HEADER = [
   '/*',
@@ -182,7 +180,7 @@ const HEADER = [
   ' * Generated from repository evidence files:',
   ' *   evidence/step2/run1-signed.json, run1-preflight.json',
   ' *   evidence/step2/run0-signed.json, run0-preflight.json',
-  ' *   reports/R18.1/ONCHAIN_EVIDENCE.md, reports/STEP2/CHALLENGE_02_RESULT.md',
+  ' *   evidence/final/onchain-transactions-verification.json',
   ' *',
   ' * These are recorded test vectors and historical records. They are NOT live',
   ' * state, NOT proof of current chain conditions, and contain NO key material:',

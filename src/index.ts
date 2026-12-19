@@ -136,7 +136,7 @@ export const BUILD_INFO = {
   buildDate: null,
   /**
    * True because live preflight and recorded on-chain transactions were
-   * verified against Atlantic RPC (see `reports/R18.1/` and `reports/STEP2/`).
+   * verified against Atlantic RPC (see `SUBMISSION_PROOF.md` and `evidence/`).
    * A statement about verification, not safety: the SDK never submits
    * transactions, and the dashboard is not a hosted service.
    */

@@ -4,7 +4,7 @@
  * Generated from repository evidence files:
  *   evidence/step2/run1-signed.json, run1-preflight.json
  *   evidence/step2/run0-signed.json, run0-preflight.json
- *   reports/R18.1/ONCHAIN_EVIDENCE.md, reports/STEP2/CHALLENGE_02_RESULT.md
+ *   evidence/final/onchain-transactions-verification.json
  *
  * These are recorded test vectors and historical records. They are NOT live
  * state, NOT proof of current chain conditions, and contain NO key material:

@@ -6,8 +6,9 @@ enforces, and the limitations you must not mistake for guarantees.
 
 It does not claim that the product is production-ready. Live read-only
 validation against Pharos Atlantic has been performed and is recorded in
-`reports/R16.0/LIVE_NETWORK_EVIDENCE.md` and `reports/R18.1/ONCHAIN_EVIDENCE.md`;
-that is not a security audit. See `reports/R14.0/REMAINING_BLOCKERS.md`.
+[`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md), [`evidence/final/`](evidence/final/)
+and [`evidence/kit-v0.20.0/`](evidence/kit-v0.20.0/); that is not a security
+audit. See [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) §"Not claimed".
 
 ---
 
@@ -18,8 +19,9 @@ owner's established private channel. Do not open a public issue, and do not
 include key material, seeds, or live credentials in any report.
 
 If you are unsure whether something is a vulnerability, report it privately and
-describe the behaviour you observed. Include the revision (`R18.3`), the exact
-input shape (redact secrets), and whether any network access occurred.
+describe the behaviour you observed. Include the repository revision (currently
+`R18.9`; `BUILD_INFO.revision` is `R18.3`), the exact input shape (redact
+secrets), and whether any network access occurred.
 
 ---
 
@@ -78,10 +80,14 @@ These are known and documented rather than hidden:
 
 - **Live validation is available but opt-in.** The live path
   (`POST /api/preflight/live`) is off unless `RAKSA_LIVE_PREFLIGHT=1`, and it
-  issues only the 9 allowlisted read methods. `BUILD_INFO.liveNetworkVerified` is
-  now `true` because the live path was exercised against the real Atlantic
-  endpoint and four sponsored transactions were broadcast and receipt-verified
-  (`reports/R18.1/`, `reports/STEP2/`). That flag states verification, not safety.
+  issues only the 9 allowlisted read methods. `BUILD_INFO.liveNetworkVerified`
+  is now `true` because the live path was exercised against the real Atlantic
+  endpoint and four recorded `0x53` transactions were broadcast and
+  receipt-verified: A and B were sponsored successes, C was declined and the
+  sender paid, and Challenge 02 (Boundary 1) was included and reverted with the
+  sponsor paying. See [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) and
+  [`evidence/final/`](evidence/final/). That flag states verification, not
+  safety.
 - **Sender activation is `UNKNOWN`.** No authoritative activation method exists
   in the pinned sources. It is reported as a non-blocking `UNKNOWN`
   observation; it is not silently assumed active.
@@ -89,8 +95,10 @@ These are known and documented rather than hidden:
   pinned sources. The observed locked balance is reported, but no invented
   threshold is applied. The authoritative per-call answer is the sponsor's
   `checkPayment` preview.
-- **Gas safety margin defaults to zero.** The product defines no margin. A caller
-  may pass `safetyMarginBps`, which is clamped and echoed into evidence.
+- **Gas safety margin defaults to 2,000 bps (20%).** It is the documented sizing
+  rule from the official starter kit (`ceil(eth_estimateGas × 1.20)`). A caller
+  may pass `safetyMarginBps` (clamped to `0..10_000` and echoed into evidence);
+  passing `0` disables the margin explicitly.
 - **Simulation uses `eth_call` only.** `eth_simulateV1` and `debug_traceCall` are
   deliberately not used.
 - **Contract creation is unsupported.** A deployment has no callee to estimate

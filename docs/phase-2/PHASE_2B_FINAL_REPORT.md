@@ -1,5 +1,10 @@
 # PHASE 2B FINAL REPORT
 
+> **Historical document (R18.9).** Retained for provenance. This file describes an
+> earlier project phase and is not current status or usage guidance. Start at
+> [`docs/README.md`](../README.md) for the documentation map and
+> [`SUBMISSION_PROOF.md`](../../SUBMISSION_PROOF.md) for the tracked evidence record.
+
 **Completion Date:** 2026-12-08  
 **Network:** Pharos Atlantic Testnet v18.0  
 **Status:** ✅ PHASE 2B COMPLETE - READY FOR PHASE 2C AUTHORIZATION

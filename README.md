@@ -20,13 +20,13 @@ explicit `--broadcast` flag. See [`EXECUTION_GUIDE.md`](EXECUTION_GUIDE.md).
 
 ## Status
 
-**R18.1: wallets A/B/C executed on Pharos Atlantic. Three 0x53 transactions broadcast and confirmed by receipt.**
+**Execution record (R18.1): wallets A/B/C executed on Pharos Atlantic. Three 0x53 transactions broadcast and confirmed by receipt.**
 
 | Item | State |
 | --- | --- |
 | Type-check / build | ✅ passing (`tsc --noEmit` and `tsc` both exit 0) |
 | Local regression suite | ✅ **1,611/1,611 passing, 0 fail** across **52 test files, 0 unreachable** |
-| Live Atlantic RPC validation | ✅ 7/7 checks passing (see `reports/R16.0/LIVE_NETWORK_EVIDENCE.md`) |
+| Live Atlantic RPC validation | ✅ recorded live reads in [`evidence/final/`](evidence/final/) and [`evidence/kit-v0.20.0/`](evidence/kit-v0.20.0/) (see [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md)) |
 | Production signing path | ✅ implemented (`application/challenge-wallets/signer.ts`) — contract-payer path, offline |
 | Submission transport | ✅ implemented (`application/pharos-0x53/transports/rpc-submission-transport.ts`) — one write method, no auto-retry |
 | CLI / dashboard verdict source | ✅ both delegate to `runUnifiedPreflight` (parity pinned by `parity-r18.test.ts`) |
@@ -36,25 +36,31 @@ explicit `--broadcast` flag. See [`EXECUTION_GUIDE.md`](EXECUTION_GUIDE.md).
 | **Wallet A** | ✅ **sponsored, `status 0x1`** — tx [`0x43109054…`](https://atlantic.pharosscan.xyz/tx/0x43109054c4406e7a4ec7273b5a2e080abab008b0633e79ddb90ea505c3cec61d), block 34,421,069 |
 | **Wallet B** | ✅ **sponsored, `status 0x1`** — tx [`0xb9dfb9b8…`](https://atlantic.pharosscan.xyz/tx/0xb9dfb9b8c37db4b2bc0698c1a7148c7501e8f3e936cb907c43d581212ec3b24d), block 34,421,113 — **the successful control, not a boundary** |
 | **Wallet C** | ✅ **declined by sponsor, included and reverted (`status 0x0`)** — tx [`0xb3b00898…`](https://atlantic.pharosscan.xyz/tx/0xb3b0089899764cebf3a1e95bcdaeb84f9219e63ba4d3130f44fe4c7a964b7f35), block 34,421,140; the **sender** paid |
-| Challenge 02 vector | ✅ **defined and verified on chain** — `run(0)` reverts with `ZeroInput()` (`0xaf458c07`); see `reports/STEP2/` |
+| Challenge 02 vector | ✅ **defined and verified on chain** — `run(0)` reverts with `ZeroInput()` (`0xaf458c07`); see [`evidence/step2/`](evidence/step2/) |
 | **Challenge 02 execution** | ✅ **executed — Boundary 1 (on-chain)** — tx [`0x7b30dce5…`](https://atlantic.pharosscan.xyz/tx/0x7b30dce599051cb7273015b42a2915a22f209c4899056ef872ff93fa0bb1221c), block 34,436,810, `status 0x0`; quota −1.5e15 wei, sponsor paid 34,233e9 wei, sender paid 0 |
 | **Challenge 01 vectors** | ⚠️ **declined in live read-only sponsor preview; not broadcast — Boundary 2 (reproducible preflight decision, no receipt)** — C `payerData` spoof → `InsufficientBudget` (9), A `value=1` → `NonZeroValue` (6); no transaction hash, no explorer link (see [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) §"Boundary 2") |
 | **Official kit v0.20.0** | ✅ **verified read-only** — kit at `v0.20.0` (`9e5d8d65`); preflight `ATLANTIC_PREFLIGHT_OK`; Challenge 01/02 dry-runs preview-only; kit `inspect` accepts the existing receipts. No broadcast. Two kit invariants (`directChargedToSender`, `directBudgetUntouched`) remain **NOT VERIFIED** — see [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md). Artifacts: [`evidence/kit-v0.20.0/`](evidence/kit-v0.20.0/) |
 | Production readiness | ❌ not claimed |
 
-**Latest code revision: R18.3 (receipt fee attribution, target revert reason decoding, gas-limit bloat warning, release hardening).**
-**R18.4 is documentation-only** (submission readiness: explorer links, evidence-requirements reconciliation, kit-invariant disclosure, owner-decision notes) — no code, protocol, API or evidence changed, so `BUILD_INFO.revision` stays `R18.3`.
+**Latest repository revision: R18.9** (publication hygiene: LF checkout
+enforcement and documentation corrections; no capability change).
+**Latest capability change: R18.3** (receipt fee attribution, target revert
+reason decoding, gas-limit bloat warning). `BUILD_INFO.revision` stays `R18.3`;
+R18.4–R18.9 were documentation, metadata, comment/module-layout and
+test-hardening changes only.
 
-See `reports/R18.1/ONCHAIN_EVIDENCE.md` for the transactions, receipts, and
-measured quota impact, and `reports/R18.2/` for the R18.2 implementation record.
-This revision's changes are listed in [`CHANGELOG.md`](CHANGELOG.md).
+See [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) for the transactions, receipts,
+measured quota impact, kit verification and fee attribution; machine-readable
+evidence lives under [`evidence/`](evidence/). This revision's changes are
+listed in [`CHANGELOG.md`](CHANGELOG.md).
 
 **Final submission package:** [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) at the
-repository root, and the full package under
-[`reports/FINAL-SUBMISSION/`](reports/FINAL-SUBMISSION/README.md) — start at its
-`README.md`. Note that `reports/` is gitignored, so that directory is present in
-the working tree but not in Git history; everything a reviewer needs is tracked
-under `evidence/`, `docs/`, `src/` and the repository root.
+repository root, with tracked evidence under [`evidence/final/`](evidence/final/),
+[`evidence/step2/`](evidence/step2/) and
+[`evidence/kit-v0.20.0/`](evidence/kit-v0.20.0/). Everything a reviewer needs is
+tracked under `evidence/`, `docs/`, `src/`, `examples/` and the repository root.
+`reports/` is a gitignored local working area and is not part of a public
+checkout.
 
 **Submission evidence, in one line each** (details in [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md)):
 
@@ -68,8 +74,9 @@ The build identifies itself as revision `R18.3` and reports
 against live Atlantic RPC (the live preflight path was exercised against the
 real endpoint, and the recorded transactions were receipt-verified); it is not a
 statement that the SDK's own submission boundary performs network I/O — that
-boundary performs none by design. Live read-only connectivity, chain identity
-and contract deployment are recorded in `reports/R16.0/LIVE_NETWORK_EVIDENCE.md`.
+boundary performs none by design. Live read-only connectivity, chain identity,
+contract deployment and the four receipt re-verifications are recorded in
+[`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) and [`evidence/final/`](evidence/final/).
 Treat every "APPROVED" as a local verdict about one pinned snapshot, not as a
 promise about the chain.
 
@@ -172,13 +179,14 @@ npm run lint       # tsc --noEmit
 exactly the locked tree (verified in R14 from a directory containing only
 `package.json` + `package-lock.json` — 16 packages, `viem 2.58.10`). `npm install`
 is also supported and reuses the same lockfile. A clean `tsc` build is
-byte-identical across runs (468 emitted files, verified by hashing `dist/`
+byte-identical across runs (596 emitted files, verified by hashing `dist/`
 across two consecutive builds).
 
 `npm test` runs the frozen `test` script's eleven explicit entry points; those
 eleven side-load every other suite from `src/index.test.ts`, so the command
 executes the **whole** regression suite — all 52 test files, 1,611 tests, 0
-unreachable. The measured counts are recorded in `reports/R18.2/VERIFICATION.md`.
+unreachable. The measured counts are recorded in
+[`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) §"Reproduction Commands".
 
 Note: `package.json` is integrity-pinned and its `test` script enumerates eleven
 explicit `dist` paths, so a new suite cannot be named there. New suites are
@@ -220,8 +228,9 @@ the unified pipeline over a signed envelope can produce `APPROVED`.
 
 **Not supported.** This build has no authentication, no tenant isolation, and no
 per-user RPC accounting; it is a single-operator loopback tool. See
-`reports/R14_DEPLOYMENT_ASSESSMENT.md` for the controls that would be required
-before any hosted deployment. Do not expose the server publicly.
+[`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) §"Operating model and hosted
+deployment" for the controls that would be required before any hosted
+deployment. Do not expose the server publicly.
 
 ---
 
@@ -323,11 +332,9 @@ src/
                                opt-in read-only live preflight
 public/                        static dashboard assets
 examples/                      offline runnable examples
-docs/                          developer documentation (this revision)
-reports/R18.1/                 on-chain execution evidence
-reports/R18.2/                 live dashboard path + policy-file bound recovery
-reports/FINAL-SUBMISSION/      final submission package (gitignored; working tree only)
-evidence/                      tracked on-chain and preflight evidence
+docs/                          developer documentation and historical classification
+evidence/                      tracked on-chain, step-2 and kit evidence
+reports/                       local audit notes (gitignored; absent from a public checkout)
 SUBMISSION_PROOF.md            organizer-required boundary & fee attribution proof
 ```
 
@@ -335,6 +342,8 @@ SUBMISSION_PROOF.md            organizer-required boundary & fee attribution pro
 
 ## Documentation
 
+- [`docs/README.md`](docs/README.md) — documentation map and classification of
+  current references versus retained historical records.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — layers, trust boundaries,
   and the check pipeline.
 - [`docs/PHAROS_ATLANTIC.md`](docs/PHAROS_ATLANTIC.md) — chain facts, sponsor
@@ -366,8 +375,8 @@ The owner must still choose a license and a copyright holder line.
   organizer decision about the challenge keys that were exposed earlier in the
   project session; those keys are treated as compromised and no broadcast was
   performed with them. Full record and the exact decision needed:
-  `reports/FINAL-SUBMISSION/CHALLENGE_01.md` and
-  `ORGANIZER_UNBLOCKING_CHECKLIST.md`.
+  [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) §"Boundary 2" and
+  [`ORGANIZER_UNBLOCKING_CHECKLIST.md`](ORGANIZER_UNBLOCKING_CHECKLIST.md).
 - **Challenge 02 is executed, with one documented disagreement.** Tx
   `0x7b30dce599051cb7273015b42a2915a22f209c4899056ef872ff93fa0bb1221c` (block
   34,436,810, `status 0x0`): ChallengeSponsor approved `run(0)`, the target
@@ -377,7 +386,8 @@ The owner must still choose a license and a copyright holder line.
   the call did revert; it was broadcast deliberately as a probe, on explicit
   authorization. The guide's "settled at `gasUsed × effectiveGasPrice`" was **not**
   observed: no refund of the 1,465,767,000,000,000 wei difference appeared
-  through block 34,436,947. Full record: `reports/STEP2/CHALLENGE_02_RESULT.md`.
+  through block 34,436,947. Full record: [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md)
+  §"Boundary 1" and [`evidence/step2/`](evidence/step2/).
 - **Sender activation** and **vault watermark** have no authoritative on-chain
   answer in the pinned sources. They are reported as typed `UNKNOWN`
   observations and do not silently pass.

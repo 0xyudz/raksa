@@ -1,5 +1,12 @@
 # QUICK START — Eksekusi Wallet A/B/C di Pharos Atlantic
 
+> **Dokumen historis (diperbarui R18.9).** Panduan ini ditulis saat eksekusi
+> masih diblokir; status di bawah mencerminkan eksekusi yang benar-benar terjadi.
+> Sumber kebenaran publik sekarang adalah [`README.md`](README.md),
+> [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md), dan
+> [`docs/README.md`](docs/README.md). Catatan audit lokal di `reports/` tidak ikut
+> di-commit.
+
 **Status saat ini: `EXECUTED ON ATLANTIC`.** Tiga transaksi `0x53` sudah
 ditandatangani, di-broadcast, dan dikonfirmasi receipt:
 
@@ -11,7 +18,7 @@ ditandatangani, di-broadcast, dan dikonfirmasi receipt:
 
 Challenge 02 (Boundary 1): [`0x7b30dce5…`](https://atlantic.pharosscan.xyz/tx/0x7b30dce599051cb7273015b42a2915a22f209c4899056ef872ff93fa0bb1221c) — blok 34,436,810, `status 0x0`.
 
-Detail lengkap: `reports/R18.1/ONCHAIN_EVIDENCE.md`.
+Detail lengkap: [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) dan `evidence/final/`.
 
 > **PERINGATAN (dipertahankan).** Versi lama file ini memuat klasifikasi
 > `SUBMISSION READY — VERIFIED` beserta angka dampak budget
@@ -28,13 +35,19 @@ node --version            # >= 20
 npm run build             # CLI berjalan dari dist/
 ```
 
+> **Catatan status (R18.9).** Izin pemakaian ulang wallet kemudian diberikan
+> oleh project owner; A/B/C dieksekusi pada R18.1. Vektor resmi Challenge 01
+> adalah preview read-only sponsor (C `payerData` spoof dan A `value = 1`),
+> bukan transaksi C di §4.
+
 Dan izin organizer untuk salah satu dari:
 
 - "Wallets A/B/C boleh dipakai ulang", atau
 - "Ini key hasil rotasi: …"
 
-Untuk Challenge 02, juga dibutuhkan **spesifikasi vektor revert resmi** dari
-organizer. RAKSA tidak boleh mengarang vektor ini.
+Untuk Challenge 02, spesifikasi vektor revert resmi kemudian diberikan oleh
+Step 2 guide (`run(0)` → `ZeroInput()`, `0xaf458c07`) dan diverifikasi on-chain
+sebelum broadcast. RAKSA tidak mengarang vektor ini.
 
 ---
 
@@ -113,8 +126,14 @@ diff <(jq '.accounts' baseline.json) <(jq '.accounts' after-c01.json)   # harus 
 
 ## 5. Challenge 02 — target revert tapi tetap included
 
-**Diblokir:** vektor revert resmi belum didefinisikan organizer. Tanpa itu,
-Challenge 02 tidak bisa dibangun. Lihat `reports/R17.2/CHALLENGE_02.md`.
+**Sudah dieksekusi (Boundary 1):** vektor didefinisikan oleh Step 2 guide:
+`run(0)` pada ReferenceApp revert dengan `ZeroInput()` (`0xaf458c07`).
+Transaksi [`0x7b30dce5…`](https://atlantic.pharosscan.xyz/tx/0x7b30dce599051cb7273015b42a2915a22f209c4899056ef872ff93fa0bb1221c)
+ada di blok 34,436,810, `status 0x0`; kuota turun 1.5e15 wei, sponsor membayar
+34,233e9 wei, sender membayar 0. Preflight RAKSA untuk bytes itu
+`INCONCLUSIVE` / `GAS_UNVERIFIABLE`; tidak ada refund reservasi yang teramati
+sampai blok 34,436,947. Detail: [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md)
+§"Boundary 1" dan `evidence/step2/`.
 
 ---
 
@@ -148,8 +167,8 @@ RAKSA tidak pernah menyimpulkan apa pun dari receipt yang tidak benar-benar dite
 
 ## 7. Menulis bukti
 
-Isi `reports/R17.2/ONCHAIN_EVIDENCE.md` **hanya** dengan fakta yang benar-benar
-teramati:
+Isi [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) **hanya** dengan fakta yang
+benar-benar teramati:
 
 - hash transaksi nyata (atau "not submitted" bila ditolak sebelum inklusi),
 - receipt nyata, atau "N/A" bila tidak pernah inklusi,
@@ -200,10 +219,10 @@ node scripts/readonly-sponsor-state.mjs > after.json
 ## 10. File terkait
 
 - **Panduan lengkap:** `EXECUTION_GUIDE.md`
-- **Checklist organizer:** `ORGANIZER_UNBLOCKING_CHECKLIST.md`
-- **Status otoritatif:** `reports/R17.2/SUBMISSION_READINESS.md`
+- **Checklist organizer (historis):** `ORGANIZER_UNBLOCKING_CHECKLIST.md`
+- **Status dan bukti publik:** `SUBMISSION_PROOF.md` dan `README.md`
 
 ---
 
-**Mulai?** Hanya setelah izin organizer benar-benar ada. Tanpa itu, langkah yang
-jujur adalah berhenti sebelum menandatangani — dan itu yang RAKSA lakukan.
+**Status akhir:** izin organizer untuk reuse wallet sudah diberikan pada R18.1;
+eksekusi A/B/C dan Challenge 02 tercatat di `SUBMISSION_PROOF.md`.

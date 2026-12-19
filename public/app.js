@@ -4168,19 +4168,19 @@
         'Evidence record reconciliation (R17.2 vs R18.1 vs STEP2)',
         '<div class="table-wrap"><table class="table"><thead><tr><th>Record set</th><th>What it recorded</th><th>Execution records it contains</th><th>How it relates to the others</th></tr></thead><tbody>' +
         '<tr>' +
-        '<td><strong>R17.2</strong><div class="xsmall muted">reports/R17.2/ONCHAIN_EVIDENCE.md</div></td>' +
+        '<td><strong>R17.2</strong><div class="xsmall muted">local historical record</div></td>' +
         '<td><span class="mono">ON-CHAIN EVIDENCE MISSING</span> &mdash; no transaction executed. Transactions signed: 0, broadcast: 0, quota spent: 0. Reason recorded: wallet-reuse authorization (R17.2 instruction #7) not established at that time.</td>' +
         '<td class="muted">None. Read-only state observations only.</td>' +
         '<td>An earlier point-in-time status. Nothing had been signed or broadcast when it was written, so it is not contradicted by later execution records.</td>' +
         '</tr>' +
         '<tr>' +
-        '<td><strong>R18.1</strong><div class="xsmall muted">reports/R18.1/ONCHAIN_EVIDENCE.md</div></td>' +
+        '<td><strong>R18.1</strong><div class="xsmall muted">evidence/final/ &middot; tracked</div></td>' +
         '<td>Three <span class="mono">0x53</span> sponsored transactions signed, preflighted, broadcast and confirmed by receipt after the owner explicitly authorized reuse of wallets A/B/C and selected &ldquo;broadcast A, B, and C&rdquo;.</td>' +
         '<td>A <span class="mono">0x4310&hellip;c61d</span> block 34,421,069 <span class="mono">0x1</span> &middot; B <span class="mono">0xb9df&hellip;b24d</span> block 34,421,113 <span class="mono">0x1</span> &middot; C <span class="mono">0xb3b0&hellip;7f35</span> block 34,421,140 <span class="mono">0x0</span></td>' +
         '<td>Supersedes the zero-transaction state for these three broadcasts. Same hashes also appear in <code>FINAL_SUMMARY.md</code> and in the generated recorded-broadcast asset this page reads.</td>' +
         '</tr>' +
         '<tr>' +
-        '<td><strong>STEP2</strong><div class="xsmall muted">reports/STEP2/CHALLENGE_02_RESULT.md</div></td>' +
+        '<td><strong>STEP2</strong><div class="xsmall muted">evidence/step2/ &middot; tracked</div></td>' +
         '<td>Challenge 02: the recorded <span class="mono">run(0)</span> signed bytes were broadcast externally on explicit authorization and included with receipt status <span class="mono">0x0</span> (reverted). The sponsor paid; the sender paid nothing.</td>' +
         '<td><span class="mono">0x7b30&hellip;221c</span> block 34,436,810 <span class="mono">0x0</span> &middot; gas used 34,233</td>' +
         '<td>Executed later still, at a higher block than A/B/C. Its preflight decision (<span class="mono">INCONCLUSIVE</span> / <span class="mono">GAS_UNVERIFIABLE</span> at block 34,435,830) is kept as a separate decision record and is not rewritten by the receipt.</td>' +

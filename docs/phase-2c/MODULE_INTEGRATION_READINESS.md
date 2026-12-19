@@ -1,5 +1,10 @@
 # PHASE 2C.0: MODULE INTEGRATION READINESS
 
+> **Historical document (R18.9).** Retained for provenance. This file describes an
+> earlier project phase and is not current status or usage guidance. Start at
+> [`docs/README.md`](../README.md) for the documentation map and
+> [`SUBMISSION_PROOF.md`](../../SUBMISSION_PROOF.md) for the tracked evidence record.
+
 **Assessment Date:** 2026-12-08  
 **Scope:** Phase 2A foundation layer readiness for Phase 2C integration  
 **Methodology:** API surface analysis, interface compatibility, state flow verification

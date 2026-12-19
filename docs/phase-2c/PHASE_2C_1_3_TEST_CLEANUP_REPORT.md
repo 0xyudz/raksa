@@ -1,5 +1,10 @@
 # PHASE 2C.1.3 — TEST SUITE CLEANUP & BUILD VERIFICATION
 
+> **Historical document (R18.9).** Retained for provenance. This file describes an
+> earlier project phase and is not current status or usage guidance. Start at
+> [`docs/README.md`](../README.md) for the documentation map and
+> [`SUBMISSION_PROOF.md`](../../SUBMISSION_PROOF.md) for the tracked evidence record.
+
 **Cleanup Date:** 2026-12-08T14:40:49Z  
 **Authorization:** Limited test-suite cleanup only  
 **Status:** COMPLETE ✅  

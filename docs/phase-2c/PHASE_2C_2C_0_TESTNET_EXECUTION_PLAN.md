@@ -1,5 +1,10 @@
 # PHASE 2C.2C.0 — Testnet Execution Plan
 
+> **Historical document (R18.9).** Retained for provenance. This file describes an
+> earlier project phase and is not current status or usage guidance. Start at
+> [`docs/README.md`](../README.md) for the documentation map and
+> [`SUBMISSION_PROOF.md`](../../SUBMISSION_PROOF.md) for the tracked evidence record.
+
 **Phase:** 2C.2C.0 — Atlantic Testnet Readiness & Network Conformance Audit
 **Nature of this document:** a *plan*, not an authorization. **Nothing in this plan may be executed until explicitly authorised.**
 **Deadline:** 2026-12-17

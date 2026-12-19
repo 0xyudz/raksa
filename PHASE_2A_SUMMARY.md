@@ -1,5 +1,10 @@
 # PHASE 2A COMPLETION SUMMARY
 
+> **Historical document (R18.9).** Retained for provenance. This summary describes
+> an earlier project phase and is not current status or usage guidance. Start at
+> [`docs/README.md`](docs/README.md) for the documentation map and
+> [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) for the tracked evidence record.
+
 **Status:** ✅ PHASE 2A CORE FOUNDATION COMPLETE
 
 **Completion Time:** 2026-12-08  

@@ -1,16 +1,17 @@
 # RAKSA — FINAL DELIVERY SUMMARY
 
 > **Historical document.** This summary records the R16.0 → R18.1 session and
-> its test counts at that time. It is **superseded** by the final submission
-> package: start at [`reports/FINAL-SUBMISSION/README.md`](reports/FINAL-SUBMISSION/README.md)
-> and [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md). Current measured figures:
-> **1,456/1,456 tests passing, 42/42 test files**, and Challenge 01 vectors
-> declined in live read-only sponsor preview (no receipt — blocked on an
-> organizer decision).
+> mid-session figures (its 1,421/1,454/1,456 test snapshots and 39/42 test-file
+> totals reflect points during that session). It is **superseded** by
+> [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) and the documentation map in
+> [`docs/README.md`](docs/README.md). The Challenge 02 `run(0)` vector was later
+> defined by the Step 2 guide and executed as Boundary 1; Challenge 01 remains
+> a read-only preview with no receipt. Paths under `reports/` are local-only
+> and are not part of a public checkout.
 
 **Session:** 2026-12-11 (R16.0 → R18.1)  
 **Status:** `EXECUTED ON ATLANTIC` — 3 transactions broadcast, 2 sponsored successes, 1 declined revert  
-**Evidence:** `reports/R18.1/ONCHAIN_EVIDENCE.md`
+**Evidence:** tracked record in [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) and `evidence/final/`
 
 ---
 
@@ -168,7 +169,7 @@ node -e "
 | 3. Wallet C (zero quota) | Preflight `REJECTED`/`SPONSOR_DECLINED`; **node accepted**; receipt `status 0x0` (reverted); C paid its own gas |
 | 4. Wallet A (funded) | Preflight `APPROVED`; receipt `status 0x1`; sponsor paid; budget −1.5e15 wei |
 | 5. Wallet B (funded) | Preflight `APPROVED`; receipt `status 0x1`; sponsor paid; budget −1.5e15 wei |
-| 6. Document | `reports/R18.1/ONCHAIN_EVIDENCE.md` |
+| 6. Document | `SUBMISSION_PROOF.md` and `evidence/final/` |
 
 | Transaction | Hash | Block | Status |
 |---|---|---|---|

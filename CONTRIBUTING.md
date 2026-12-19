@@ -59,9 +59,9 @@ file that no one imports; it will silently never run.
 
 The frozen `test` script covers the published core. The full suite is a superset
 of all `dist/**/*.test.js` except the aggregating `dist/index.test.js`. The exact
-command and the latest unique counts are in
-`reports/R14.0/TEST_RESULTS.md`. When you change behaviour, run the full suite,
-not only `npm test`.
+command and measured unique counts are recorded in
+[`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) §"Reproduction Commands". When you
+change behaviour, run the full suite, not only `npm test`.
 
 ---
 

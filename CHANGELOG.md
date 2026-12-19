@@ -7,6 +7,32 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 versioning promise is made). Versions are `0.1.0` until the project owner
 decides on a release and a license.
 
+## [Unreleased] — R18.9 (public release-candidate audit and documentation hardening)
+
+Repository publication review. No protocol, API, CLI, SDK or evidence behaviour
+changed; `BUILD_INFO.revision` stays `R18.3`.
+
+### Fixed
+
+- **`.gitattributes` enforces LF checkout (`* text=auto eol=lf`)** — Windows
+  checkouts previously converted tracked text to CRLF, breaking exact-byte
+  documentation and recorded-example tests in a clean install. No test was
+  modified.
+- **Tracked documentation no longer points at gitignored `reports/` paths as a
+  source of truth** — `README.md`, `SECURITY.md`, `CONTRIBUTING.md`,
+  `docs/PHAROS_ATLANTIC.md`, `public/app.js` evidence labels and the header of
+  `public/recorded-examples.js` (plus its generator) now cite tracked files
+  under `evidence/`, `docs/` or `SUBMISSION_PROOF.md`. Historical documents keep
+  local `reports/` paths only with an explicit historical banner.
+- **Documentation classification and map** — added `docs/README.md`
+  distinguishing current reference documents from retained historical records;
+  unclassified discovery/phase archives received historical banners instead of
+  deletion. Stale status, test-count and tracked-file figures were corrected in
+  current reference documents, while historical counts remain labelled as
+  historical snapshots.
+- **Local design notes remain excluded** — `.gitignore` now names `DESIGN.md`
+  explicitly; it stays untracked and is never committed.
+
 ## [Unreleased] — R18.4.2 (Analytics explorer links; UI + tests)
 
 The Analytics page now links every recorded external broadcast to PharosScan

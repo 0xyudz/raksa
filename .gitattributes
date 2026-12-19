@@ -1,0 +1,4 @@
+# Keep LF line endings in working trees and archives on every platform.
+# Several tests and the recorded-examples generator read tracked source files
+# as exact bytes and expect LF.
+* text=auto eol=lf

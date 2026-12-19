@@ -1,10 +1,12 @@
 # RAKSA — Execution Guide (challenge execution)
 
-**Status: BLOCKED — EXTERNAL REQUIREMENT.**
-This guide describes exactly how to run the challenge vectors *once* the
-organizer's wallet-reuse authorization is established. It does not claim any
-challenge has been executed. See `reports/R17.2/SUBMISSION_READINESS.md` for the
-authoritative blocker record.
+> **Historical execution guide (updated for R18.9).** This guide was written
+> while challenge execution was pending. Its commands remain accurate
+> descriptions of the CLI, and its scenarios have since been executed as recorded
+> in [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md): A, B and C in R18.1, and
+> Challenge 02 (Boundary 1) later. Challenge 01 vectors were read-only sponsor
+> previews only; no Challenge 01 transaction has been broadcast and no receipt
+> exists. See [`docs/README.md`](docs/README.md) for document classification.
 
 ---
 
@@ -62,11 +64,15 @@ node scripts/readonly-sponsor-state.mjs > baseline.json
 Signing is **offline**. It performs no RPC request at all, which is asserted by
 `guard-r18-signer.test.ts` (S-4 counts `fetch` calls; the count must be zero).
 
-### Challenge 01 — sender C (zero quota), sponsored by ChallengeSponsor
+### Zero-quota sender C — declined (supporting on-chain evidence, R18.1)
 
-The vector is: an account with **no** quota attempts a sponsored transaction. The
-sponsor must decline. RAKSA's contribution is to *predict* that decline without
-spending quota.
+The R18.1 C transaction was an account with **no** quota attempting a sponsored
+`run(1)` call. The sponsor declined; the node still accepted the transaction and
+included it, where it reverted and C paid its own gas. This is supporting
+on-chain evidence, not the official Challenge 01 vectors — those are the
+read-only sponsor previews (C `payerData` spoof and A `value = 1`) recorded
+without a receipt in [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) §"Boundary 2".
+The `sign` command below is the historical recipe shape for the C scenario.
 
 ```bash
 # C signs its own transaction. C has no quota; the sponsor will refuse to pay.
@@ -109,8 +115,9 @@ on explicit authorization.
 block 34,436,810, `status 0x0`. Quota −1,500,000,000,000,000 wei; sponsor paid
 34,233,000,000,000 wei; sender paid 0. One measured disagreement with the guide:
 no refund of the reservation to the actual fee was observed. Full record:
-`reports/STEP2/CHALLENGE_02_RESULT.md`. This transaction is **Boundary 1** of the
-submission (on-chain evidence); see [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md).
+[`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) §"Boundary 1" and
+[`evidence/step2/`](evidence/step2/). This transaction is **Boundary 1** of the
+submission (on-chain evidence).
 
 Once defined, the shape is the same as above with the organizer's calldata.
 
@@ -218,12 +225,17 @@ RAKSA never derives a verdict from a receipt it did not receive.
 
 ---
 
-## 8. The blocker, stated plainly
+## 8. What remains blocked or unexecuted, stated plainly
 
-Before any signing or broadcasting, the organizer must confirm that reusing
-wallets A/B/C is still permitted after the earlier key exposure. That permission
-is **not establishable from the material available** (challenge material absent;
-`api.github.com` unreachable). RAKSA therefore stops *before* signing.
-
-Quota spent to date: **zero.** Transactions signed for the challenge: **zero.**
-Transaction hashes: **none.**
+- **Challenge 01 on-chain receipts do not exist.** Both official vectors were
+  declined by the live read-only sponsor preview; broadcasting them would use
+  the challenge keys exposed earlier in the project session (treated as
+  compromised) and requires an explicit owner/organizer decision. See
+  [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) §"Boundary 2" and
+  [`ORGANIZER_UNBLOCKING_CHECKLIST.md`](ORGANIZER_UNBLOCKING_CHECKLIST.md).
+- **Executed record (not a blocker):** A, B and C were signed, broadcast and
+  confirmed by receipt on Pharos Atlantic (R18.1); Challenge 02 `run(0)` was
+  broadcast later and included/reverted (`status 0x0`) with the sponsor paying.
+  Full hashes and receipts: [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md).
+- **Not claimed:** acceptance by the organizer, hosted deployment, or real
+  browser-wallet verification (A1–A10 remain NOT VERIFIED).

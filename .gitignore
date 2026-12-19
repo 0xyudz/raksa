@@ -15,12 +15,9 @@ node_modules/
 # Build output
 dist/
 
-# Audit / phase reports (R7.8)
-#
-# `reports/` holds phase reports, audit evidence and preflight captures. They
-# contain no key material by policy, but they are working documents that must
-# not be pulled into a future repository by accident.
+# Local working areas — never committed
 reports/
+DESIGN.md
 
 # Local headless-browser profile left by earlier verification runs
 r13_1_chrome_profile/

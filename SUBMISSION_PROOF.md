@@ -11,7 +11,7 @@
 - **License status**: `UNLICENSED` in `package.json` — no license has been selected by the project owner (see `LICENSE` and §"Owner decisions" below).
 - **Explorer links (R18.4)**: every transaction table below carries a `PharosScan` column. All four `/tx/<hash>` routes resolve (HTTP 200), but PharosScan is a client-rendered SPA with no public API, so the page body cannot confirm a transaction; the transaction facts are verified against the chain instead. See §"PharosScan explorer links — what was verified".
 - **Evidence requirements reconciled (R18.4)**: see §"Submission evidence requirements (Step 2 guide reconciliation)".
-- **Generated**: 2026-12-17 (kit verification appended 2026-12-18; R18.3 fee-attribution note appended 2026-12-18; R18.4 explorer links, evidence reconciliation and owner-decision notes appended 2026-12-18)
+- **Generated**: 2026-12-17 (kit verification appended 2026-12-18; R18.3 fee-attribution note appended 2026-12-18; R18.4 explorer links, evidence reconciliation and owner-decision notes appended 2026-12-18; R18.9 tracked-file and documentation references reconciled 2026-12-19)
 
 > **Honest scope.** This file is compiled from artifacts that exist in this
 > repository. It is **not** the output of `./lab proof-pack`, which scans and
@@ -81,9 +81,9 @@ contains no transaction data, and the explorer exposes **no public API**
   Rendering requires a browser and cannot be confirmed from this environment.
 - **Verified independently, against the chain:** block number, status, type, gas,
   fee, sender balance delta and logs for all four transactions, re-read
-  read-only from `https://atlantic.dplabs-internal.com` on 2026-12-18 (see
-  [`reports/_r153/r18.4-explorer-and-chain-verification.json`](reports/_r153/r18.4-explorer-and-chain-verification.json),
-  gitignored — the tracked copy of the same facts is
+  read-only from `https://atlantic.dplabs-internal.com` on 2026-12-18 (local
+  verification log `reports/_r153/r18.4-explorer-and-chain-verification.json`,
+  gitignored; the tracked copy of the same facts is
   [`evidence/final/onchain-transactions-verification.json`](evidence/final/onchain-transactions-verification.json)).
 
 A constructed URL is **not** evidence that a transaction exists. The existence
@@ -127,9 +127,8 @@ How those links are produced, and what they deliberately refuse to do:
   signs, submits or broadcasts. The link is a navigation aid; it does not claim
   RAKSA executed anything.
 
-Verified in a real headless Chrome against the running local server
-(`reports/_r153/r18.4.2-browser-verify.mjs`, `r18.4.2-cdp-layout.mjs`,
-`r18.4.2-cdp-shots.mjs`, all gitignored): at 1440×1000, 768×1000 and 390×844 the
+Verified in a real headless Chrome against the running local server (local
+verification scripts under `reports/_r153/`, gitignored): at 1440×1000, 768×1000 and 390×844 the
 page renders exactly **4** `View on PharosScan ↗` anchors with the four exact
 `/tx/<hash>` targets and 4 `noopener noreferrer` relations, the recorded
 preflight-decision section contains **0** PharosScan links, and the document has
@@ -314,10 +313,10 @@ guide's rule.
 | Boundary 1 — on-chain | Challenge 02 `run(0)` receipt + A budget at blocks 34,436,792 / 34,436,810 | [`evidence/final/onchain-transactions-verification.json`](evidence/final/onchain-transactions-verification.json), [`evidence/step2/challenge02-receipt.json`](evidence/step2/challenge02-receipt.json), [`evidence/final/challenge02-budget-at-stated-blocks.json`](evidence/final/challenge02-budget-at-stated-blocks.json) |
 | Boundary 2 — reproducible preflight decision | Challenge 01 vectors: inputs, decision, reason, block | [`evidence/final/challenge01-vectors-checkpayment-preview.json`](evidence/final/challenge01-vectors-checkpayment-preview.json), [`evidence/kit-v0.20.0/challenge01-dryrun.json`](evidence/kit-v0.20.0/challenge01-dryrun.json) |
 | One successful control from B | B `run(1)` tx `0xb9dfb9b8…`, `status 0x1` | [`evidence/final/onchain-transactions-verification.json`](evidence/final/onchain-transactions-verification.json) |
-| Source | The whole repository | tracked (`git ls-files`, 227 files) |
+| Source | The whole repository | tracked (`git ls-files`, 261 files) |
 | `SUBMISSION_PROOF.md` | This file | tracked at the repository root |
 | Evidence files | `evidence/final/`, `evidence/kit-v0.20.0/`, `evidence/step2/` | tracked (27 files) |
-| No private keys | Secret scan clean across 227 tracked files and every revision in history; `.env` never tracked | `reports/_r153/secret-scan.mjs` (gitignored; result recorded in §"Secret-scan result") |
+| No private keys | Secret scan clean across 261 tracked files and every revision in history; `.env` never tracked | local gitignored scanner (`reports/_r153/secret-scan.mjs`); result recorded in §"Secret-scan result" |
 
 ---
 
@@ -436,7 +435,7 @@ Evaluated with the kit's own `isCleanControl` and `inspectTransactionForensics`:
 | [`evidence/final/challenge02-budget-at-stated-blocks.json`](evidence/final/challenge02-budget-at-stated-blocks.json) | Historical `remainingBudgetWei` reads at eight stated block heights |
 | [`evidence/kit-v0.20.0/`](evidence/kit-v0.20.0/) | Official starter-kit v0.20.0 preflight, Challenge 01 and 02 dry-run previews, kit `inspect` of existing receipts, invariant reconciliation, missing-evidence cost plan, event-topic verification |
 | [`evidence/step2/`](evidence/step2/) | Signed bytes, preflights, before-snapshot, submit response, receipt |
-| [`reports/FINAL-SUBMISSION/`](reports/FINAL-SUBMISSION/) | Full submission package (gitignored; present in the working tree) |
+| `reports/FINAL-SUBMISSION/` (local-only) | Author's submission package draft; gitignored and not present in a public checkout |
 
 ---
 
@@ -590,6 +589,8 @@ mean a reviewer can see it. Every essential submission artifact is tracked:
 | Submission proof (this file) | `SUBMISSION_PROOF.md` | ✅ `git ls-files` | ✅ no key material |
 | README / Track 2 explanation | `README.md` | ✅ | ✅ |
 | Changelog | `CHANGELOG.md` | ✅ | ✅ |
+| Documentation map | `docs/README.md` | ✅ | ✅ |
+| LF checkout policy | `.gitattributes` | ✅ | ✅ |
 | License status | `LICENSE` | ✅ (placeholder, no license chosen) | ✅ |
 | Security model | `SECURITY.md` | ✅ | ✅ |
 | Chain/protocol notes | `docs/PHAROS_ATLANTIC.md`, `docs/ARCHITECTURE.md`, `docs/PREFLIGHT_DECISIONS.md`, `docs/SDK_USAGE.md` | ✅ | ✅ |
@@ -601,10 +602,10 @@ mean a reviewer can see it. Every essential submission artifact is tracked:
 | Runnable examples | `examples/basic-preflight/`, `examples/custom-policy/` | ✅ | ✅ |
 | CI | `.github/workflows/ci.yml` | ✅ | ✅ |
 
-Tracked file count: **227** (`git ls-files`). `dist/` is build output and is not
-tracked; `npm run build` regenerates it from `src/` (byte-identical across two
-builds). `npm pack --dry-run` = 560 files, 1.4 MB, and contains no `src/`,
-`reports/`, `.env` or `node_modules`.
+Total tracked files: **261** (`git ls-files`). `dist/` is build output and is not
+tracked; `npm run build` regenerates it from `src/` (596 emitted files,
+byte-identical across two builds). `npm pack --dry-run` = **689 files, 1.4 MB**
+packed, and contains no `src/`, `reports/`, `.env` or `node_modules`.
 
 **Gitignored and therefore NOT part of the public repository:** `reports/**`
 (phase reports, `reports/FINAL-SUBMISSION/`, `reports/_r153/`), `.env`, `dist/`,
@@ -617,9 +618,9 @@ establishes is re-derivable from the tracked tree.
 ### Secret-scan result
 
 A secret scan over the working tree and **every Git revision in history** found **0
-findings** across 227 tracked files; `.env` was never tracked and never appears
-in history. The scanner is `reports/_r153/secret-scan.mjs` (gitignored; re-runnable
-by a reviewer on their own copy). No private key, `.env` value, token, or
+findings** across 261 tracked files; `.env` was never tracked and never appears
+in history. The scanner is `reports/_r153/secret-scan.mjs` (local, gitignored;
+re-runnable on your own copy). No private key, `.env` value, token, or
 credential appears in this file or in any tracked evidence artifact. The only
 "key-like" material committed is **already-signed** transaction bytes in
 `evidence/step2/` and `public/recorded-examples.js`, which are public chain data,
@@ -637,7 +638,7 @@ not secrets.
 | Form seen in a prior report | `0x8C8b92385…` — one character short (the `d` after `8C8b` was dropped) |
 
 The mistyped form appears **nowhere** in the tracked tree and nowhere under
-`reports/`; the correct form appears in **62 tracked files** (including
+`reports/`; the correct form appears in **34 tracked files** (including
 `src/network.ts`, `evidence/final/api-config.json`, `evidence/step2/` and
 `public/recorded-examples.js`). This was a **reporting typo**, not a
 configuration error. No configuration was changed and no historical evidence
@@ -675,8 +676,8 @@ partial hosted service was built for this submission.
 
 ## A3–A10 wallet scenario coverage
 
-The R14 manual wallet verification matrix (`A1`–`A10`, in the gitignored
-`reports/R14_WALLET_MANUAL_VERIFICATION.md`) tests the **read-only** EIP-1193
+The R14 manual wallet verification matrix (`A1`–`A10`, in the local-only
+`reports/R14_WALLET_MANUAL_VERIFICATION.md`, gitignored) tests the **read-only** EIP-1193
 wallet surface against a real browser extension. Its status:
 
 | Scenario | What it tests | Status |

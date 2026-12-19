@@ -1,5 +1,10 @@
 # PHASE 2C.2A — REAL PHAROS RPC ADAPTER REPORT
 
+> **Historical document (R18.9).** Retained for provenance. This file describes an
+> earlier project phase and is not current status or usage guidance. Start at
+> [`docs/README.md`](../README.md) for the documentation map and
+> [`SUBMISSION_PROOF.md`](../../SUBMISSION_PROOF.md) for the tracked evidence record.
+
 **Implementation Date:** 2026-12-08T14:58:04.201Z  
 **Authorization:** Phase 2C.2A - Read-only RPC adapter only  
 **Status:** COMPLETE & VERIFIED ✅  
@@ -499,8 +504,9 @@ Implement transaction submission layer:
 > 2026-12-08, when the allowlist held 8 read-only methods. It now holds 9:
 > `eth_getTransactionReceipt` was added in R18.0 to make receipts readable.
 > Everything else in this report — the read-only boundary, the no-write
-> guarantee, the transport hardening — remains true. See
-> `reports/R18.0/IMPLEMENTATION_REPORT.md` (G-A4).
+> guarantee, the transport hardening — remains true. The current allowlist is
+> `READ_ONLY_METHODS` in `src/application/read-only-rpc.ts`; see
+> [`SUBMISSION_PROOF.md`](../../SUBMISSION_PROOF.md) for the tracked record.
 
 **Phase 2C.2A — Real Pharos RPC Adapter: COMPLETE & VERIFIED** ✅
 

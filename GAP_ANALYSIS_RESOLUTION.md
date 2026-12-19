@@ -1,10 +1,10 @@
 # Gap Analysis & Resolution — R16.0 / R17.2
 
 > **Historical document.** Records gaps identified in the R16.0/R17.2 session and
-> how they were resolved at that time. It is **superseded** by the final
-> submission package: start at
-> [`reports/FINAL-SUBMISSION/README.md`](reports/FINAL-SUBMISSION/README.md) and
-> [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md).
+> how they were resolved at that time. It is **superseded** by the current
+> documentation map [`docs/README.md`](docs/README.md) and the tracked evidence
+> record [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md). Paths under `reports/`
+> below are local-only and are not part of a public checkout.
 
 **Date:** 2026-12-11T05:18:14Z
 **Status:** All identified gaps resolved at that time (superseded).
@@ -167,8 +167,9 @@ Root:
 > **Code gaps are closed; the challenge is partially executed.** All three wallets
 > were signed, broadcast and confirmed on Pharos Atlantic. Challenge 02 was not
 > attempted because its reverting vector was never specified — C's revert is an
-> incidental out-of-budget revert, not that vector. See
-> `reports/R18.1/ONCHAIN_EVIDENCE.md`.
+> incidental out-of-budget revert, not that vector. The Step 2 guide later
+> defined the vector (`run(0)` → `ZeroInput()`), and it was executed as
+> Boundary 1; see [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) §"Boundary 1".
 
 ---
 
@@ -185,7 +186,7 @@ Root:
 1. Organizer spec: Challenge 02 revert vector definition (the only remaining item)
 
 **How to proceed:**
-- See `reports/R18.1/ONCHAIN_EVIDENCE.md` for the executed transactions
+- See [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) and `evidence/final/` for the executed transactions
 - See `ORGANIZER_UNBLOCKING_CHECKLIST.md` for the Challenge 02 request
 
 **Status remains honest:**

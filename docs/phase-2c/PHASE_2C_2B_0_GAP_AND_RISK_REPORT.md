@@ -1,5 +1,10 @@
 # PHASE 2C.2B.0 — GAP AND RISK REPORT (CORRECTED)
 
+> **Historical document (R18.9).** Retained for provenance. This file describes an
+> earlier project phase and is not current status or usage guidance. Start at
+> [`docs/README.md`](../README.md) for the documentation map and
+> [`SUBMISSION_PROOF.md`](../../SUBMISSION_PROOF.md) for the tracked evidence record.
+
 **Revision:** 2 (post-audit correction)
 **Date:** 2026-12-08
 **Status:** CORRECTED RISK ASSESSMENT

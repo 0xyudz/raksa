@@ -4,13 +4,14 @@ This document records what RAKSA knows about Pharos Atlantic sponsored
 transactions, and — just as importantly — what it has **not** verified.
 
 > **Live verification status.** Read-only validation against Pharos Atlantic has
-> been performed and recorded: `reports/R16.0/LIVE_NETWORK_EVIDENCE.md`,
-> `reports/R18.1/ONCHAIN_EVIDENCE.md`, `evidence/final/` and
-> `evidence/kit-v0.20.0/`. Everything else below is derived from the
+> been performed and recorded in `evidence/final/`,
+> `evidence/kit-v0.20.0/` and [`SUBMISSION_PROOF.md`](../SUBMISSION_PROOF.md).
+> Everything else below is derived from the
 > repository's pinned protocol/adapter code and public configuration. That
 > evidence covers specific recorded reads and transactions; it is not a general
 > live-chain compatibility claim, and it is not a security audit. See
-> `reports/R14.0/REMAINING_BLOCKERS.md`.
+> [`SUBMISSION_PROOF.md`](../SUBMISSION_PROOF.md) and
+> [`docs/README.md`](README.md) for limits and document classification.
 
 ---
 
@@ -162,7 +163,7 @@ Other deliberate limits:
 | Sponsor read ABI selectors | yes (pinned) | **yes** — read against Atlantic (`evidence/final/`, `evidence/kit-v0.20.0/`) |
 | Gas-price cap enforcement | yes | **yes** — sponsor state read live; cap compared locally |
 | Simulation semantics | yes (via `eth_call`) | **yes** — recorded live `eth_call`/`eth_estimateGas` at pinned blocks |
-| Real RPC behaviour | n/a (offline) | **yes** — read-only, at stated blocks (`reports/R16.0/LIVE_NETWORK_EVIDENCE.md`) |
+| Real RPC behaviour | n/a (offline) | **yes** — read-only, at stated blocks ([`evidence/final/`](../evidence/final/)) |
 
 Live verification here means: the recorded reads and the four recorded
 transactions were checked against Atlantic, at the block heights named in the

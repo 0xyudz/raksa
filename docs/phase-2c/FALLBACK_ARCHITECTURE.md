@@ -1,5 +1,10 @@
 # PHASE 2C.0: FALLBACK ARCHITECTURE DESIGN
 
+> **Historical document (R18.9).** Retained for provenance. This file describes an
+> earlier project phase and is not current status or usage guidance. Start at
+> [`docs/README.md`](../README.md) for the documentation map and
+> [`SUBMISSION_PROOF.md`](../../SUBMISSION_PROOF.md) for the tracked evidence record.
+
 **Design Date:** 2026-12-08  
 **Status:** READY FOR PHASE 2C IMPLEMENTATION  
 **Complexity:** Medium  

@@ -1,5 +1,10 @@
 # PHASE 2C.2C.0 — Sponsor Readiness Assessment
 
+> **Historical document (R18.9).** Retained for provenance. This file describes an
+> earlier project phase and is not current status or usage guidance. Start at
+> [`docs/README.md`](../README.md) for the documentation map and
+> [`SUBMISSION_PROOF.md`](../../SUBMISSION_PROOF.md) for the tracked evidence record.
+
 **Phase:** 2C.2C.0 — Atlantic Testnet Readiness & Network Conformance Audit
 **Scope:** STRICTLY READ-ONLY.
 **Primary block reference:** `34203632` (`0xca809743fb84255df2c30d739199ad5364b011228107cd2571d3a0759ef69ae6`, `2026-12-08T18:32:01Z`)
