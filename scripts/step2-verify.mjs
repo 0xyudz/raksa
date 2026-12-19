@@ -91,5 +91,5 @@ console.log('delta                                :', (vaultAfter.lockedWei - va
 console.log('');
 console.log('=== who paid? ===');
 console.log('A balance before :', before.sender.balanceWei);
-console.log('A balance after  :', (await rpc('eth_getBalance', [A, blockTag])).toString());
+console.log('A balance after  :', BigInt(await rpc('eth_getBalance', [A, blockTag])).toString());
 console.log('actual fee       :', (BigInt(receipt.gasUsed) * BigInt(receipt.effectiveGasPrice)).toString());

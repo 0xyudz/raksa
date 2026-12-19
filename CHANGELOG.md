@@ -7,6 +7,85 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 versioning promise is made). Versions are `0.1.0` until the project owner
 decides on a release and a license.
 
+## [Unreleased] — R19.4 (final submission readiness and release-candidate gate)
+
+Documentation and evidence-audit hardening. No protocol, CLI, web, runtime or
+evidence behaviour changed; `BUILD_INFO.revision` stays `R18.3` because the
+capability set did not change. No test was weakened, no invariant was relaxed,
+no on-chain evidence file was touched, and the frozen `test` script and `exports`
+map are unchanged.
+
+### Added
+
+- **`REVIEWER_GUIDE.md`** — a reviewer reproduction guide that uses tracked
+  public files only (no `reports/`, no `.env`, no key, no broadcast): clean
+  install, lint, build and test; the two offline examples; the read-only CLI
+  preflight of the recorded `run(1)` vector; read-only receipt re-verification
+  with the expected `feeBearer` table for all four transactions; the tracked
+  boundary-verification scripts; package install and import smoke with the
+  expected 45/18/29/52/34 export counts; and a table of what each step does and
+  does not prove.
+- **`DEMO_SCRIPT.md`** — a short narrative walkthrough: the problem, how the
+  unified preflight decides, the distinction between preflight approval, live
+  sponsor acceptance, inclusion and payment, how fee attribution is derived, and
+  what the evidence does not prove.
+- **`SUBMISSION_PROOF.md` §"Reproduction Commands" §3b** — documents the tracked
+  boundary-verification scripts (`scripts/step2-verify.mjs`,
+  `scripts/step2-settlement.mjs`), which previously no tracked document
+  referenced, and states that `step2-before`/`step2-after` rewrite tracked
+  evidence if re-run.
+
+### Fixed
+
+- **The recorded `run(1)` vector was not distinguished from the on-chain
+  wallet-A transaction.** `evidence/step2/run1-signed.json` hashes to
+  `0x2147fd9e…` (nonce 2) and was never broadcast; the on-chain wallet-A
+  transaction is a different envelope, `0x43109054…` (nonce 1, block
+  34,421,069). By contrast `evidence/step2/run0-signed.json` hashes to
+  `0x7b30dce5…`, which *is* the envelope later broadcast as Challenge 02.
+  `SUBMISSION_PROOF.md` §"Reproduction Commands" now says so explicitly.
+- **The ReferenceApp address in `SUBMISSION_PROOF.md` was not in canonical
+  EIP-55 form** (one letter in the checksum segment was uppercase where the
+  checksum requires lowercase). It is corrected to
+  `0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983`; a strict EIP-55 validator
+  rejected the previous spelling. Same address, no behavioural effect. One
+  mixed-case variant remains in a test constant
+  (`src/application/preflight/capabilities/simulation.test.ts`) and is left
+  unchanged — same address, no behavioural effect.
+- **Stale counts in `SUBMISSION_PROOF.md`** — tracked-file counts brought to
+  `267` (the count after this revision's two new documents), and the
+  ReferenceApp-address file census corrected from 34 to **54** tracked files
+  (matched case-insensitively, which is the only meaningful measure since
+  lowercase and checksum forms are both valid encodings).
+- **A mislabelled byte-length figure in two historical documents.**
+  `FINAL_SUMMARY.md` and `ORGANIZER_UNBLOCKING_CHECKLIST.md` reported the
+  ChallengeSponsor bytecode as "12,968 bytes" and the ReferenceApp as "440
+  bytes". Those figures are the character length of the `0x`-prefixed hex
+  string, not a byte count: 6,483 bytes × 2 + 2 = 12,968 and 219 × 2 + 2 = 440.
+  The deployed code is 6,483 and 219 bytes respectively, as recorded in
+  `evidence/kit-v0.20.0/preflight.json` (`codeBytes`) and
+  `evidence/final/api-evidence.json`. Corrected to bytes; the historical banners
+  and the rest of both documents are unchanged.
+- **`ORGANIZER_UNBLOCKING_CHECKLIST.md` test count** — 1,663 → 1,678.
+- **`scripts/step2-verify.mjs` printed one balance as raw hex** while the line
+  above it printed decimal (`eth_getBalance` returns a quantity string). Both
+  now print decimal. Display only; no logic changed. The same one-line fix was
+  applied to `scripts/step2-settlement.mjs`.
+
+### Changed
+
+- **`README.md`, `docs/README.md`, `SECURITY.md`** — document map and revision
+  references updated for R19.4. No status claim changed; the "Production
+  readiness | ❌ not claimed" row and every negative statement are preserved.
+- **Release-candidate gate re-run (R19.4), all pass** — `npm ci` (16 packages, 0
+  vulnerabilities), `npm run lint`, `npm run build` (612 emitted files,
+  byte-identical to R19.3), `npm test` (1,678/1,678 across 56 files),
+  `npm pack --dry-run` (473 entries, no `src/`/`reports/`/`.env`/`node_modules`,
+  0 middleware/pharos-client/`*.test.*`), extracted-tarball import smoke
+  (45/18/29/52/34), dependency closure (0 unresolved relative imports, 0 missing
+  transitive dependencies), broadcast-boundary tests (10/10), secret scan (0
+  findings), clean working tree.
+
 ## [Unreleased] — R19.3 (package closure and SDK compatibility hardening)
 
 Distribution and documentation hardening. No protocol, CLI, web, runtime or

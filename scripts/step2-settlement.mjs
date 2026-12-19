@@ -62,7 +62,7 @@ console.log('');
 console.log('spent at receipt == reserve     :', beforeBudget - atReceipt === reserve);
 console.log('spent at latest  == actual fee  :', beforeBudget - atLatest === fee);
 console.log('');
-console.log('A balance now :', (await rpc('eth_getBalance', [A, 'latest'])).toString());
+console.log('A balance now :', BigInt(await rpc('eth_getBalance', [A, 'latest'])).toString());
 console.log('A balance bef :', before.sender.balanceWei);
 const aNow = BigInt(await rpc('eth_getBalance', [A, 'latest']));
 const aBef = BigInt(before.sender.balanceWei);

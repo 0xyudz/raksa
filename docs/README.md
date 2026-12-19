@@ -10,9 +10,11 @@ local operator tool; see [`../README.md`](../README.md) for current status and
 | --- | --- |
 | [`README.md`](../README.md) | Entry point, operating model, status and reproduction commands. |
 | [`SUBMISSION_PROOF.md`](../SUBMISSION_PROOF.md) | Boundary record, fee attribution, kit invariants, owner decisions and tracked evidence map. |
+| [`REVIEWER_GUIDE.md`](../REVIEWER_GUIDE.md) | Ordered, tracked-files-only reproduction guide: offline build/test, read-only CLI checks, package install and import, what each step proves. |
+| [`DEMO_SCRIPT.md`](../DEMO_SCRIPT.md) | Short narrative walkthrough of the problem, the preflight decision, and what the evidence does and does not prove. |
 | [`SECURITY.md`](../SECURITY.md) | Threat model, enforced guarantees, limitations and reporting. |
 | [`CONTRIBUTING.md`](../CONTRIBUTING.md) | Invariants, test registration and change workflow. |
-| [`CHANGELOG.md`](../CHANGELOG.md) | Revision history through R19.3. |
+| [`CHANGELOG.md`](../CHANGELOG.md) | Revision history through R19.4. |
 | [`LICENSE`](../LICENSE) | Placeholder: no license has been chosen (`UNLICENSED`). |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Layers, trust boundaries and pipeline structure. |
 | [`PHAROS_ATLANTIC.md`](PHAROS_ATLANTIC.md) | Chain facts, sponsor roles, read surface and verification scope. |

@@ -42,15 +42,14 @@ explicit `--broadcast` flag. See [`EXECUTION_GUIDE.md`](EXECUTION_GUIDE.md).
 | **Official kit v0.20.0** | ✅ **verified read-only** — kit at `v0.20.0` (`9e5d8d65`); preflight `ATLANTIC_PREFLIGHT_OK`; Challenge 01/02 dry-runs preview-only; kit `inspect` accepts the existing receipts. No broadcast. Two kit invariants (`directChargedToSender`, `directBudgetUntouched`) remain **NOT VERIFIED** — see [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md). Artifacts: [`evidence/kit-v0.20.0/`](evidence/kit-v0.20.0/) |
 | Production readiness | ❌ not claimed |
 
-**Latest repository revision: R19.3** (package closure and SDK compatibility
-hardening: the dangling `middleware` import is removed from the published
-tarball, compiled test artefacts are no longer shipped, the published dependency
-graph is closed and pinned, the broadcast-transport boundary is pinned, and the
-`averageFee: bigint | 'UNKNOWN'` type change is documented; no capability
-change).
+**Latest repository revision: R19.4** (final submission readiness and
+release-candidate gate: reviewer reproduction guide and demo script added,
+evidence-audit corrections applied — stale counts, a non-canonical address
+casing, a mislabelled byte-length figure, and a hex/decimal print in a tracked
+verification script; no code, protocol, CLI, web or evidence behaviour changed).
 **Latest capability change: R18.3** (receipt fee attribution, target revert
 reason decoding, gas-limit bloat warning). `BUILD_INFO.revision` stays `R18.3`;
-R18.4–R19.3 were documentation, metadata, comment/module-layout,
+R18.4–R19.4 were documentation, metadata, comment/module-layout,
 test-hardening, API-safety and packaging changes only.
 
 See [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) for the transactions, receipts,
@@ -379,6 +378,11 @@ SUBMISSION_PROOF.md            organizer-required boundary & fee attribution pro
 
 - [`docs/README.md`](docs/README.md) — documentation map and classification of
   current references versus retained historical records.
+- [`REVIEWER_GUIDE.md`](REVIEWER_GUIDE.md) — ordered reproduction guide using
+  tracked public files only: offline install/build/test, read-only CLI
+  preflight and receipt re-verification, package install and import smoke.
+- [`DEMO_SCRIPT.md`](DEMO_SCRIPT.md) — short demo script: the problem, the
+  preflight decision, fee attribution, and what the evidence does not prove.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — layers, trust boundaries,
   and the check pipeline.
 - [`docs/PHAROS_ATLANTIC.md`](docs/PHAROS_ATLANTIC.md) — chain facts, sponsor

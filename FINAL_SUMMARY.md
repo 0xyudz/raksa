@@ -42,8 +42,8 @@ Real read-only checks against Pharos Atlantic (chain `0xa8231`):
 |---|---|---|
 | Chain identity | ✅ `0xa8231` (688689) | Via `eth_chainId` |
 | Block pinning | ✅ Works | Block `0x20cab0d` pinned |
-| Sponsor deployed | ✅ 12,968 bytes | At `0xfa219F14...` |
-| Reference app | ✅ 440 bytes | At `0x8c8bd923...` |
+| Sponsor deployed | ✅ 6,483 bytes | At `0xfa219F14...` |
+| Reference app | ✅ 219 bytes | At `0x8c8bd923...` |
 | RPC methods | ✅ All work | `eth_call`, `eth_estimateGas`, `eth_getCode` |
 | Gas estimation | ✅ 29,022 | Valid quantity returned |
 | Simulation | ✅ Succeeds | Returns `0x...0001` |

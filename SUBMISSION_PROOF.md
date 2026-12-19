@@ -11,7 +11,7 @@
 - **License status**: `UNLICENSED` in `package.json` — no license has been selected by the project owner (see `LICENSE` and §"Owner decisions" below).
 - **Explorer links (R18.4)**: every transaction table below carries a `PharosScan` column. All four `/tx/<hash>` routes resolve (HTTP 200), but PharosScan is a client-rendered SPA with no public API, so the page body cannot confirm a transaction; the transaction facts are verified against the chain instead. See §"PharosScan explorer links — what was verified".
 - **Evidence requirements reconciled (R18.4)**: see §"Submission evidence requirements (Step 2 guide reconciliation)".
-- **Generated**: 2026-12-17 (kit verification appended 2026-12-18; R18.3 fee-attribution note appended 2026-12-18; R18.4 explorer links, evidence reconciliation and owner-decision notes appended 2026-12-18; R18.9 tracked-file and documentation references reconciled 2026-12-19; R19.2 API-safety and tarball-boundary counts reconciled 2026-12-19; R19.3 package-closure and test counts reconciled 2026-12-19)
+- **Generated**: 2026-12-17 (kit verification appended 2026-12-18; R18.3 fee-attribution note appended 2026-12-18; R18.4 explorer links, evidence reconciliation and owner-decision notes appended 2026-12-18; R18.9 tracked-file and documentation references reconciled 2026-12-19; R19.2 API-safety and tarball-boundary counts reconciled 2026-12-19; R19.3 package-closure and test counts reconciled 2026-12-19; R19.4 reviewer-guide/demo-script registration and evidence-audit corrections applied 2026-12-19)
 
 > **Honest scope.** This file is compiled from artifacts that exist in this
 > repository. It is **not** the output of `./lab proof-pack`, which scans and
@@ -313,10 +313,10 @@ guide's rule.
 | Boundary 1 — on-chain | Challenge 02 `run(0)` receipt + A budget at blocks 34,436,792 / 34,436,810 | [`evidence/final/onchain-transactions-verification.json`](evidence/final/onchain-transactions-verification.json), [`evidence/step2/challenge02-receipt.json`](evidence/step2/challenge02-receipt.json), [`evidence/final/challenge02-budget-at-stated-blocks.json`](evidence/final/challenge02-budget-at-stated-blocks.json) |
 | Boundary 2 — reproducible preflight decision | Challenge 01 vectors: inputs, decision, reason, block | [`evidence/final/challenge01-vectors-checkpayment-preview.json`](evidence/final/challenge01-vectors-checkpayment-preview.json), [`evidence/kit-v0.20.0/challenge01-dryrun.json`](evidence/kit-v0.20.0/challenge01-dryrun.json) |
 | One successful control from B | B `run(1)` tx `0xb9dfb9b8…`, `status 0x1` | [`evidence/final/onchain-transactions-verification.json`](evidence/final/onchain-transactions-verification.json) |
-| Source | The whole repository | tracked (`git ls-files`, 261 files) |
+| Source | The whole repository | tracked (`git ls-files`, 267 files) |
 | `SUBMISSION_PROOF.md` | This file | tracked at the repository root |
 | Evidence files | `evidence/final/`, `evidence/kit-v0.20.0/`, `evidence/step2/` | tracked (27 files) |
-| No private keys | Secret scan clean across 261 tracked files and every revision in history; `.env` never tracked | local gitignored scanner (`reports/_r153/secret-scan.mjs`); result recorded in §"Secret-scan result" |
+| No private keys | Secret scan clean across 267 tracked files and every revision in history; `.env` never tracked | local gitignored scanner (`reports/_r153/secret-scan.mjs`); result recorded in §"Secret-scan result" |
 
 ---
 
@@ -478,6 +478,20 @@ Verified on 2026-12-18: **exit 0, `APPROVED` / `ALL_CHECKS_PASSED`, 12 checks**
 `--policy` file is required: the verdict is the caller's policy applied to
 verified bytes.
 
+**Which envelope this is, and which it is not.** `evidence/step2/run1-signed.json`
+is the recorded `run(1)` test vector; its own transaction hash is
+`0x2147fd9e0283f68cb3f2950b2c7fdfa9649f5aa82dbf45f919a8b454a9c40f5f` (nonce 2).
+It was **never broadcast**. The on-chain wallet-A transaction in
+[`evidence/final/onchain-transactions-verification.json`](evidence/final/onchain-transactions-verification.json)
+is a *different* envelope — `0x43109054c4406e7a4ec7273b5a2e080abab008b0633e79ddb90ea505c3cec61d`
+(nonce 1, block 34,421,069). By contrast `evidence/step2/run0-signed.json` hashes
+to `0x7b30dce599051cb7273015b42a2915a22f209c4899056ef872ff93fa0bb1221c`, which **is**
+the envelope later broadcast as Challenge 02 (Boundary 1). Both records, and the
+`run0` note that the broadcast was separate from the recorded preflight result,
+are in [`public/recorded-examples.js`](public/recorded-examples.js). A preflight
+of the recorded vector therefore reproduces the *decision*, not the on-chain
+transaction.
+
 **What this command proves:** the recorded signed bytes decode and round-trip
 canonically; the sender signature recovers to `0xee860b6c…`; payer
 authorization is delegated to the sponsor and the sponsor's own read-only
@@ -516,6 +530,32 @@ Each reads one `eth_getTransactionReceipt` and two `eth_getBalance` calls
 Override the endpoint with `--rpc-url` if needed. Note that the public endpoint
 is intermittent; a read that fails is reported as `UNVERIFIED`, never assumed
 zero.
+
+### 3b. Read-only — the boundary-verification scripts that produced the evidence
+
+The scripts that generated the tracked `evidence/step2/` snapshots are themselves
+tracked, and two of them re-verify the result without writing anything:
+
+```bash
+node scripts/step2-verify.mjs       # independent re-verification of Challenge 02
+node scripts/step2-settlement.mjs   # did the reservation settle or stay spent?
+```
+
+`step2-verify.mjs` re-reads the receipt, decodes the `QuotaReserved` log, and
+re-reads the per-sender budget and the sponsor vault at the stated block heights;
+it reproduces `status 0x0`, `gasUsed 34,233`, fee `34,233,000,000,000` wei,
+reserve `1,500,000,000,000,000`, remaining `17,000,000,000,000,000`, vault delta
+`−34,233,000,000,000`, and A's sender balance delta `0`. `step2-settlement.mjs`
+shows the reservation was not refunded: `spent at receipt == reserve` is `true`.
+
+`scripts/step2-before.mjs` and `scripts/step2-after.mjs` are the scripts that
+**wrote** the tracked snapshots. They are read-only against the chain, but
+re-running them rewrites tracked evidence files, so they are not part of a
+reviewer's reproduction unless the reviewer intends to modify the evidence tree.
+
+A step-by-step reviewer walkthrough, including expected outputs for each of these
+commands, is [`REVIEWER_GUIDE.md`](REVIEWER_GUIDE.md); a short narrative version
+is [`DEMO_SCRIPT.md`](DEMO_SCRIPT.md).
 
 To cross-check the raw facts without the CLI, the same three reads can be issued
 directly (this is the shape of the recorded verification):
@@ -593,6 +633,8 @@ mean a reviewer can see it. Every essential submission artifact is tracked:
 | LF checkout policy | `.gitattributes` | ✅ | ✅ |
 | License status | `LICENSE` | ✅ (placeholder, no license chosen) | ✅ |
 | Security model | `SECURITY.md` | ✅ | ✅ |
+| Reviewer reproduction guide | `REVIEWER_GUIDE.md` | ✅ | ✅ |
+| Short demo script | `DEMO_SCRIPT.md` | ✅ | ✅ |
 | Chain/protocol notes | `docs/PHAROS_ATLANTIC.md`, `docs/ARCHITECTURE.md`, `docs/PREFLIGHT_DECISIONS.md`, `docs/SDK_USAGE.md` | ✅ | ✅ |
 | Reproduction instructions | this file §"Reproduction Commands" | ✅ | ✅ |
 | On-chain evidence | `evidence/final/*.json` (11 files) | ✅ | ✅ receipts, balances, addresses only |
@@ -602,7 +644,8 @@ mean a reviewer can see it. Every essential submission artifact is tracked:
 | Runnable examples | `examples/basic-preflight/`, `examples/custom-policy/` | ✅ | ✅ |
 | CI | `.github/workflows/ci.yml` | ✅ | ✅ |
 
-Total tracked files: **265** (`git ls-files`, 261 before the four R19.2 suites).
+Total tracked files: **267** (`git ls-files`; 261 before the four R19.2 suites,
+265 before the two R19.4 reviewer documents).
 `dist/` is build output and is not tracked; `npm run build` regenerates it from
 `src/` (612 emitted files, byte-identical across two builds). `npm pack
 --dry-run` = **473 entries**, and contains no `src/`, `reports/`, `.env` or
@@ -626,7 +669,7 @@ establishes is re-derivable from the tracked tree.
 ### Secret-scan result
 
 A secret scan over the working tree and **every Git revision in history** found **0
-findings** across 261 tracked files; `.env` was never tracked and never appears
+findings** across 267 tracked files; `.env` was never tracked and never appears
 in history. The scanner is `reports/_r153/secret-scan.mjs` (local, gitignored;
 re-runnable on your own copy). No private key, `.env` value, token, or
 credential appears in this file or in any tracked evidence artifact. The only
@@ -640,17 +683,22 @@ not secrets.
 
 | Item | Address |
 | --- | --- |
-| Official Step 2 guide | `0x8C8bd92385A2945b1C9Dc3E6E33b4b24E09c0983` |
-| Repository configuration (`src/network.ts`, `evidence/final/api-config.json`) | `0x8C8bd92385A2945b1C9Dc3E6E33b4b24E09c0983` — **matches** |
-| Existing evidence (`evidence/**`, `public/recorded-examples.js`) | `0x8C8bd92385A2945b1C9Dc3E6E33b4b24E09c0983` — **matches** |
+| Official Step 2 guide | `0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983` |
+| Repository configuration (`src/network.ts`, `evidence/final/api-config.json`) | `0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983` — **matches** |
+| Existing evidence (`evidence/**`, `public/recorded-examples.js`) | `0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983` — **matches** |
 | Form seen in a prior report | `0x8C8b92385…` — one character short (the `d` after `8C8b` was dropped) |
 
 The mistyped form appears **nowhere** in the tracked tree and nowhere under
-`reports/`; the correct form appears in **34 tracked files** (including
-`src/network.ts`, `evidence/final/api-config.json`, `evidence/step2/` and
-`public/recorded-examples.js`). This was a **reporting typo**, not a
-configuration error. No configuration was changed and no historical evidence
-was modified.
+`reports/`; the correct address appears in **54 tracked files** when matched
+case-insensitively (including `src/network.ts`, `evidence/final/api-config.json`,
+`evidence/step2/` and `public/recorded-examples.js`). Lowercase and EIP-55
+checksum forms are both valid encodings of the same address. Two tracked files
+still carry a mixed-case variant that strict EIP-55 validators reject: a
+historical entry in `CHANGELOG.md` and a test constant in
+`src/application/preflight/capabilities/simulation.test.ts`. Both are left as-is
+(same address, no behavioural effect); this file was corrected. This was a
+**reporting typo**, not a configuration error. No configuration was changed and
+no historical evidence was modified.
 
 The full mistyped address is deliberately not reproduced here: an automated
 grep over this repository for the official address should find only the correct
