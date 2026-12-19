@@ -4,6 +4,10 @@
 > an earlier project phase and is not current status or usage guidance. Start at
 > [`docs/README.md`](docs/README.md) for the documentation map and
 > [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) for the tracked evidence record.
+>
+> **Note (R20.0):** the `docs/discovery/`, `docs/phase-1/`, `docs/phase-2/` and
+> `docs/phase-2c/` trees this summary refers to were removed from the deployed
+> tree; they remain readable in git history.
 
 **Status:** ✅ PHASE 2A CORE FOUNDATION COMPLETE
 

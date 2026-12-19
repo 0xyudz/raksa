@@ -6,7 +6,8 @@
  *
  *     TX_TYPE ‖ RLP([field_0 … field_13])          TX_TYPE = 0x53
  *
- * Specification baseline:
+ * Specification baseline (retired from the deployed tree in R20.0; readable in
+ * git history):
  *   docs/phase-2c/PHASE_2C_2B_1_IMPLEMENTATION_SPECIFICATION.md (revision 2),
  *     Part 1.2 (field table), Part 4.5 (encoding algorithm), Part 5 (fixtures)
  *

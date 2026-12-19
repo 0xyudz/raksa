@@ -7,7 +7,8 @@
  * lists of already-encoded items (`encodeList`). It knows nothing about
  * Pharos, RPC, transactions, or signatures.
  *
- * Specification baseline:
+ * Specification baseline (retired from the deployed tree in R20.0; readable in
+ * git history):
  *   docs/phase-2c/PHASE_2C_2B_1_IMPLEMENTATION_SPECIFICATION.md (revision 2), Part 4
  *   docs/phase-2c/PHASE_2C_2B_0_PROTOCOL_SPECIFICATION.md (revision 2), §4.3
  *

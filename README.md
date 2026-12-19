@@ -366,7 +366,7 @@ src/
                                opt-in read-only live preflight
 public/                        static dashboard assets
 examples/                      offline runnable examples
-docs/                          developer documentation and historical classification
+docs/                          current developer documentation (5 files)
 evidence/                      tracked on-chain, step-2 and kit evidence
 reports/                       local audit notes (gitignored; absent from a public checkout)
 SUBMISSION_PROOF.md            organizer-required boundary & fee attribution proof
@@ -376,13 +376,11 @@ SUBMISSION_PROOF.md            organizer-required boundary & fee attribution pro
 
 ## Documentation
 
-- [`docs/README.md`](docs/README.md) — documentation map and classification of
-  current references versus retained historical records.
+- [`docs/README.md`](docs/README.md) — documentation map: current references,
+  and the classification of the retained root historical guides.
 - [`REVIEWER_GUIDE.md`](REVIEWER_GUIDE.md) — ordered reproduction guide using
   tracked public files only: offline install/build/test, read-only CLI
   preflight and receipt re-verification, package install and import smoke.
-- [`DEMO_SCRIPT.md`](DEMO_SCRIPT.md) — short demo script: the problem, the
-  preflight decision, fee attribution, and what the evidence does not prove.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — layers, trust boundaries,
   and the check pipeline.
 - [`docs/PHAROS_ATLANTIC.md`](docs/PHAROS_ATLANTIC.md) — chain facts, sponsor

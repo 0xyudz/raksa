@@ -20,9 +20,10 @@
  *
  * These exports are retained only so existing imports keep compiling and keep
  * their current behaviour. They are deprecated and are not repaired here: a
- * correction requires a separately authorised change (see
- * `docs/phase-2c/PHASE_2C_2B_1_IMPLEMENTATION_SPECIFICATION.md`). Do not build
- * new code on this module, and do not feed its output to a node.
+ * correction requires a separately authorised change (see the Phase 2C.2B.1
+ * implementation specification, retired from the deployed tree in R20.0 and
+ * readable in git history). Do not build new code on this module, and do not
+ * feed its output to a node.
  */
 
 import type { Address, Hex } from 'viem';

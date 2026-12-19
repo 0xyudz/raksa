@@ -24,12 +24,16 @@
  *   1. No tracked document may state an AFFIRMATIVE readiness claim. A negation
  *      ("not production-ready", "hosted deployment deferred") is fine and is
  *      the wording the corrected documents use.
- *   2. The eight corrected planning documents must carry the correction banner,
- *      so a reader who opens one directly is told what the file is.
+ *   2. The retired planning trees (`docs/discovery/`, `docs/phase-1/`,
+ *      `docs/phase-2/`, `docs/phase-2c/`) stay removed — R20.0 dropped them from
+ *      the deployed tree, and re-adding one without re-running the correction
+ *      fails here first.
  *   3. The claims that were removed must stay removed (a positive pin, so a
  *      revert of the correction fails loudly rather than passing quietly).
  *   4. The documents that legitimately state the NEGATIVE must keep saying it —
  *      this test must not "fix" `SECURITY.md` into silence.
+ *   5. Every surviving document keeps a leading title and stays valid UTF-8
+ *      with LF endings.
  *
  * ─────────────────────────────────────────────────────────────────────────────
  * REGISTRATION
@@ -40,7 +44,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -167,60 +171,47 @@ test('R15.1 DOC-2 the shipped documentation asset makes no readiness claim', () 
 });
 
 /* ──────────────────────────────────────────────────────────────────────────
- * The corrected planning documents
+ * The retired planning trees
+ *
+ * R20.0 removed the historical `docs/phase-1/`, `docs/phase-2/`, `docs/phase-2c/`
+ * and `docs/discovery/` trees from the deployed tree. Those documents were the
+ * ones that carried the 28 affirmative readiness claims this suite was written
+ * to correct, so their absence is now pinned: re-adding any of them without
+ * re-running the correction would fail here first, with the reason.
+ *
+ * The readiness-language invariant itself is unchanged and still enforced on
+ * every surviving markdown file by DOC-1, DOC-5 and DOC-8.
  * ────────────────────────────────────────────────────────────────────────── */
 
-const CORRECTED = [
-  'docs/phase-2c/ARCHITECTURE_AUDIT.md',
-  'docs/phase-2c/CLEAN_CODE_AUDIT.md',
-  'docs/phase-2c/HACKATHON_ACCEPTANCE_PLAN.md',
-  'docs/phase-2c/PHASE_2C_0_FINAL_REPORT.md',
-  'docs/phase-2c/PHASE_2C_1_FINAL_REPORT.md',
-  'docs/phase-2c/TYPE_ALIGNMENT_REPORT.md',
-  'docs/discovery/EXECUTIVE_SUMMARY.md',
-  'docs/discovery/IMPLEMENTATION_PLAN.md',
+const RETIRED_TREES = [
+  'docs/phase-1',
+  'docs/phase-2',
+  'docs/phase-2c',
+  'docs/discovery',
 ];
 
-test('R15.1 DOC-3 every corrected planning document carries the correction banner', () => {
-  for (const path of CORRECTED) {
-    const text = readFileSync(resolve(PACKAGE_ROOT, path), 'utf8');
-    assert.match(
-      text,
-      /readiness language corrected \(R15\.1\)/,
-      `${path} must carry the R15.1 correction banner`,
-    );
-    assert.match(
-      text,
-      /local operator tool/,
-      `${path} must name the verified deployment profile`,
-    );
-    assert.match(
-      text,
-      /Hosted multi-user deployment is \*\*DEFERRED\*\*/,
-      `${path} must state that hosted deployment is deferred`,
-    );
-    assert.match(
-      text,
-      /Passing automated tests is not[\s\S]{0,40}evidence of production readiness/,
-      `${path} must not equate automated tests with production readiness`,
+test('R15.1 DOC-3 the retired planning trees stay removed', () => {
+  for (const tree of RETIRED_TREES) {
+    assert.equal(
+      existsSync(resolve(PACKAGE_ROOT, tree)),
+      false,
+      `${tree} was removed from the deployed tree; do not re-add it without ` +
+        're-running the R15.1 readiness-language correction',
     );
   }
 });
 
-test('R15.1 DOC-4 the banner sits directly under the title, before the body', () => {
+test('R15.1 DOC-4 every surviving document keeps a leading title', () => {
   /*
-   * A banner appended at the end of a file is not a correction: a reader sees
-   * the claim first. It must appear within the first 20 lines.
+   * A document whose first line is not a heading renders as a wall of prose in
+   * the repository view and in any generated index. This held for every tracked
+   * markdown file before the removal and must keep holding.
    */
-  for (const path of CORRECTED) {
-    const head = readFileSync(resolve(PACKAGE_ROOT, path), 'utf8').split('\n').slice(0, 20);
-    assert.ok(
-      head.some((line) => /readiness language corrected \(R15\.1\)/.test(line)),
-      `${path}: the correction banner must be near the top of the file`,
-    );
+  for (const path of listMarkdownFiles()) {
+    const head = readFileSync(path, 'utf8').split('\n').slice(0, 20);
     assert.ok(
       head[0].startsWith('# '),
-      `${path}: the title must remain the first line`,
+      `${relative(path)}: the title must remain the first line`,
     );
   }
 });
@@ -229,89 +220,37 @@ test('R15.1 DOC-5 the removed claims have not come back', () => {
   /*
    * Positive pins on the exact sentences that were corrected. A revert of the
    * correction fails here even if the replacement happens to satisfy DOC-1.
+   *
+   * These sentences were carried by the retired planning documents; the pin is
+   * kept so that re-introducing one into any surviving document fails loudly.
    */
-  const removed: { readonly path: string; readonly sentence: string }[] = [
-    {
-      path: 'docs/phase-2c/ARCHITECTURE_AUDIT.md',
-      sentence: 'Code is production-ready for the foundation layer.',
-    },
-    {
-      path: 'docs/phase-2c/ARCHITECTURE_AUDIT.md',
-      sentence: 'Objective: Pass hackathon test suite, production-ready',
-    },
-    {
-      path: 'docs/phase-2c/CLEAN_CODE_AUDIT.md',
-      sentence: 'Code is production-ready for foundation layer.',
-    },
-    {
-      path: 'docs/phase-2c/HACKATHON_ACCEPTANCE_PLAN.md',
-      sentence: 'Clean, tested, production-ready code',
-    },
-    {
-      path: 'docs/phase-2c/HACKATHON_ACCEPTANCE_PLAN.md',
-      sentence: 'near production)',
-    },
-    {
-      path: 'docs/phase-2c/HACKATHON_ACCEPTANCE_PLAN.md',
-      sentence: 'Production-ready. Ready for mainnet.',
-    },
-    {
-      path: 'docs/phase-2c/PHASE_2C_0_FINAL_REPORT.md',
-      sentence: 'Phase 2A foundation layer is production-ready',
-    },
-    {
-      path: 'docs/phase-2c/PHASE_2C_0_FINAL_REPORT.md',
-      sentence: 'No refactoring required; code is production-ready',
-    },
-    {
-      path: 'docs/phase-2c/PHASE_2C_0_FINAL_REPORT.md',
-      sentence: '✅ **Code is production-ready**',
-    },
-    {
-      path: 'docs/phase-2c/PHASE_2C_0_FINAL_REPORT.md',
-      sentence: 'Path to production clear',
-    },
-    {
-      path: 'docs/phase-2c/PHASE_2C_1_FINAL_REPORT.md',
-      sentence: 'Production-ready for Phase 2C.2.',
-    },
-    {
-      path: 'docs/phase-2c/PHASE_2C_1_FINAL_REPORT.md',
-      sentence: 'Phase 2C.1 Status: ✅ PRODUCTION-READY',
-    },
-    {
-      path: 'docs/phase-2c/TYPE_ALIGNMENT_REPORT.md',
-      sentence: 'Phase 2C.1 is **production-ready** for Phase 2C.2',
-    },
-    {
-      path: 'docs/discovery/EXECUTIVE_SUMMARY.md',
-      sentence: '| Phase 6 | All | Production ready |',
-    },
-    {
-      path: 'docs/discovery/EXECUTIVE_SUMMARY.md',
-      sentence: 'Timeline: 12-16 weeks to production-ready',
-    },
-    {
-      path: 'docs/discovery/EXECUTIVE_SUMMARY.md',
-      sentence: 'Mainnet-ready: Week 16 (Phase 6)',
-    },
-    {
-      path: 'docs/discovery/IMPLEMENTATION_PLAN.md',
-      sentence: '- [ ] Ready for mainnet deployment\n',
-    },
-    {
-      path: 'docs/discovery/IMPLEMENTATION_PLAN.md',
-      sentence: '- [ ] Confirm: Ready for production?',
-    },
+  const removed = [
+    'Code is production-ready for the foundation layer.',
+    'Objective: Pass hackathon test suite, production-ready',
+    'Code is production-ready for foundation layer.',
+    'Clean, tested, production-ready code',
+    'Production-ready. Ready for mainnet.',
+    'Phase 2A foundation layer is production-ready',
+    'No refactoring required; code is production-ready',
+    'Path to production clear',
+    'Production-ready for Phase 2C.2.',
+    'Phase 2C.1 Status: ✅ PRODUCTION-READY',
+    '| Phase 6 | All | Production ready |',
+    'Timeline: 12-16 weeks to production-ready',
+    'Mainnet-ready: Week 16 (Phase 6)',
+    '- [ ] Ready for mainnet deployment',
+    '- [ ] Confirm: Ready for production?',
   ];
 
-  for (const { path, sentence } of removed) {
-    const text = readFileSync(resolve(PACKAGE_ROOT, path), 'utf8');
-    assert.equal(
-      text.includes(sentence),
-      false,
-      `${path} must not carry the corrected claim ${JSON.stringify(sentence)}`,
-    );
+  for (const file of listMarkdownFiles()) {
+    const text = readFileSync(file, 'utf8');
+    for (const sentence of removed) {
+      assert.equal(
+        text.includes(sentence),
+        false,
+        `${relative(file)} must not carry the corrected claim ${JSON.stringify(sentence)}`,
+      );
+    }
   }
 });
 
@@ -329,14 +268,6 @@ test('R15.1 DOC-6 the legitimate negative statements are preserved', () => {
     {
       path: 'docs/PHAROS_ATLANTIC.md',
       sentence: 'would be false for this',
-    },
-    {
-      path: 'docs/phase-2/PHASE_2A_IMPLEMENTATION_REPORT.md',
-      sentence: 'simplified for testing (not production-ready)',
-    },
-    {
-      path: 'docs/phase-2c/HACKATHON_ACCEPTANCE_PLAN.md',
-      sentence: '❌ Mainnet deployment (testnet only)',
     },
   ];
 
@@ -363,24 +294,23 @@ test('R15.1 DOC-7 the README deployment row matches the verified profile', () =>
   );
 });
 
-test('R15.1 DOC-8 corrected documents stay valid UTF-8 with LF endings', () => {
+test('R15.1 DOC-8 current documents stay valid UTF-8 with LF endings', () => {
   /*
    * These files carry emoji and em-dashes. A careless edit that re-encoded them
    * as UTF-16 or CRLF would render the corrections as mojibake in a browser.
    *
-   * Trailing newline is NOT asserted: three of these files already lacked one
-   * before this task, and "fixing" that would be an unrelated content change
-   * hidden inside a readiness-language correction.
+   * Trailing newline is NOT asserted: some files already lacked one before this
+   * task, and "fixing" that would be an unrelated content change.
    */
-  for (const path of CORRECTED) {
-    const bytes = readFileSync(resolve(PACKAGE_ROOT, path));
+  for (const path of listMarkdownFiles()) {
+    const bytes = readFileSync(path);
     assert.equal(
       bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf,
       false,
-      `${path} must not start with a UTF-8 BOM`,
+      `${relative(path)} must not start with a UTF-8 BOM`,
     );
     const text = bytes.toString('utf8');
-    assert.equal(text.includes('\uFFFD'), false, `${path} must be valid UTF-8`);
-    assert.equal(/\r\n/.test(text), false, `${path} must use LF line endings`);
+    assert.equal(text.includes('\uFFFD'), false, `${relative(path)} must be valid UTF-8`);
+    assert.equal(/\r\n/.test(text), false, `${relative(path)} must use LF line endings`);
   }
 });

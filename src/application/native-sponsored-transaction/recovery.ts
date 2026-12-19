@@ -4,7 +4,8 @@
  * Recovers the sender and EOA payer addresses from their ECDSA signatures and
  * compares recovered addresses against expected ones.
  *
- * Specification baseline:
+ * Specification baseline (retired from the deployed tree in R20.0; readable in
+ * git history):
  *   docs/phase-2c/PHASE_2C_2B_2_0_SIGNATURE_SECURITY_AUDIT.md (§5–§12)
  *   docs/phase-2c/PHASE_2C_2B_2_0_DIGEST_SPECIFICATION.md (§3)
  *   docs/phase-2c/PHASE_2C_2B_0_PROTOCOL_SPECIFICATION.md (rev 2) §3

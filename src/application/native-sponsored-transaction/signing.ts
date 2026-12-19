@@ -7,7 +7,8 @@
  *     payer_data       = ECDSA(payer_digest,  payerKey)       → r ‖ s ‖ y_parity
  *     envelope         = 0x53 ‖ RLP([field_0 … field_13])
  *
- * Specification baseline:
+ * Specification baseline (retired from the deployed tree in R20.0; readable in
+ * git history):
  *   docs/phase-2c/PHASE_2C_2B_2_0_DIGEST_SPECIFICATION.md (§1–§3)
  *   docs/phase-2c/PHASE_2C_2B_2_0_SIGNATURE_SECURITY_AUDIT.md (§5–§12)
  *

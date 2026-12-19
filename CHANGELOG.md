@@ -7,6 +7,39 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 versioning promise is made). Versions are `0.1.0` until the project owner
 decides on a release and a license.
 
+## [Unreleased] — R20.0 (public tree trimmed to deployed content)
+
+The owner approved removing the historical planning trees and the demo script
+from the public repository, so the deployed tree carries only current
+documentation and the code the web console actually serves. No protocol, CLI,
+runtime or evidence behaviour changed; `BUILD_INFO.revision` stays `R18.3`.
+
+### Removed
+
+- **`docs/discovery/` (6), `docs/phase-1/` (6), `docs/phase-2/` (5),
+  `docs/phase-2c/` (25)** — 42 historical planning and audit documents. They were
+  never served by the web console: `src/web/static-assets.ts` confines static
+  serving to `public/`, and the Documentation feature reads
+  `public/docs-content.js`, which holds 15 hand-authored HTML articles and never
+  reads a `.md` file. Content remains in git history.
+- **`DEMO_SCRIPT.md`** — the short narrative walkthrough added in R19.4, and its
+  references in `README.md`, `REVIEWER_GUIDE.md`, `SUBMISSION_PROOF.md` and
+  `docs/README.md`.
+
+### Changed
+
+- **`src/guard-r15-1-docs-readiness.test.ts`** — the readiness-language
+  invariant is unchanged and still enforced on every surviving markdown file
+  (DOC-1, DOC-5, DOC-8). The per-file banner pins that named retired documents
+  were replaced: DOC-3 now pins that the four retired trees stay removed, and
+  DOC-4 pins that every surviving document keeps a leading title. No assertion
+  was deleted to make the suite pass.
+- **`docs/README.md`** — the documentation map lists only current references;
+  the disposition section records the approved removal.
+- **`SUBMISSION_PROOF.md`** — the artifact table and the reproduction pointer no
+  longer cite `DEMO_SCRIPT.md`. Every evidence figure, transaction hash and
+  boundary statement is unchanged.
+
 ## [Unreleased] — R19.4 (final submission readiness and release-candidate gate)
 
 Documentation and evidence-audit hardening. No protocol, CLI, web, runtime or
@@ -28,7 +61,8 @@ map are unchanged.
 - **`DEMO_SCRIPT.md`** — a short narrative walkthrough: the problem, how the
   unified preflight decides, the distinction between preflight approval, live
   sponsor acceptance, inclusion and payment, how fee attribution is derived, and
-  what the evidence does not prove.
+  what the evidence does not prove. *(Removed again in R20.0; the walkthrough
+  content lives on in `REVIEWER_GUIDE.md` §"What each step proves".)*
 - **`SUBMISSION_PROOF.md` §"Reproduction Commands" §3b** — documents the tracked
   boundary-verification scripts (`scripts/step2-verify.mjs`,
   `scripts/step2-settlement.mjs`), which previously no tracked document
@@ -484,4 +518,6 @@ stays `R18.3` because the capability set did not change.
 
 The `R7`–`R13` revision history (protocol decoding, RLP, digests, signing,
 recovery, policy adapter, guard suites) is documented in the source headers of
-the corresponding `src/**` modules and in `docs/phase-2c/`.
+the corresponding `src/**` modules. The `docs/phase-2c/` specifications that
+those headers cite were removed from the deployed tree in R20.0 and remain
+readable in git history.

@@ -1,15 +1,17 @@
 /**
  * Sender Activation Observation.
  *
- * The protocol sources record:
+ * The protocol sources record (both retired from the deployed tree in R20.0;
+ * readable in git history as `docs/phase-1/INTEGRATION_FEASIBILITY_MATRIX.md`
+ * and `docs/phase-1/NATIVE_TX_VERIFICATION.md`):
  *
- *   docs/INTEGRATION_FEASIBILITY_MATRIX.md
+ *   INTEGRATION_FEASIBILITY_MATRIX.md
  *     "Automatic sender activation            SUPPORTED"
  *     "Query activation status                NOT_QUERYABLE
  *        No RPC method found to check status"
  *     "Account Activation Check               OFFCHAIN_ONLY
  *        No dedicated query available"
- *   docs/NATIVE_TX_VERIFICATION.md
+ *   NATIVE_TX_VERIFICATION.md
  *     activation-research hypotheses only; none confirmed as a query.
  *
  * There is no authoritative activation read: no function selector, storage

@@ -4,7 +4,8 @@
  * Type declarations and protocol constants for the Pharos native sponsored
  * transaction type 0x53 (EIP-2718 envelope, 14-field RLP payload).
  *
- * Specification baseline:
+ * Specification baseline (retired from the deployed tree in R20.0; readable in
+ * git history):
  *   docs/phase-2c/PHASE_2C_2B_1_IMPLEMENTATION_SPECIFICATION.md (revision 2)
  * Protocol source:
  *   https://github.com/PharosNetwork/pharos-proposal/blob/main/proposals/sponsored_transaction.md

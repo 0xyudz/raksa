@@ -11,10 +11,9 @@ local operator tool; see [`../README.md`](../README.md) for current status and
 | [`README.md`](../README.md) | Entry point, operating model, status and reproduction commands. |
 | [`SUBMISSION_PROOF.md`](../SUBMISSION_PROOF.md) | Boundary record, fee attribution, kit invariants, owner decisions and tracked evidence map. |
 | [`REVIEWER_GUIDE.md`](../REVIEWER_GUIDE.md) | Ordered, tracked-files-only reproduction guide: offline build/test, read-only CLI checks, package install and import, what each step proves. |
-| [`DEMO_SCRIPT.md`](../DEMO_SCRIPT.md) | Short narrative walkthrough of the problem, the preflight decision, and what the evidence does and does not prove. |
 | [`SECURITY.md`](../SECURITY.md) | Threat model, enforced guarantees, limitations and reporting. |
 | [`CONTRIBUTING.md`](../CONTRIBUTING.md) | Invariants, test registration and change workflow. |
-| [`CHANGELOG.md`](../CHANGELOG.md) | Revision history through R19.4. |
+| [`CHANGELOG.md`](../CHANGELOG.md) | Revision history through R20.0. |
 | [`LICENSE`](../LICENSE) | Placeholder: no license has been chosen (`UNLICENSED`). |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Layers, trust boundaries and pipeline structure. |
 | [`PHAROS_ATLANTIC.md`](PHAROS_ATLANTIC.md) | Chain facts, sponsor roles, read surface and verification scope. |
@@ -26,7 +25,8 @@ local operator tool; see [`../README.md`](../README.md) for current status and
 These files are kept so the project's audit trail remains inspectable. They are
 not current documentation and are not rewritten into current specifications;
 where a stale claim could mislead, a dated banner or correction note was added.
-None has been deleted.
+The `docs/` planning trees were removed in R20.0; the root historical guides
+remain.
 
 - Root historical guides and summaries:
   - [`EXECUTION_GUIDE.md`](../EXECUTION_GUIDE.md) — historical CLI execution
@@ -40,13 +40,10 @@ None has been deleted.
     delivery summary.
   - [`PHASE_2A_SUMMARY.md`](../PHASE_2A_SUMMARY.md) — historical Phase 2A
     completion summary.
-- Design and analysis archives:
-  - `docs/discovery/` (6 files) — Phase 0 discovery findings.
-  - `docs/phase-1/` (6 files) — Phase 1 feasibility, forensics and protocol
-    analysis.
-  - `docs/phase-2/` (5 files) — Phase 2A/2B design and reports.
-  - `docs/phase-2c/` (25 files) — Phase 2C planning, audits and recovery
-    reports.
+- Design and analysis archives: removed in R20.0. The `docs/discovery/`,
+  `docs/phase-1/`, `docs/phase-2/` and `docs/phase-2c/` trees were dropped from
+  the deployed tree so the public repository carries only current documentation.
+  Their content remains in git history; `CHANGELOG.md` records the decision.
 
 ## Local-only working notes (not tracked)
 
@@ -58,15 +55,13 @@ by a tracked reference under `evidence/`, `docs/` or `SUBMISSION_PROOF.md`.
 
 `.env` is local and must never be read, printed or committed.
 
-## Disposition proposal (owner decision required)
+## Disposition
 
-No historical document has been removed. The proposed disposition, which
-requires the owner's explicit approval before any action, is:
+The owner approved removal of the `docs/discovery/`, `docs/phase-1/`,
+`docs/phase-2/` and `docs/phase-2c/` historical trees in R20.0, so the public
+repository carries only current documentation. The root historical guides and
+summaries listed above were kept: they are banner-labelled and referenced from
+`README.md`. `CHANGELOG.md`, `SUBMISSION_PROOF.md` and tracked `evidence/` were
+preserved untouched.
 
-- Keep the current reference and historical files as they are for this release
-  candidate; the banners make their status clear.
-- If the owner later wants a smaller public documentation tree, archive or
-  remove the `docs/discovery/`, `docs/phase-1/`, `docs/phase-2/` and
-  `docs/phase-2c/` historical trees together, after preserving `CHANGELOG.md`,
-  `SUBMISSION_PROOF.md` and tracked `evidence/`.
-- Never remove or rewrite evidence artifacts automatically.
+Never remove or rewrite evidence artifacts automatically.

@@ -10,7 +10,6 @@ transaction broadcast is required — every command is offline or read-only.
   contract, or a hosted multi-user product. See §"What each step proves" and
   [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) §"Not claimed".
 - **Evidence record:** [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md).
-- **Short walkthrough:** [`DEMO_SCRIPT.md`](DEMO_SCRIPT.md).
 
 ---
 
@@ -180,20 +179,21 @@ unless you intend to modify the evidence tree.
 ## 6. Package installation and public API import
 
 ```bash
-npm pack --dry-run --json          # 473 entries, no src/ reports/ .env node_modules
+npm pack --dry-run --json          # 431 entries, no src/ reports/ .env node_modules
 npm pack                           # writes raksa-0.1.0.tgz
 ```
 
-The tarball contains `dist/`, `docs/`, `examples/`, `evidence/`, `public/` and
-the root documents; it excludes `dist/application/pharos-client.*` (8 artefacts,
-a write-capable RPC client), `dist/application/middleware.*` (4 artefacts) and
-every compiled `dist/**/*.test.*` artefact. `npm pack --dry-run` is 473 entries
-and the published dependency graph is closed: 0 unresolved relative imports and
-0 missing transitive dependencies across every packed module.
+The tarball contains `dist/`, `docs/` (5 files), `examples/`, `evidence/`,
+`public/` and the root documents; it excludes `dist/application/pharos-client.*`
+(8 artefacts, a write-capable RPC client), `dist/application/middleware.*`
+(4 artefacts) and every compiled `dist/**/*.test.*` artefact.
+`npm pack --dry-run` is 431 entries and the published dependency graph is
+closed: 0 unresolved relative imports and 0 missing transitive dependencies
+across every packed module.
 
 One documentation nuance, unchanged from earlier revisions: `package.json`
-`files` lists named root documents, so `REVIEWER_GUIDE.md`, `DEMO_SCRIPT.md` and
-the historical root guides are **not** inside the tarball, even though the packed
+`files` lists named root documents, so `REVIEWER_GUIDE.md` and the historical
+root guides are **not** inside the tarball, even though the packed
 `README.md` and `docs/README.md` link to them. In a git checkout every link
 resolves; in an unpacked tarball those particular links do not. Nothing in the
 published API depends on them.
@@ -259,7 +259,7 @@ likely to look for:
 
 ---
 
-## 9. Release-candidate gate (R19.4)
+## 9. Release-candidate gate (R20.0)
 
 Measured on this revision from a clean tree:
 
@@ -269,18 +269,19 @@ Measured on this revision from a clean tree:
 | `npm run lint` (`tsc --noEmit`) | exit 0 |
 | `npm run build` (`tsc`) | exit 0; 612 emitted files |
 | `npm test` | 1,678 / 1,678 passing, 56 test files, 0 unreachable |
-| `npm pack --dry-run` | 473 entries; no `src/`, `reports/`, `.env`, `node_modules`; 0 middleware / pharos-client / `*.test.*` artefacts |
-| Extracted tarball | 473 files; imports every published specifier (45/18/29/52/34) |
+| `npm pack --dry-run` | 431 entries; no `src/`, `reports/`, `.env`, `node_modules`; 0 middleware / pharos-client / `*.test.*` artefacts |
+| Extracted tarball | 431 files; imports every published specifier (45/18/29/52/34) |
 | Dependency closure | 0 unresolved relative imports, 0 missing transitive dependencies |
 | Broadcast boundary tests | 10/10 (`CLOSE-1…5`, `BCAST-1…4`, `SMOKE-1`) |
-| Secret scan | 0 findings across 267 tracked files and every revision in history; `.env` never tracked |
+| Secret scan | 0 findings across 224 tracked files and every revision in history; `.env` never tracked |
 | Working tree | clean at commit |
 
-Compare with R19.3: the same build output (612 files, byte-identical
-`dist/`), the same 473 pack entries and 380 packed `dist/` files, the same
-export counts, and the same 1,678 tests. The tarball's own digest changed because
-the bundled documentation inside it changed; no code did. No test was weakened
-and no invariant was relaxed.
+Compare with R19.4: the same 612 emitted files, the same 380 packed `dist/`
+files, the same export counts, and the same 1,678 tests. The pack is smaller
+(473 → 431 entries) because the 42 historical `docs/` files are no longer in the
+tarball, and the `dist/` digest changed because eight source headers were
+reworded to stop citing paths that no longer exist — no executable behaviour
+changed. No test was weakened and no invariant was relaxed.
 
 ---
 

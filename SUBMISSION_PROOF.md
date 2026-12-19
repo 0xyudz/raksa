@@ -313,10 +313,10 @@ guide's rule.
 | Boundary 1 — on-chain | Challenge 02 `run(0)` receipt + A budget at blocks 34,436,792 / 34,436,810 | [`evidence/final/onchain-transactions-verification.json`](evidence/final/onchain-transactions-verification.json), [`evidence/step2/challenge02-receipt.json`](evidence/step2/challenge02-receipt.json), [`evidence/final/challenge02-budget-at-stated-blocks.json`](evidence/final/challenge02-budget-at-stated-blocks.json) |
 | Boundary 2 — reproducible preflight decision | Challenge 01 vectors: inputs, decision, reason, block | [`evidence/final/challenge01-vectors-checkpayment-preview.json`](evidence/final/challenge01-vectors-checkpayment-preview.json), [`evidence/kit-v0.20.0/challenge01-dryrun.json`](evidence/kit-v0.20.0/challenge01-dryrun.json) |
 | One successful control from B | B `run(1)` tx `0xb9dfb9b8…`, `status 0x1` | [`evidence/final/onchain-transactions-verification.json`](evidence/final/onchain-transactions-verification.json) |
-| Source | The whole repository | tracked (`git ls-files`, 267 files) |
+| Source | The whole repository | tracked (`git ls-files`, 224 files) |
 | `SUBMISSION_PROOF.md` | This file | tracked at the repository root |
 | Evidence files | `evidence/final/`, `evidence/kit-v0.20.0/`, `evidence/step2/` | tracked (27 files) |
-| No private keys | Secret scan clean across 267 tracked files and every revision in history; `.env` never tracked | local gitignored scanner (`reports/_r153/secret-scan.mjs`); result recorded in §"Secret-scan result" |
+| No private keys | Secret scan clean across 224 tracked files and every revision in history; `.env` never tracked | local gitignored scanner (`reports/_r153/secret-scan.mjs`); result recorded in §"Secret-scan result" |
 
 ---
 
@@ -554,8 +554,7 @@ re-running them rewrites tracked evidence files, so they are not part of a
 reviewer's reproduction unless the reviewer intends to modify the evidence tree.
 
 A step-by-step reviewer walkthrough, including expected outputs for each of these
-commands, is [`REVIEWER_GUIDE.md`](REVIEWER_GUIDE.md); a short narrative version
-is [`DEMO_SCRIPT.md`](DEMO_SCRIPT.md).
+commands, is [`REVIEWER_GUIDE.md`](REVIEWER_GUIDE.md).
 
 To cross-check the raw facts without the CLI, the same three reads can be issued
 directly (this is the shape of the recorded verification):
@@ -634,7 +633,6 @@ mean a reviewer can see it. Every essential submission artifact is tracked:
 | License status | `LICENSE` | ✅ (placeholder, no license chosen) | ✅ |
 | Security model | `SECURITY.md` | ✅ | ✅ |
 | Reviewer reproduction guide | `REVIEWER_GUIDE.md` | ✅ | ✅ |
-| Short demo script | `DEMO_SCRIPT.md` | ✅ | ✅ |
 | Chain/protocol notes | `docs/PHAROS_ATLANTIC.md`, `docs/ARCHITECTURE.md`, `docs/PREFLIGHT_DECISIONS.md`, `docs/SDK_USAGE.md` | ✅ | ✅ |
 | Reproduction instructions | this file §"Reproduction Commands" | ✅ | ✅ |
 | On-chain evidence | `evidence/final/*.json` (11 files) | ✅ | ✅ receipts, balances, addresses only |
@@ -644,11 +642,11 @@ mean a reviewer can see it. Every essential submission artifact is tracked:
 | Runnable examples | `examples/basic-preflight/`, `examples/custom-policy/` | ✅ | ✅ |
 | CI | `.github/workflows/ci.yml` | ✅ | ✅ |
 
-Total tracked files: **267** (`git ls-files`; 261 before the four R19.2 suites,
-265 before the two R19.4 reviewer documents).
+Total tracked files: **224** (`git ls-files`; 267 before R20.0 removed the 42
+historical `docs/` planning files and `DEMO_SCRIPT.md`).
 `dist/` is build output and is not tracked; `npm run build` regenerates it from
-`src/` (612 emitted files, byte-identical across two builds). `npm pack
---dry-run` = **473 entries**, and contains no `src/`, `reports/`, `.env` or
+`src/` (612 emitted files, reproducible across builds). `npm pack
+--dry-run` = **431 entries**, and contains no `src/`, `reports/`, `.env` or
 `node_modules`. It also excludes `dist/application/pharos-client.*` (8
 artefacts; a write-capable RPC client), `dist/application/middleware.*` (4
 artefacts; its only production importer, unreachable from the exports map) and
@@ -669,7 +667,7 @@ establishes is re-derivable from the tracked tree.
 ### Secret-scan result
 
 A secret scan over the working tree and **every Git revision in history** found **0
-findings** across 267 tracked files; `.env` was never tracked and never appears
+findings** across 224 tracked files; `.env` was never tracked and never appears
 in history. The scanner is `reports/_r153/secret-scan.mjs` (local, gitignored;
 re-runnable on your own copy). No private key, `.env` value, token, or
 credential appears in this file or in any tracked evidence artifact. The only

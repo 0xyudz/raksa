@@ -4,7 +4,8 @@
  * Pure, side-effect-free validation of the type 0x53 payload against the
  * constraints decidable from the input alone.
  *
- * Specification baseline:
+ * Specification baseline (retired from the deployed tree in R20.0; readable in
+ * git history):
  *   docs/phase-2c/PHASE_2C_2B_1_IMPLEMENTATION_SPECIFICATION.md (revision 2), Part 7.1
  *
  * Every function is a pure function of its arguments: no provider, RPC URL,
