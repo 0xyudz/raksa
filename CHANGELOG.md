@@ -7,6 +7,96 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 versioning promise is made). Versions are `0.1.0` until the project owner
 decides on a release and a license.
 
+## [Unreleased] — R19.2 (public API safety and legacy isolation)
+
+API-safety hardening. No protocol, CLI, web or evidence behaviour changed;
+`BUILD_INFO.revision` stays `R18.3` because the capability set did not change.
+
+### Fixed
+
+- **`SponsorMonitor.isRunningLow()` treated an observed `0n` balance as "no
+  observation"** — the guard was `if (!balance) return false`, and `0n` is falsy
+  in JavaScript. A sponsor whose balance had been observed as zero could never
+  raise a low-balance alert. The guard now compares against `undefined`, so `0n`
+  is evaluated like any other observation. Without a recorded activity history
+  there is still no burn rate to project, and the answer is `false` rather than a
+  fabricated estimate.
+- **`SponsorMonitor.estimateRemainingBudget(0n)` reported `UNKNOWN`** — the guard
+  was `if (!initialBudget) return 'UNKNOWN'`. An explicitly supplied budget of
+  `0n` is a real observation (an exhausted or never-funded budget) and now
+  computes to `0n`. A missing budget is still `UNKNOWN`.
+- **`IntelligenceMetric.averageFee` and
+  `IntelligenceSystem.getGlobalMetrics().averageFeePerTransaction` fabricated
+  `0n` for an empty fee history** — `generateMetric()` mapped `'UNKNOWN'` to
+  `0n`, and `getGlobalMetrics()` did the same when no transaction had been
+  recorded. `0n` is a claim that fees were zero; an empty history supports no
+  claim. Both now report `'UNKNOWN'`, and `generateReport()` prints
+  `Average Fee: UNKNOWN` instead of `0 wei/tx`. **This widens a public type from
+  `bigint` to `bigint | 'UNKNOWN'`** — the one intentional public-type change in
+  this revision, made because the old type could only be satisfied by inventing a
+  value.
+- **`BudgetAlert.alertType` declared two alerts that could never be generated** —
+  `HIGH_BURN_RATE` and `APPROACHING_LIMIT` were in the union, but no code path
+  ever emitted them, so a consumer switching on the type would wait forever. The
+  union is now `'LOW_BALANCE'` only — exactly what `AlertManager.checkSponsors`
+  can produce. `AlertManager.thresholds` retains the two unused tuning values,
+  with a comment that no alert type consumes them.
+
+### Deprecated (not removed)
+
+- **The Phase 2A codec in `src/transaction-builder.ts` is declared
+  non-canonical** — its encoder concatenates hex fields with no RLP framing, its
+  decoder ignores the payload and returns a placeholder, and its hash is
+  `keccak256(encodePacked(...))`, not `keccak256(TX_TYPE ‖ rlp(14 fields))`. The
+  module header now says so and names the authoritative replacements
+  (`raksa/pharos-0x53`, `raksa/native-sponsored`). Every entry point carries
+  `@deprecated`, which survives into the emitted `.d.ts`; the root barrel labels
+  the group and marks `createSponsoredTransactionBuilder` deprecated.
+  **The codec was not repaired, and no export was removed** — removing a public
+  export would be a breaking change requiring explicit owner approval. The
+  exports keep their names, kinds and behaviour.
+
+### Added
+
+- **`src/intelligence.test.ts`** (18 tests) — zero / positive / missing balance,
+  zero / missing / positive / overspent budget, empty and non-empty fee history,
+  report text, alert generation, and alert-type consistency.
+- **`src/legacy-codec-isolation.test.ts`** (14 tests) — `@deprecated` in source
+  and in the emitted declarations, no authoritative module importing the legacy
+  codec, the legacy decoder returning placeholders for a real receipt-verified
+  envelope, the legacy encoder's output refused by the authoritative verifier,
+  and the legacy exports still callable.
+- **`src/config-drift.test.ts`** (13 tests) — compares the sponsor addresses in
+  `network.ts`, `SPONSOR_ROLES`, `CHALLENGE_CONTRACTS`, the `target-scoped`
+  preset, `receipt-summary.ts` and the recorded evidence by value, proves a
+  one-sided edit is reported as drift, and pins the read-surface selectors and
+  `WILLPAY_SELECTOR` against the ABI they are derived from.
+- **`src/distribution-boundary.test.ts`** (7 tests) — inspects the real
+  `npm pack --dry-run --json` listing and asserts the write-capable
+  `pharos-client` is absent, every `exports`-map target is present, the license
+  declaration is unchanged, and the excluded module leaves no dangling import
+  reachable from a published entry point.
+
+### Changed
+
+- **`dist/application/pharos-client.*` is no longer distributed** — the module
+  contains `sendSponsoredTransaction` (`eth_sendRawTransaction`), `eth_feeHistory`
+  and `eth_getTransaction`, none of which is in `READ_ONLY_METHODS`. It had one
+  production importer (`middleware.ts`), itself unreachable from every
+  `exports`-map entry point, but it was being shipped in the tarball. A `files`
+  negation now excludes it. `npm pack --dry-run` lists 697 entries; the same tree
+  without the negation would list 705 (8 `pharos-client` artefacts excluded, 16
+  added by the four new suites). The module still compiles and its own suite
+  still runs from the repository — `package.json` and its `test` script are
+  untouched.
+- **Documentation** — `README.md` and `docs/SDK_USAGE.md` no longer present
+  `createSponsoredTransactionBuilder` as a supported import, the legacy codec is
+  labelled non-canonical in both, and the `vaultStatus(address)` prose label in
+  `docs/PHAROS_ATLANTIC.md` and `public/docs-content.js` is corrected to
+  `vaultStatus()` (the zero-argument form the ABI and the read code use; the
+  selector `0x24a8166e` was already correct).
+- **Test counts** — 1,663 tests across 56 files, 0 unreachable (was 1,611 / 52).
+
 ## [Unreleased] — R18.9 (public release-candidate audit and documentation hardening)
 
 Repository publication review. No protocol, API, CLI, SDK or evidence behaviour

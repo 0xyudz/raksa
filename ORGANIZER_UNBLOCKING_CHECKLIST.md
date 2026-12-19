@@ -115,7 +115,7 @@ node dist/application/preflight/cli.js receipt --tx-hash <hash> --json
 | Sponsor contract deployed | 12,968 bytes at `0xfa219F...` | `evidence/final/`, [`docs/PHAROS_ATLANTIC.md`](docs/PHAROS_ATLANTIC.md) |
 | Reference app deployed | 440 bytes at `0x8c8bd...` | `evidence/final/`, [`docs/PHAROS_ATLANTIC.md`](docs/PHAROS_ATLANTIC.md) |
 | Accounts A/B have quota | A: 0.02 PROS, B: 0.01 PROS | `evidence/final/challenge01-vectors-checkpayment-preview.json` |
-| All 1,611 unique tests pass | Type-check clean, build clean, 52 test files reachable, 0 unreachable | [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) §"Reproduction Commands" |
+| All 1,663 unique tests pass | Type-check clean, build clean, 56 test files reachable, 0 unreachable | [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) §"Reproduction Commands" |
 | Signing and submission paths implemented | `src/application/challenge-wallets/signer.ts`, `src/application/pharos-0x53/transports/rpc-submission-transport.ts` | tracked source |
 
 ---

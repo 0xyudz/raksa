@@ -25,7 +25,7 @@ explicit `--broadcast` flag. See [`EXECUTION_GUIDE.md`](EXECUTION_GUIDE.md).
 | Item | State |
 | --- | --- |
 | Type-check / build | ✅ passing (`tsc --noEmit` and `tsc` both exit 0) |
-| Local regression suite | ✅ **1,611/1,611 passing, 0 fail** across **52 test files, 0 unreachable** |
+| Local regression suite | ✅ **1,663/1,663 passing, 0 fail** across **56 test files, 0 unreachable** |
 | Live Atlantic RPC validation | ✅ recorded live reads in [`evidence/final/`](evidence/final/) and [`evidence/kit-v0.20.0/`](evidence/kit-v0.20.0/) (see [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md)) |
 | Production signing path | ✅ implemented (`application/challenge-wallets/signer.ts`) — contract-payer path, offline |
 | Submission transport | ✅ implemented (`application/pharos-0x53/transports/rpc-submission-transport.ts`) — one write method, no auto-retry |
@@ -42,12 +42,14 @@ explicit `--broadcast` flag. See [`EXECUTION_GUIDE.md`](EXECUTION_GUIDE.md).
 | **Official kit v0.20.0** | ✅ **verified read-only** — kit at `v0.20.0` (`9e5d8d65`); preflight `ATLANTIC_PREFLIGHT_OK`; Challenge 01/02 dry-runs preview-only; kit `inspect` accepts the existing receipts. No broadcast. Two kit invariants (`directChargedToSender`, `directBudgetUntouched`) remain **NOT VERIFIED** — see [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md). Artifacts: [`evidence/kit-v0.20.0/`](evidence/kit-v0.20.0/) |
 | Production readiness | ❌ not claimed |
 
-**Latest repository revision: R18.9** (publication hygiene: LF checkout
-enforcement and documentation corrections; no capability change).
+**Latest repository revision: R19.2** (public API safety and legacy isolation:
+three runtime defects fixed in `intelligence.ts`, the non-canonical Phase 2A
+codec deprecated and isolated, configuration-drift and distribution-boundary
+tests added; no capability change).
 **Latest capability change: R18.3** (receipt fee attribution, target revert
 reason decoding, gas-limit bloat warning). `BUILD_INFO.revision` stays `R18.3`;
-R18.4–R18.9 were documentation, metadata, comment/module-layout and
-test-hardening changes only.
+R18.4–R19.2 were documentation, metadata, comment/module-layout,
+test-hardening and API-safety changes only.
 
 See [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) for the transactions, receipts,
 measured quota impact, kit verification and fee attribution; machine-readable
@@ -179,12 +181,12 @@ npm run lint       # tsc --noEmit
 exactly the locked tree (verified in R14 from a directory containing only
 `package.json` + `package-lock.json` — 16 packages, `viem 2.58.10`). `npm install`
 is also supported and reuses the same lockfile. A clean `tsc` build is
-byte-identical across runs (596 emitted files, verified by hashing `dist/`
+byte-identical across runs (612 emitted files, verified by hashing `dist/`
 across two consecutive builds).
 
 `npm test` runs the frozen `test` script's eleven explicit entry points; those
 eleven side-load every other suite from `src/index.test.ts`, so the command
-executes the **whole** regression suite — all 52 test files, 1,611 tests, 0
+executes the **whole** regression suite — all 56 test files, 1,663 tests, 0
 unreachable. The measured counts are recorded in
 [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) §"Reproduction Commands".
 
@@ -310,6 +312,24 @@ The `exports` map is the supported API. Deep imports are refused by design.
 | `raksa/native-sponsored` | Protocol types, static validation, envelope serialization, digests, recovery, and local signing/assembly. |
 | `raksa/challenge-wallets` | Deterministic challenge-wallet derivation utilities. |
 
+**Legacy codec (deprecated, non-canonical).** The root barrel still exports
+`SponsoredTransactionBuilder`, `encodeSignedSponsoredTransaction`,
+`decodeSponsoredTransaction`, `calculateSponsoredTransactionHash`,
+`validateSponsoredTransaction` and `createSponsoredTransactionBuilder`. Those
+are the **Phase 2A** codec, which does **not** produce or accept the canonical
+`0x53 ‖ rlp(14 fields)` envelope: its encoder concatenates hex fields without
+RLP framing, its decoder returns a placeholder, and its hash is not the
+protocol hash. They are retained, with unchanged behaviour, only so existing
+imports keep compiling; they are marked `@deprecated` and are **not** repaired
+here. Use `raksa/native-sponsored` to build and encode, and `raksa/pharos-0x53`
+to decode, verify, hash and recover a sender.
+
+**Not distributed:** `dist/application/pharos-client.*` (a write-capable RPC
+client containing `eth_sendRawTransaction`) is excluded from the npm tarball by
+a `files` negation. It remains in the repository so its own suite can run; the
+only write-capable module in the published package is the explicit
+`RpcSubmissionTransport`.
+
 ---
 
 ## Repository layout
@@ -317,7 +337,7 @@ The `exports` map is the supported API. Deep imports are refused by design.
 ```
 src/
   index.ts                     root SDK barrel
-  transaction-builder.ts       Phase 2A builder and codec
+  transaction-builder.ts       legacy Phase 2A codec — NON-CANONICAL, deprecated
   policy.ts                    policy construction
   guard.ts                     static protocol/guard helpers
   lens.ts                      receipt analysis

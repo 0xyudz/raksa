@@ -267,6 +267,29 @@ import './guard-r15-1-recorded-examples.test.js';
  */
 import './web/analytics-explorer-links.test.js';
 
+/*
+ * ════════════════════════════════════════════════════════════════════════════
+ * R19.2: Public API Safety & Legacy Isolation
+ * ════════════════════════════════════════════════════════════════════════════
+ * Four suites, all registered here for the same frozen-manifest reason as
+ * everything above: `package.json` is integrity-pinned and its `test` script
+ * enumerates explicit dist paths, so a new file cannot be named there.
+ *
+ *   - `intelligence.test.ts` — the three confirmed runtime defects in
+ *     `src/intelligence.ts` (falsy-bigint balance and budget guards, fabricated
+ *     `0n` average fee) plus alert-type consistency.
+ *   - `legacy-codec-isolation.test.ts` — the Phase 2A codec is deprecated, not
+ *     repaired, and no authoritative module imports it.
+ *   - `config-drift.test.ts` — the same sponsor address is declared in several
+ *     modules; a one-sided edit must fail.
+ *   - `distribution-boundary.test.ts` — the write-capable `pharos-client` is
+ *     excluded from the npm tarball while the exports map stays intact.
+ */
+import './intelligence.test.js';
+import './legacy-codec-isolation.test.js';
+import './config-drift.test.js';
+import './distribution-boundary.test.js';
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

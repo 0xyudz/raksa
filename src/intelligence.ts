@@ -101,21 +101,31 @@ export class SponsorMonitor {
 
   /**
    * Estimate remaining budget from observed fees (not on-chain quota).
-   * Returns `UNKNOWN` without an initial budget.
+   *
+   * Returns `UNKNOWN` only when no initial budget was supplied. An observed
+   * budget of `0n` is a real observation (an exhausted or never-funded budget),
+   * not a missing value, so it is computed rather than reported as `UNKNOWN`.
    */
   estimateRemainingBudget(initialBudget?: bigint): bigint | 'UNKNOWN' {
-    if (!initialBudget) return 'UNKNOWN';
+    if (initialBudget === undefined) return 'UNKNOWN';
     const spent = this.getTotalFeesPaid();
     if (spent > initialBudget) return 0n; // Over budget
     return initialBudget - spent;
   }
 
-  /** Advisory check for low observed balance. */
+  /**
+   * Advisory check for low observed balance.
+   *
+   * `0n` is a valid observation, so an observed zero balance is evaluated like
+   * any other balance. Without an observed balance, or without any recorded
+   * activity to derive an average fee from, no estimate can be made and the
+   * check reports `false` rather than inventing a burn rate.
+   */
   isRunningLow(
     threshold: number = 0.2 // 20% remaining
   ): boolean {
     const balance = this.observedBalance;
-    if (!balance) return false;
+    if (balance === undefined) return false;
 
     // Check if estimated spend is approaching balance
     const avgFee = this.getAverageFee();
@@ -125,14 +135,20 @@ export class SponsorMonitor {
     return estimatedCost > balance * BigInt(Math.round(threshold * 100)) / 100n;
   }
 
-  /** Generate an activity metric snapshot. */
+  /**
+   * Generate an activity metric snapshot.
+   *
+   * `averageFee` is `UNKNOWN` while no transaction has been recorded: there is
+   * no observation to average, and reporting `0n` would claim fees of zero.
+   */
   generateMetric(): IntelligenceMetric {
+    const averageFee = this.getAverageFee();
     return {
       timestamp: Math.floor(Date.now() / 1000),
       sponsor: this.sponsor,
       transactionCount: this.getTransactionCount(),
       totalFeesPaid: this.getTotalFeesPaid(),
-      averageFee: this.getAverageFee() === 'UNKNOWN' ? 0n : (this.getAverageFee() as bigint),
+      averageFee,
       successCount: this.getSuccessfulTransactions(),
       revertCount: this.getFailedTransactions(),
       successRate: this.getSuccessRate(),
@@ -199,23 +215,29 @@ export class IntelligenceSystem {
     return Array.from(this.monitors.keys());
   }
 
-  /** System-wide metrics. */
+  /**
+   * System-wide metrics.
+   *
+   * `averageFeePerTransaction` is `UNKNOWN` when no transaction has been
+   * recorded. `0n` would be an invented observation: no fee history exists to
+   * average.
+   */
   getGlobalMetrics(): {
     totalTransactions: number;
     totalFeesPaid: bigint;
     successCount: number;
     failureCount: number;
     successRate: number;
-    averageFeePerTransaction: bigint;
+    averageFeePerTransaction: bigint | 'UNKNOWN';
   } {
     const successRate =
       this.globalMetrics.totalTransactions === 0
         ? 0
         : (this.globalMetrics.successCount / this.globalMetrics.totalTransactions) * 100;
 
-    const avgFee =
+    const avgFee: bigint | 'UNKNOWN' =
       this.globalMetrics.totalTransactions === 0
-        ? 0n
+        ? 'UNKNOWN'
         : this.globalMetrics.totalFeesPaid / BigInt(this.globalMetrics.totalTransactions);
 
     return {
@@ -277,7 +299,11 @@ export class IntelligenceSystem {
       `Failed/Reverted: ${metrics.failureCount}`,
       `Success Rate: ${metrics.successRate.toFixed(2)}%`,
       `Total Fees Paid: ${metrics.totalFeesPaid.toString()} wei`,
-      `Average Fee: ${metrics.averageFeePerTransaction.toString()} wei/tx`,
+      `Average Fee: ${
+        metrics.averageFeePerTransaction === 'UNKNOWN'
+          ? 'UNKNOWN'
+          : `${metrics.averageFeePerTransaction.toString()} wei/tx`
+      }`,
       '',
       `Monitored Sponsors: ${this.monitors.size}`,
     ];
@@ -306,10 +332,19 @@ export class IntelligenceSystem {
   }
 }
 
-/** Budget alert record. */
+/**
+ * Budget alert record.
+ *
+ * `alertType` lists exactly the alerts `AlertManager` can produce. Earlier
+ * revisions declared `HIGH_BURN_RATE` and `APPROACHING_LIMIT`, which no code
+ * path ever generated — a consumer switching on them would wait forever for an
+ * alert that cannot occur. Those members are removed rather than left as
+ * documented-but-unreachable values; adding a real generator means adding the
+ * member back with the code that emits it.
+ */
 export interface BudgetAlert {
   sponsor: Address;
-  alertType: 'LOW_BALANCE' | 'HIGH_BURN_RATE' | 'APPROACHING_LIMIT';
+  alertType: 'LOW_BALANCE';
   message: string;
   severity: 'INFO' | 'WARNING' | 'CRITICAL';
   timestamp: number;
@@ -318,6 +353,13 @@ export interface BudgetAlert {
 /** Collects advisory sponsor alerts. */
 export class AlertManager {
   private alerts: BudgetAlert[] = [];
+  /**
+   * Thresholds used by the one implemented alert (`LOW_BALANCE`).
+   *
+   * `highBurnRateMultiplier` and `limitApproachPercent` are retained as
+   * reserved tuning values: no alert type currently consumes them, and no
+   * `BudgetAlert.alertType` member claims them.
+   */
   private thresholds = {
     lowBalancePercent: 0.2, // 20%
     highBurnRateMultiplier: 2, // 2x average

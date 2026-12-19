@@ -111,7 +111,7 @@ The pipeline reads only these `ChallengeSponsor` views, using selectors pinned i
 | `allowedTarget()` | `0x73a8c682` | Configured target. |
 | `allowedSelector()` | `0xe0615b01` | Configured selector. |
 | `maxGasLimitPerTx()` | `0xac42f2d4` | Per-transaction gas ceiling. |
-| `vaultStatus(address)` | `0x24a8166e` | Locked balance and **on-chain gas-price cap**. |
+| `vaultStatus()` | `0x24a8166e` | Locked balance and **on-chain gas-price cap**. |
 | `granted(address)` | `0x85aa6e09` | Sender grant flag. |
 | `remainingBudgetWei(address)` | `0x41c354d9` | Per-sender remaining budget. |
 | `checkPayment(...)` | `0xba6e0dc6` | Preview of the sponsor's decision (the authoritative per-call answer). |

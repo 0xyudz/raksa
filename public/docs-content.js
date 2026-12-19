@@ -200,6 +200,9 @@ npm test
 <tr><td><code>raksa/package.json</code></td><td>—</td><td>Package metadata.</td></tr>
 </tbody></table></div>
 
+<div class="notice notice-warn"><div><strong>Deprecated: the Phase 2A codec in the root barrel.</strong> <code>raksa</code> still exports <code>SponsoredTransactionBuilder</code>, <code>encodeSignedSponsoredTransaction</code>, <code>decodeSponsoredTransaction</code>, <code>calculateSponsoredTransactionHash</code>, <code>validateSponsoredTransaction</code> and <code>createSponsoredTransactionBuilder</code>. They are <strong>not canonical</strong>: the encoder concatenates hex fields with no RLP framing, the decoder ignores the payload and returns a placeholder, and the hash is not <code>keccak256(TX_TYPE ‖ rlp(14 fields))</code>. They are kept only so existing imports keep compiling, and they are not repaired. Build and encode with <code>raksa/native-sponsored</code>; decode, verify, hash and recover a sender with <code>raksa/pharos-0x53</code>.</div></div>
+<p>The write-capable RPC client <code>dist/application/pharos-client.*</code> is not distributed: it is excluded from the npm tarball by a <code>files</code> negation. The only write-capable module in the published package is the explicit <code>RpcSubmissionTransport</code>, which is not reachable from <code>raksa/preflight</code>.</p>
+
 <h2 id="environment">Environment variables</h2>
 <div class="table-wrap"><table class="table">
 <thead><tr><th>Variable</th><th>Used by</th><th>Effect</th></tr></thead>
@@ -218,7 +221,7 @@ npm test
 <div class="code-block"><div class="code-head"><span>text</span></div><pre><code>src/
   index.ts                    root SDK barrel
   index.test.ts               test entry that side-loads the remaining suites
-  transaction-builder.ts      transaction builder and codec
+  transaction-builder.ts      legacy Phase 2A codec (NON-CANONICAL, deprecated)
   policy.ts, guard.ts, lens.ts, intelligence.ts, types.ts, network.ts
   application/
     preflight/                unified.ts (authoritative pipeline), cli.ts, legacy probe
@@ -862,7 +865,7 @@ if (check.status === 'VERIFIED') {
 <tr><td><code>allowedTarget()</code></td><td><code>0x73a8c682</code></td><td>Configured target.</td></tr>
 <tr><td><code>allowedSelector()</code></td><td><code>0xe0615b01</code></td><td>Configured selector.</td></tr>
 <tr><td><code>maxGasLimitPerTx()</code></td><td><code>0xac42f2d4</code></td><td>Per-transaction gas ceiling.</td></tr>
-<tr><td><code>vaultStatus(address)</code></td><td><code>0x24a8166e</code></td><td>Locked balance and on-chain gas-price cap.</td></tr>
+<tr><td><code>vaultStatus()</code></td><td><code>0x24a8166e</code></td><td>Locked balance and on-chain gas-price cap.</td></tr>
 <tr><td><code>granted(address)</code></td><td><code>0x85aa6e09</code></td><td>Sender grant flag.</td></tr>
 <tr><td><code>remainingBudgetWei(address)</code></td><td><code>0x41c354d9</code></td><td>Per-sender remaining budget.</td></tr>
 <tr><td><code>checkPayment(...)</code></td><td><code>0xba6e0dc6</code></td><td>Preview of the sponsor's decision — the authoritative per-call answer.</td></tr>

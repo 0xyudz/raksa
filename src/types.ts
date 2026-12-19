@@ -434,8 +434,11 @@ export interface IntelligenceMetric {
   /** Total fees paid */
   totalFeesPaid: bigint;
   
-  /** Average fee per transaction */
-  averageFee: bigint;
+  /**
+   * Average fee per transaction, or `UNKNOWN` when no transaction has been
+   * recorded. `0n` would be a fabricated observation, not an average.
+   */
+  averageFee: bigint | 'UNKNOWN';
   
   /** Transactions succeeded */
   successCount: number;

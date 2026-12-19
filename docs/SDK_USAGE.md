@@ -14,7 +14,6 @@ For the decision model behind the results, read
 // Root SDK: builders, policy engine, guard helpers, intelligence
 import {
   PolicyBuilder,
-  createSponsoredTransactionBuilder,
   PHAROS_ATLANTIC_CONFIG,
 } from 'raksa';
 
@@ -30,6 +29,18 @@ import * as nativeSponsored from 'raksa/native-sponsored';
 
 Deep imports such as `raksa/dist/...` are refused by the `exports` map. The
 specifiers above are the supported API.
+
+> **Do not use `createSponsoredTransactionBuilder` or the other Phase 2A codec
+> exports.** The root barrel still exports `SponsoredTransactionBuilder`,
+> `encodeSignedSponsoredTransaction`, `decodeSponsoredTransaction`,
+> `calculateSponsoredTransactionHash`, `validateSponsoredTransaction` and
+> `createSponsoredTransactionBuilder`. They are deprecated and **non-canonical**:
+> the encoder emits concatenated hex with no RLP framing, the decoder ignores the
+> payload and returns a placeholder, and the hash is not
+> `keccak256(TX_TYPE ‖ rlp(14 fields))`. They are kept only so existing imports
+> keep compiling, and they were not repaired. Build and encode with
+> `raksa/native-sponsored`; decode, verify, hash and recover a sender with
+> `raksa/pharos-0x53`.
 
 ---
 

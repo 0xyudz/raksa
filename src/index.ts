@@ -41,7 +41,13 @@ export type {
   SponsorDecision,
 } from './types.js';
 
-// Transaction Builder (RAKSA SDK)
+// Transaction Builder (legacy Phase 2A — NON-CANONICAL codec)
+//
+// Retained so existing imports keep compiling and keep their behaviour. This
+// group does not produce or accept the canonical `0x53 ‖ rlp(14 fields)`
+// envelope and must not be used for new work: use `raksa/native-sponsored` to
+// build and encode, and `raksa/pharos-0x53` to decode, verify, hash and recover
+// a sender. See the module header in `src/transaction-builder.ts`.
 export {
   SponsoredTransactionBuilder,
   encodeSignedSponsoredTransaction,
@@ -143,7 +149,14 @@ export const BUILD_INFO = {
   liveNetworkVerified: true,
 } as const;
 
-/** Create a transaction builder preconfigured for Pharos Atlantic. */
+/**
+ * Create a transaction builder preconfigured for Pharos Atlantic.
+ *
+ * @deprecated Returns the legacy Phase 2A `SponsoredTransactionBuilder`, whose
+ * transactions cannot be encoded into a canonical Atlantic 0x53 envelope. Use
+ * `raksa/native-sponsored` for canonical construction and `raksa/pharos-0x53`
+ * for verification. Retained for compatibility only.
+ */
 export function createSponsoredTransactionBuilder(): SponsoredTransactionBuilder {
   return new SponsoredTransactionBuilder(PHAROS_ATLANTIC_CONFIG.chainId);
 }
