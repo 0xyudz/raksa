@@ -144,8 +144,10 @@ and it neither estimates gas nor simulates the target. It therefore cannot
 establish the mandatory conditions an approval requires.
 
 Its reason code `SPONSOR_READY_UNVERIFIED` maps to `INCONCLUSIVE`. The
-`APPROVED` value remains in its type for backward compatibility but is
-unreachable. This is asserted by a regression test.
+`APPROVED` value remains in its type for backward compatibility but no path in
+this pipeline emits it: the only positive branch returns `INCONCLUSIVE` /
+`SPONSOR_READY_UNVERIFIED`. R20.1 removed the automated test suite, so this is a
+code-level property, not a currently machine-checked assertion.
 
 New decision logic belongs in `unified.ts`, never in `service.ts`.
 

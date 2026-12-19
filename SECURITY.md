@@ -20,7 +20,7 @@ include key material, seeds, or live credentials in any report.
 
 If you are unsure whether something is a vulnerability, report it privately and
 describe the behaviour you observed. Include the repository revision (currently
-`R19.4`; `BUILD_INFO.revision` is `R18.3`), the exact input shape (redact
+`R20.1`; `BUILD_INFO.revision` is `R18.3`), the exact input shape (redact
 secrets), and whether any network access occurred.
 
 ---
@@ -48,7 +48,9 @@ which one it used.
 
 ## Enforced guarantees
 
-These are properties of the code, pinned by regression tests:
+These are properties of the code. R20.1 removed the automated test suite, so
+none of them is currently machine-checked by a tracked test; they remain design
+invariants enforced by the implementation, not test results.
 
 - **Fail closed.** A missing, unsupported, unreadable, or unverifiable mandatory
   condition yields `INCONCLUSIVE`. It is never treated as a refusal and never

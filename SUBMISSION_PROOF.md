@@ -438,6 +438,27 @@ Evaluated with the kit's own `isCleanControl` and `inspectTransactionForensics`:
 | [`evidence/step2/`](evidence/step2/) | Signed bytes, preflights, before-snapshot, submit response, receipt |
 | `reports/FINAL-SUBMISSION/` (local-only) | Author's submission package draft; gitignored and not present in a public checkout |
 
+### Historical snapshot note — `evidence/final/api-config.json`
+
+`evidence/final/api-config.json` is a historical capture and is **not**
+regenerated or edited by later revisions. Two values in it differ from the
+current R20.1 source and are recorded here as snapshot drift, not as current
+behaviour:
+
+| Field in `evidence/final/api-config.json` | Captured value | Current source (`src/web/config.ts`) |
+| --- | --- | --- |
+| `policyPresets[id=standard]` | `gas-ceiling` (`maxGasLimit: "10000000"`) plus `value-ceiling` (`maxValue: 100000000000000000000`); description mentions a 10,000,000 gas ceiling | Value ceiling only (`value-ceiling`, 100 PHRS); no protocol gas ceiling is asserted |
+| `livePreflight.enabled` | `true` | Off by default; enabled only when the operator sets `RAKSA_LIVE_PREFLIGHT=1` (or `livePreflight: true` when embedding) |
+
+The capture predates the current preset definition: `evidence/final/api-config.json`
+was added in commit `389620a` (2026-12-17), while commit `0d3e662` (2026-12-18)
+removed the invented gas ceiling from the `standard` preset. The captured
+`livePreflight.enabled: true` records the state of the server that produced that
+capture; current source defaults live preflight off and enables it only on the
+operator opt-in described above. All other facts used from this file in this
+document (network, chain profiles, limits, sponsor addresses, ReferenceApp
+address) still match current source. The evidence file was not modified.
+
 ---
 
 ## Reproduction Commands
@@ -765,9 +786,11 @@ reading every `walletRpc(...)` and `provider.request(...)` call in
 requires a browser-wallet scenario matrix; this is RAKSA's own product-quality
 checklist. The scenarios do **not** require a transaction broadcast — they need
 a real browser wallet extension, which was not available in the isolated
-headless profile used during development. Connected-state behaviour is covered
-by **mock-provider** tests in the local suite, which must not be presented as
-real-wallet evidence. No real-wallet PASS is claimed.
+headless profile used during development. Connected-state behaviour was
+historically covered by **mock-provider** tests in the local suite; those tests
+(like all 56 `src/**/*.test.ts` suites) were removed in R20.1 and are not
+present in this revision. They were never real-wallet evidence and must not be
+presented as such. No real-wallet PASS is claimed.
 
 ---
 
