@@ -1,52 +1,13 @@
 /**
- * RAKSA ChallengeSponsor Read Service (R7.9)
+ * RAKSA ChallengeSponsor read service.
  *
- * ─────────────────────────────────────────────────────────────────────────────
- * WHAT THIS DOES
- * ─────────────────────────────────────────────────────────────────────────────
- * Answers, using only read-only `eth_call`, the questions a preflight needs
- * about the Pharos ChallengeSponsor:
+ * Reads ChallengeSponsor state and previews decisions using only read-only
+ * `eth_call`. Each fact is kept distinct: a successful value, zero, an absent
+ * method (`0x`), a transport failure, and malformed data are never collapsed.
+ * A failed read is never defaulted to zero or substituted with an announcement.
  *
- *   - what budget does account X have?           (remainingBudgetWei / granted)
- *   - is the sponsor paused?                     (paused)
- *   - what does it allow?                        (allowedTarget / allowedSelector /
- *                                                 maxGasLimitPerTx)
- *   - what is its gas-price cap?                 (vaultStatus.maxGasPriceWei)
- *   - would it pay for this exact call?          (checkPayment preview)
- *
- * ─────────────────────────────────────────────────────────────────────────────
- * THE CENTRAL DISCIPLINE: FIVE DISTINCT FACTS
- * ─────────────────────────────────────────────────────────────────────────────
- * The single most dangerous mistake here is collapsing these into one another:
- *
- *   1. QUOTA_READ        the contract answered with a value (possibly 0)
- *   2. QUOTA_ZERO        the contract answered, and the value is exactly zero
- *   3. METHOD_UNAVAILABLE the function does not exist on this contract
- *   4. RPC_ERROR / TIMEOUT / RATE_LIMITED   the contract was never asked
- *   5. MALFORMED         the contract answered, but not with a decodable value
- *
- * Case 3 deserves emphasis. If `remainingBudgetWei` is missing from a contract,
- * `eth_call` returns `0x` — an EMPTY byte string — because the EVM returns
- * success with no data when a call matches no function. Decoding `0x` as
- * zero would silently claim "this account has no quota", which is a factual
- * assertion the node never made. So `0x` is classified `METHOD_UNAVAILABLE`,
- * never `QUOTA_ZERO`.
- *
- * ─────────────────────────────────────────────────────────────────────────────
- * NO SUBSTITUTION, NO GUESSING
- * ─────────────────────────────────────────────────────────────────────────────
- * Every entry point takes the sponsor address explicitly and verifies it against
- * the `challenge` role with `assertSponsorRole` before sending anything. Passing
- * TargetedSponsor's address throws `SponsorSubstitutionError`. There is no
- * fallback path and no default address.
- *
- * ─────────────────────────────────────────────────────────────────────────────
- * EXPECTED vs OBSERVED
- * ─────────────────────────────────────────────────────────────────────────────
- * The announced quotas (A 0.02 / B 0.01 / C 0 PROS) live in
- * {@link ANNOUNCED_CHALLENGE_QUOTAS_WEI} and are compared against the chain
- * read. They are NEVER used as a fallback for a failed read — a mismatch is
- * reported, and a failed read stays failed.
+ * The sponsor address is verified against the `challenge` role before any read;
+ * substitution throws `SponsorSubstitutionError`.
  */
 
 import { encodeFunctionData } from 'viem';
@@ -71,19 +32,14 @@ import { PHAROS_ATLANTIC_CONFIG } from '../network.js';
 // transport module directly.
 export type { BlockContext, EthCallRpc } from './read-only-rpc.js';
 
-/* ────────────────────────────────────────────────────────────────────
- * Constants
- * ──────────────────────────────────────────────────────────────────── */
-
 /** 1 PROS in wei. PROS uses 18 decimals. */
 export const WEI_PER_PROS = 10n ** 18n;
 
 /**
  * Quotas announced for the Step 2 challenge, in wei.
  *
- * These are EXPECTATIONS, not observations. They are used only to label a
- * successful read as matching or deviating. A failed read never falls back to
- * them, and no test asserts a live chain value against them.
+ * These are expectations, not observations: used only to label a successful
+ * read as matching or deviating. A failed read never falls back to them.
  */
 export const ANNOUNCED_CHALLENGE_QUOTAS_WEI = Object.freeze({
   A: 20_000_000_000_000_000n, // 0.02 PROS
@@ -93,10 +49,6 @@ export const ANNOUNCED_CHALLENGE_QUOTAS_WEI = Object.freeze({
 
 /** The label of a challenge account whose budget is being read. */
 export type ChallengeAccountLabel = 'A' | 'B' | 'C';
-
-/* ────────────────────────────────────────────────────────────────────
- * Result vocabulary
- * ──────────────────────────────────────────────────────────────────── */
 
 /**
  * Why a read produced no value.
@@ -186,19 +138,12 @@ export interface VaultStatus {
   readonly exitReadyBlock: bigint;
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Formatting (bigint → display only, never the reverse)
- * ──────────────────────────────────────────────────────────────────── */
-
 /**
  * Render wei as a PROS decimal string.
  *
- * Implemented with integer division on `bigint` throughout. No `Number()`, no
- * floating point: a quota above 2^53 wei would lose precision, and even 0.02
- * PROS (2e16 wei) already exceeds `Number.MAX_SAFE_INTEGER`.
- *
- * Trailing zeros are trimmed but at least one decimal place is kept, so 0 wei
- * renders as `"0.0"` rather than an ambiguous empty string.
+ * Uses integer `bigint` arithmetic throughout — no `Number()` or floating point,
+ * since values above `Number.MAX_SAFE_INTEGER` would lose precision. Trailing
+ * zeros are trimmed but at least one decimal place is kept.
  */
 export function formatPros(wei: bigint): string {
   const negative = wei < 0n;
@@ -213,10 +158,6 @@ export function formatPros(wei: bigint): string {
   return negative ? `-${body}` : body;
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Low-level read helpers
- * ──────────────────────────────────────────────────────────────────── */
-
 /** Context needed by every read: which sponsor, which block, which chain. */
 export interface ReadContext {
   readonly sponsor: `0x${string}`;
@@ -227,9 +168,8 @@ export interface ReadContext {
 /**
  * Classify a thrown transport/decoding error into a {@link QuotaReadFailure}.
  *
- * Note the mapping of `ReadOnlyRpcError.kind` — the transport already decided
- * whether the failure was a timeout, a rate limit, or a node error, so this
- * function does not re-derive that from message text.
+ * Uses the transport's structured `kind` when present rather than parsing
+ * message text.
  */
 function toReadFailure(
   sponsor: `0x${string}`,
@@ -397,16 +337,12 @@ async function readStaticView<T>(
   }
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Budget reads
- * ──────────────────────────────────────────────────────────────────── */
-
 /**
  * Read `remainingBudgetWei(account)`.
  *
- * The returned value is the contract's own number. It is never inferred from a
- * wallet balance or a receipt, and a failed read is `null`-valued via the
- * `UNAVAILABLE`/`ERROR` statuses rather than defaulted to zero.
+ * Returns the contract's own value, never inferred from a wallet balance or
+ * receipt. A failed read keeps its `UNAVAILABLE`/`ERROR` status rather than
+ * being defaulted to zero.
  */
 export async function readRemainingBudget(
   rpc: EthCallRpc,
@@ -515,17 +451,12 @@ export async function readGranted(
   }
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Vault / gas-price cap
- * ──────────────────────────────────────────────────────────────────── */
-
 /**
  * Read `vaultStatus()`.
  *
- * This is the AUTHORITATIVE source of the sponsor's gas-price cap:
- * `maxGasPriceWei = registry.maxGasPriceOf(address(this))`. The network's
- * current gas price is a different quantity entirely and is never substituted
- * for it — see {@link inspectGasPriceCap}.
+ * This is the authoritative source of the sponsor's gas-price cap
+ * (`maxGasPriceWei`). The network's current gas price is a different quantity
+ * and is never substituted for it — see {@link inspectGasPriceCap}.
  */
 export async function readVaultStatus(
   rpc: EthCallRpc,
@@ -629,10 +560,8 @@ export type GasPriceCapVerdict =
     }
   | {
       /**
-       * The cap could not be read.
-       *
-       * R7.9: reported as `NOT_AVAILABLE` and NOT substituted with the network
-       * gas price, which measures a different thing. An unknown cap is not a
+       * The cap could not be read. Reported as `NOT_AVAILABLE` and never
+       * substituted with the network gas price. An unknown cap is not a
        * passing cap.
        */
       readonly status: 'NOT_AVAILABLE';
@@ -694,10 +623,6 @@ export function inspectGasPriceCap(params: {
   };
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Snapshot
- * ──────────────────────────────────────────────────────────────────── */
-
 /** Parameters for {@link readChallengeSponsorSnapshot}. */
 export interface SnapshotParameters {
   readonly rpc: EthCallRpc;
@@ -710,15 +635,11 @@ export interface SnapshotParameters {
   /** Expected chain ID, for reporting only. */
   readonly chainId?: bigint;
   /**
-   * R8 (optional, additive): a block already pinned by the caller.
+   * A block already pinned by the caller.
    *
-   * When supplied, every read in this snapshot is executed against this exact
-   * block instead of pinning a fresh one. This is what lets a preflight place
-   * the state read and the `checkPayment` preview inside ONE snapshot; without
-   * it the two would pin independently and could observe different blocks (the
-   * R7.9 observation: snapshot at 34282572, preview at 34282577).
-   *
-   * When omitted, behaviour is unchanged from R7.9.
+   * When supplied, every read in this snapshot executes against this exact
+   * block so the state read and `checkPayment` preview share one snapshot.
+   * When omitted, a fresh block is pinned.
    */
   readonly block?: BlockContext;
 }
@@ -749,10 +670,9 @@ export async function readChallengeSponsorSnapshot(
     sponsor,
     block,
     /*
-     * R15.1: the default chain id is derived from `PHAROS_ATLANTIC_CONFIG`
-     * rather than restated. It is used to ENCODE the `checkPayment` preview
-     * call, so a drifting literal would silently preview against a different
-     * chain than the one the rest of the build is bound to.
+     * Derive the default chain id from `PHAROS_ATLANTIC_CONFIG`. It is used to
+     * encode the `checkPayment` preview call, so a drifting literal would
+     * preview against a different chain.
      */
     chainId: params.chainId ?? BigInt(PHAROS_ATLANTIC_CONFIG.chainId),
   };
@@ -846,11 +766,10 @@ export interface WillPayPreviewInput {
   readonly payerData?: `0x${string}`;
   readonly chainId?: bigint;
   /**
-   * R8 (optional, additive): a block already pinned by the caller.
+   * A block already pinned by the caller.
    *
-   * Supplying this makes the preview observe the SAME block as a preceding state
-   * read, which is what lets a preflight report a genuinely single-snapshot
-   * result. Omitted, behaviour is unchanged from R7.9 (the preview pins its own).
+   * The preview observes the same block as a preceding state read, enabling a
+   * single-snapshot preflight. When omitted, the preview pins its own block.
    */
   readonly block?: BlockContext;
 }
@@ -858,9 +777,9 @@ export interface WillPayPreviewInput {
 /**
  * Why a preview produced no decision.
  *
- * R8: surfaced as a separate field so a caller does not have to reverse-engineer
- * the reason from an outcome string. `METHOD_UNAVAILABLE` in particular is a
- * statement about the CONTRACT (the selector is absent), not about the network.
+ * Surfaced as a separate field so a caller does not have to reverse-engineer
+ * the reason from an outcome string. `METHOD_UNAVAILABLE` is a statement about
+ * the contract (the selector is absent), not about the network.
  */
 export type PreviewFailureKind =
   | 'METHOD_UNAVAILABLE'
@@ -883,12 +802,11 @@ export interface WillPayPreviewResult {
   readonly nonce: bigint;
   readonly block: BlockContext | null;
   /**
-   * R8: the transport/contract reason a preview produced no decision, or `null`
-   * when the contract actually answered (approved or declined).
-   *
-   * Kept distinct from `outcome` so `INCONCLUSIVE` can still be split into its
-   * operational causes (`METHOD_UNAVAILABLE` vs `RATE_LIMITED` vs `TIMEOUT`)
-   * without changing the R7.9 outcome vocabulary.
+   * The transport/contract reason a preview produced no decision, or `null`
+   * when the contract answered (approved or declined). Kept distinct from
+   * `outcome` so `INCONCLUSIVE` can be split into operational causes
+   * (`METHOD_UNAVAILABLE`, `RATE_LIMITED`, `TIMEOUT`) without changing the
+   * outcome vocabulary.
    */
   readonly failureKind: PreviewFailureKind | null;
   /** Which contract function produced the decision. */
@@ -958,7 +876,7 @@ export async function previewWillPay(input: WillPayPreviewInput): Promise<WillPa
   };
 
   // Pin the block so the decision is attributable to a specific state, unless
-  // the caller already pinned one (R8: shared preflight snapshot).
+  // the caller already pinned one for a shared preflight snapshot.
   let block: BlockContext;
   try {
     block = input.block ?? (await pinBlock(input.rpc));
@@ -1032,11 +950,10 @@ function classifyPreviewOutcome(result: `0x${string}`): PreviewFailureKind | nul
 /**
  * Split a preview failure into an operational kind.
  *
- * R8 addition: the R7.9 outcome vocabulary already separated `RATE_LIMITED`,
- * `TIMEOUT` and `RPC_ERROR`, but `INCONCLUSIVE` covered three different
- * situations. Preflight needs to report WHY it could not decide, so this maps
- * the transport's structured `kind` (or the classified outcome) onto a single
- * closed set. It never upgrades a failure into a decision.
+ * `INCONCLUSIVE` covers several distinct situations; preflight needs to report
+ * why it could not decide, so this maps the transport's structured `kind` (or
+ * the classified outcome) onto a closed set. It never upgrades a failure into a
+ * decision.
  */
 function classifyPreviewFailure(error: unknown): PreviewFailureKind {
   // Ask the shared classifier first: it is the ONE place that knows what a

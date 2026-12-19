@@ -1,47 +1,33 @@
 /**
- * RAKSA — R14.0 (C9): Sponsor-State Interpretation
+ * Sponsor-State Interpretation.
  *
- * ── THE DEFECT THIS CLOSES ───────────────────────────────────────────────────
- * `challenge-sponsor-reader.ts` already performs the reads correctly and already
- * refuses to decode `0x` as zero. What was missing was an INTERPRETATION layer:
- * a typed vocabulary that a pipeline, a dashboard, and a CLI can all switch on,
- * so that "the contract said zero" and "the contract was never asked" cannot be
- * confused by a consumer three layers up.
+ * `challenge-sponsor-reader.ts` performs the reads and refuses to decode `0x`
+ * as zero. This module supplies the interpretation layer: a typed vocabulary
+ * shared by pipeline, dashboard, and CLI so "the contract said zero" and "the
+ * contract was never asked" cannot be confused.
  *
- * ── THE DISTINCTION THAT MATTERS MOST ────────────────────────────────────────
- * For a `uint256` view, the two responses are byte-different and mean opposite
+ * For a `uint256` view, two responses are byte-different and mean opposite
  * things:
  *
- *     eth_call -> 0x0000…0000   (32 zero bytes)   the function EXISTS, value is 0
- *     eth_call -> 0x            (empty)           the function does NOT EXIST
+ *     eth_call -> 0x0000…0000   (32 zero bytes)   function EXISTS, value is 0
+ *     eth_call -> 0x            (empty)           function does NOT EXIST
  *
  * The EVM returns success with no return data when a call matches no function
- * selector. So `0x` is `METHOD_UNAVAILABLE` — a statement about the contract —
- * and it must never be rendered as a zero balance. Equally, 32 zero bytes is a
- * VERIFIED ZERO: a real, contract-authored fact.
+ * selector. `0x` is therefore `METHOD_UNAVAILABLE`, never a zero balance; 32
+ * zero bytes is a VERIFIED ZERO authored by the contract.
  *
- * ── WHAT THIS MODULE REFUSES TO INVENT ───────────────────────────────────────
- * No pool watermark threshold. No quota safety margin. The repository contains no
- * authoritative definition of either, so `assessWatermark` returns `UNKNOWN`
- * with the blocker named, and the pipeline reports it as a non-blocking
- * diagnostic rather than silently treating an unknown sponsor balance as
- * sufficient headroom.
- *
- * ── WHY "UNKNOWN" IS NOT A BLOCKER HERE ──────────────────────────────────────
- * The authoritative answer for THIS call is `checkPayment`, which the sponsor
- * contract itself computes from its own budget accounting. A sponsor-wide
- * watermark is a different, coarser question ("is the sponsor running low in
- * general?"), and the protocol does not define a threshold that would make it a
- * precondition for a specific sponsorship decision. Treating an undefined
- * threshold as mandatory would block every transaction forever, which is a
- * fabricated guarantee in the opposite direction. So it is reported, not gated.
+ * No pool watermark threshold or quota safety margin is invented. The
+ * repository defines neither authoritatively, so `assessWatermark` returns
+ * `UNKNOWN` with the blocker named and the pipeline reports it as a
+ * non-blocking diagnostic. The authoritative answer for a call is
+ * `checkPayment`, which the sponsor computes from its own budget accounting;
+ * treating an undefined watermark threshold as mandatory would block every
+ * transaction forever.
  */
 
 import type { QuotaRead, QuotaReadFailureKind, VaultStatus } from '../../challenge-sponsor-reader.js';
 
-/* ══════════════════════════════════════════════════════════════════════════════
- * Observation vocabulary
- * ══════════════════════════════════════════════════════════════════════════════ */
+/* Observation vocabulary. */
 
 /**
  * The state of one sponsor observation. Closed set, and every member is
@@ -76,9 +62,7 @@ export interface SponsorObservation<T> {
   readonly explanation: string;
 }
 
-/* ══════════════════════════════════════════════════════════════════════════════
- * Interpretation
- * ══════════════════════════════════════════════════════════════════════════════ */
+/* Interpretation. */
 
 /**
  * Interpret one `QuotaRead` as a typed observation.
@@ -106,7 +90,7 @@ export function interpretQuotaRead<T>(
     };
   }
 
-  /* ── Failure: classify WITHOUT ever producing a value. ──────────────────── */
+  /* Failure: classify without ever producing a value. */
   const blockTag = read.block?.tag ?? null;
 
   switch (read.kind) {
@@ -146,9 +130,7 @@ export function interpretQuotaRead<T>(
   }
 }
 
-/* ══════════════════════════════════════════════════════════════════════════════
- * Watermark — deliberately UNKNOWN
- * ══════════════════════════════════════════════════════════════════════════════ */
+/* Watermark — deliberately UNKNOWN. */
 
 /** The watermark verdict vocabulary. `UNKNOWN` is a first-class answer. */
 export type WatermarkVerdict =
@@ -198,9 +180,7 @@ export function assessWatermark(vault: QuotaRead<VaultStatus>): WatermarkAssessm
   };
 }
 
-/* ══════════════════════════════════════════════════════════════════════════════
- * Convenience predicates
- * ══════════════════════════════════════════════════════════════════════════════ */
+/* Convenience predicates. */
 
 /** Is this observation a verified, contract-authored fact? */
 export function isVerifiedObservation<T>(

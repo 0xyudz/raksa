@@ -1,8 +1,7 @@
 /**
  * RAKSA Transaction Result Processor
- * 
- * Connects Lens (transaction analysis) and Intelligence (monitoring) systems.
- * Correct Phase 2A type usage.
+ *
+ * Connects Lens transaction analysis with Intelligence monitoring.
  */
 
 import type {
@@ -30,9 +29,6 @@ export interface ResultProcessorConfig {
   intelligence: IntelligenceSystem;
 }
 
-/**
- * Transaction Result Processor
- */
 export class TransactionResultProcessor {
   private intelligence: IntelligenceSystem;
 
@@ -54,7 +50,6 @@ export class TransactionResultProcessor {
     }
 
     try {
-      // Step 1: Analyze transaction using Lens
       let analysis: TransactionAnalysisReport;
       try {
         analysis = analyzeTransaction(originalTransaction, receipt);
@@ -63,7 +58,6 @@ export class TransactionResultProcessor {
         return null;
       }
 
-      // Step 2: Extract metadata
       const success = receipt.status === 1;
       const sponsorAddress = receipt.payer ?? null;
 
@@ -78,7 +72,6 @@ export class TransactionResultProcessor {
         timestamp: Date.now(),
       };
 
-      // Step 3: Publish to Intelligence
       try {
         this.publishToIntelligence(metadata);
       } catch (error) {

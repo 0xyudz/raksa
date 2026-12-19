@@ -17,24 +17,13 @@ import {
 import { PharosClient, PharosClientError } from './pharos-client.js';
 
 /**
- * R10: structural validation of a policy result before it can authorise a
- * submission.
+ * Structural validation of a policy result before it can authorise submission.
  *
- * This defends against a result that is malformed, truncated, deserialized
- * from untrusted JSON, or produced by a future engine version that introduced
- * a status this build does not understand. A shape we cannot fully interpret
- * must never be read as an approval.
+ * Defends against malformed, truncated, or unknown-status results: a shape this
+ * build cannot fully interpret must never be read as an approval.
  */
 export function isWellFormedPolicyResult(result: unknown): result is PolicyValidationResult {
-  /*
-   * R11 (WS-C): the entire check is wrapped in try/catch.
-   *
-   * A structural validator inspects untrusted input, so it must be total: a
-   * throwing getter, a Proxy trap, or a getter that recurses must yield
-   * `false`, never an exception. An exception escaping here would propagate out
-   * of `submitSponsoredTransaction` and bypass every gate below it â€” which is
-   * exactly the failure mode R10-B13 guards against.
-   */
+  // Total check: a throwing getter or Proxy trap must yield false, never escape.
   try {
     return isWellFormedPolicyResultUnsafe(result);
   } catch {
@@ -78,37 +67,27 @@ function isWellFormedPolicyResultUnsafe(result: unknown): result is PolicyValida
 }
 
 /**
- * R11 (P0-3): explicit policy enforcement mode.
+ * Explicit policy enforcement mode.
  *
- * Before R11 the policy stage was wrapped in `if (request.sponsorPolicy)`, so
- * omitting the policy silently skipped enforcement and proceeded to submission.
- * "No policy supplied" and "policy satisfied" were indistinguishable â€” a
- * fail-open shape (R10 finding F-3).
+ *   - `'enforced'` — a valid `sponsorPolicy` is required. Missing, malformed,
+ *     or contradictory input is rejected locally before any transport call.
+ *   - `'none'` — the caller explicitly opts out of policy enforcement.
  *
- *   - `'enforced'` â€” a valid `sponsorPolicy` is REQUIRED. Missing, malformed, or
- *     contradictory input is rejected locally before any transport call.
- *   - `'none'`     â€” the caller explicitly opts out of policy enforcement. This
- *     is a deliberate, auditable decision, surfaced in the result and logged.
- *
- * Omitting `policyMode` does NOT imply `'none'`. It is treated as `'enforced'`,
- * because the fail-closed default must never be "skip the check". Callers that
- * genuinely do not want a policy must say so.
+ * Omitting `policyMode` does not imply `'none'`; it defaults to `'enforced'`
+ * so the fail-closed default never skips the check. Callers that do not want a
+ * policy must say so explicitly.
  */
 export type PolicyMode = 'enforced' | 'none';
 
 /**
- * R11 (P0-3): structural validation of a `PolicySet` before it is evaluated.
+ * Structural validation of a `PolicySet` before it is evaluated.
  *
- * A policy object that is missing its `rules` array, or carries an
- * `evaluationMode` this build does not understand, cannot be evaluated
- * faithfully. Rejecting it here keeps "the policy was unusable" distinct from
- * "the policy was evaluated and rejected".
+ * A policy missing its `rules` array or carrying an unsupported
+ * `evaluationMode` cannot be evaluated faithfully, keeping "unusable policy"
+ * distinct from "policy evaluated and rejected".
  */
 export function isWellFormedPolicySet(candidate: unknown): candidate is PolicySet {
-  /*
-   * R11 (WS-C): total function, same reasoning as `isWellFormedPolicyResult`.
-   * A throwing `rules` getter must produce `false`, not an escaped exception.
-   */
+  // Total function: a throwing getter must yield false, never escape.
   try {
     return isWellFormedPolicySetUnsafe(candidate);
   } catch {
@@ -139,7 +118,7 @@ function isWellFormedPolicySetUnsafe(candidate: unknown): candidate is PolicySet
 export interface SubmissionRequest {
   transaction: SponsoredTransaction;
   /**
-   * R11: enforcement mode. Omitted â‡’ `'enforced'` (fail-closed default).
+   * Enforcement mode. Defaults to `'enforced'` when omitted (fail-closed).
    * Use `'none'` to explicitly opt out of policy enforcement.
    */
   policyMode?: PolicyMode;
@@ -153,7 +132,7 @@ export interface SubmissionSuccess {
   submitted: number;
   sponsorAddress: string | null;
   policyUsed: PolicySet | null;
-  /** R11: the effective mode, echoed so the decision is auditable. */
+  /** The effective mode, echoed so the decision is auditable. */
   policyMode: PolicyMode;
 }
 
@@ -163,7 +142,7 @@ export interface SubmissionRejected {
   details: PreflightReport | null;
   policyRejection: boolean;
   submitted: number;
-  /** R11: the effective mode, echoed so the decision is auditable. */
+  /** The effective mode, echoed so the decision is auditable. */
   policyMode: PolicyMode;
 }
 
@@ -172,32 +151,23 @@ export interface SubmissionFailed {
   reason: string;
   pharosError: PharosClientError;
   submitted: number;
-  /** R11: the effective mode, echoed so the decision is auditable. */
+  /** The effective mode, echoed so the decision is auditable. */
   policyMode: PolicyMode;
 }
 
 /**
- * R12.3i (W1-1/W1-2): submission is deliberately unavailable.
+ * Submission is deliberately unavailable in this build.
  *
- * Every gate above this point may have been satisfied — the chain matched, the
- * protocol preflight passed, and the policy conclusively approved — and the
- * middleware still stops here. That is the intended, explicit end state until
- * W2 installs a submission boundary that binds the exact canonical bytes to the
- * exact verified identity.
- *
- * This is a DISTINCT variant, not a `rejected_local`, for one concrete reason:
- * Challenge 01 requires that a genuine policy decline be distinguishable from
- * an infrastructure failure. If "submission is disabled" were reported as a
- * local rejection with `policyRejection: true`, it would be indistinguishable
- * from "the policy said no" and could be mis-recorded as decline evidence. The
- * dedicated status makes that misclassification impossible.
+ * Every gate above this point may have been satisfied and the middleware still
+ * stops here. This is a distinct variant, not `rejected_local`, so a disabled
+ * submission can never be mistaken for a genuine policy decline.
  */
 export interface SubmissionDisabled {
   status: 'submission_disabled';
   reason: string;
   details: PreflightReport | null;
   submitted: number;
-  /** R11: the effective mode, echoed so the decision is auditable. */
+  /** The effective mode, echoed so the decision is auditable. */
   policyMode: PolicyMode;
   /** Always `false`: a disabled submission is never a policy decline. */
   policyRejection: false;
@@ -209,7 +179,7 @@ export type SubmissionResult =
   | SubmissionFailed
   | SubmissionDisabled;
 
-/** R11: one structured log record for policy-mode decisions. */
+/** One structured log record for policy-mode decisions. */
 export interface PolicyModeLogRecord {
   event: 'policy_mode_resolved' | 'policy_enforcement_disabled';
   policyMode: PolicyMode;
@@ -227,15 +197,12 @@ export interface MiddlewareConfig {
 }
 
 /**
- * R10: optional injection points.
+ * Optional injection points.
  *
- * `fetchImpl` lets a test observe the submission path without any request
- * leaving the process. It is a transport seam, not a decision seam â€” the
- * middleware still runs its real gate and its real `validatePolicy`.
- *
- * R11: `logger` receives structured policy-mode decisions so that an explicit
- * `'none'` opt-out is visible rather than silent. It is a *reporting* seam: it
- * cannot influence the gate.
+ * `fetchImpl` is a transport seam for tests; the middleware still runs its real
+ * gate and its real `validatePolicy`. `logger` receives structured policy-mode
+ * decisions so an explicit `'none'` opt-out is visible; it is a reporting seam
+ * only and cannot influence the gate.
  */
 export interface MiddlewareOptions {
   fetchImpl?: typeof fetch;
@@ -243,14 +210,14 @@ export interface MiddlewareOptions {
 }
 
 /**
- * R11: resolve the effective policy mode and report whether it was defaulted.
+ * Resolve the effective policy mode and report whether it was defaulted.
  *
  * Fail-closed rules:
  *   - `undefined`  -> `'enforced'`, flagged as defaulted.
  *   - `'enforced'` -> `'enforced'`.
  *   - `'none'`     -> `'none'`.
- *   - anything else -> rejected by the caller as an invalid mode; this helper
- *     returns `null` so no default can be silently substituted for a typo.
+ *   - anything else -> returns `null`; the caller rejects it as an invalid mode
+ *     so no default can be silently substituted for a typo.
  */
 function resolvePolicyMode(raw: unknown): { mode: PolicyMode; defaulted: boolean } | null {
   if (raw === undefined) return { mode: 'enforced', defaulted: true };
@@ -260,20 +227,12 @@ function resolvePolicyMode(raw: unknown): { mode: PolicyMode; defaulted: boolean
 }
 
 /**
- * R12.3i (W1-2): total structural check on the transaction argument.
+ * Total structural check on the transaction argument.
  *
- * The type system says `transaction` is a `SponsoredTransaction`, but that is a
- * compile-time claim about a caller we do not control. A primitive string was
- * previously accepted here — `encodeTransactionForSubmission` echoed it straight
- * back to the transport sink, which only required a `0x` prefix. That is the
- * latent raw-string submission path R12.3g identified.
- *
- * This predicate is deliberately shallow: it establishes that the value is a
- * non-null object carrying the numeric/string fields the pipeline reads, so a
- * string, `null`, an array, or a partial object is rejected explicitly with a
- * typed reason rather than failing somewhere further in. It is NOT a substitute
- * for protocol validation (`runPreflightValidation` runs next and does the real
- * work); it exists so unsupported *shapes* are refused up front and audibly.
+ * Shallow predicate ensuring the value is a non-null object carrying the fields
+ * the pipeline reads, so a primitive string, `null`, array, or partial object is
+ * rejected explicitly before protocol validation. Not a substitute for
+ * `runPreflightValidation`, which runs next and does the real protocol work.
  */
 export function isSupportedTransactionShape(candidate: unknown): candidate is SponsoredTransaction {
   try {
@@ -326,11 +285,9 @@ export class SponsoredTransactionMiddleware {
     const submittedAt = Date.now();
 
     /*
-     * R11 (P0-3): resolve the enforcement mode BEFORE anything else.
-     *
-     * This is the earliest gate, because the mode determines whether a policy is
-     * required at all. An unrecognised mode is rejected outright â€” it is never
-     * coerced to a default, so a typo cannot silently disable enforcement.
+     * Resolve the enforcement mode first because it determines whether a policy
+     * is required. An unrecognized mode is rejected outright and never coerced
+     * to a default.
      */
     const resolvedMode = resolvePolicyMode(request.policyMode);
     if (resolvedMode === null) {
@@ -349,11 +306,9 @@ export class SponsoredTransactionMiddleware {
     const { mode: policyMode, defaulted: policyModeDefaulted } = resolvedMode;
 
     /*
-     * Step 0: input shape (R12.3i W1-2).
-     *
-     * Runs before every other gate so that a primitive string, null, array, or
-     * partial object cannot reach protocol validation, policy evaluation, or the
-     * submission stage. The check is total: it never throws.
+     * Step 0: input shape. Runs before every other gate so a primitive string,
+     * null, array, or partial object cannot reach protocol validation, policy
+     * evaluation, or submission. The check is total: it never throws.
      */
     if (!isSupportedTransactionShape(request.transaction)) {
       return {
@@ -410,12 +365,10 @@ export class SponsoredTransactionMiddleware {
     }
 
     /*
-     * Step 4: Policy enforcement â€” mode-driven, explicit, and fail-closed.
+     * Step 4: Policy enforcement — mode-driven, explicit, and fail-closed.
      *
-     * R11 (P0-3). The previous `if (request.sponsorPolicy)` skipped the entire
-     * stage when the policy was absent, so "no policy" was indistinguishable
-     * from "policy satisfied". Enforcement is now a decision the caller must
-     * make, and the default is to enforce.
+     * Enforcement is an explicit caller decision, and the default is to enforce.
+     * Absence of a policy must never be indistinguishable from a satisfied one.
      */
     if (policyMode === 'enforced') {
       // 4a. A policy is REQUIRED under 'enforced'. Its absence is a rejection.
@@ -472,14 +425,11 @@ export class SponsoredTransactionMiddleware {
       }
 
       /*
-       * R10 SECURITY GATE â€” fail closed.
+       * Security gate — fail closed.
        *
-       * The R9 defect was here: `if (!policyResult.passed)` trusted a boolean
-       * that was `true` for a rule that never ran. The gate now requires a
-       * POSITIVE, conclusive approval rather than the absence of a recorded
-       * failure. Anything that is not provably approved does not submit.
-       *
-       * Enumerated rejections, in precedence order:
+       * The gate requires a positive, conclusive approval rather than the
+       * absence of a recorded failure. Anything not provably approved does not
+       * submit. Rejections in precedence order:
        *   1. malformed / unknown shape            -> reject
        *   2. mandatory rule indeterminate         -> reject
        *   3. not conclusive                       -> reject
@@ -535,11 +485,9 @@ export class SponsoredTransactionMiddleware {
       });
     } else {
       /*
-       * policyMode === 'none' â€” an explicit opt-out.
-       *
-       * R11: supplying a policy while disabling enforcement is contradictory
-       * and almost certainly a caller bug. Reject rather than silently ignore
-       * the policy the caller took the trouble to build.
+       * policyMode === 'none' — an explicit opt-out. Supplying a policy while
+       * disabling enforcement is contradictory; reject rather than silently
+       * ignore the policy the caller built.
        */
       if (request.sponsorPolicy !== undefined && request.sponsorPolicy !== null) {
         return {
@@ -567,23 +515,12 @@ export class SponsoredTransactionMiddleware {
     }
 
     /*
-     * Step 5: submission — DISABLED (R12.3i W1-1/W1-2).
+     * Step 5: submission is disabled.
      *
-     * Every prior gate may have passed, and we still do not submit. The previous
-     * revision called `pharosClient.sendSponsoredTransaction(this.encodeTransactionForSubmission(...))`
-     * here, where `encodeTransactionForSubmission` either echoed a caller-supplied
-     * string back verbatim or threw. Both behaviours were defects:
-     *
-     *   - Echoing a primitive string made the submission sink reachable with
-     *     arbitrary caller-controlled bytes and no byte/identity binding.
-     *   - Throwing for every reachable object input meant the only path that
-     *     could ever submit was the unsafe one.
-     *
-     * Both are gone. There is now NO code path from this method to the transport.
-     * `encodeTransactionForSubmission` no longer exists, and this method never
-     * references `sendSponsoredTransaction`. W2 will introduce a separate,
-     * pinned boundary that binds canonical bytes to a verified sender before any
-     * transport call is possible.
+     * Every prior gate may have passed, and this method still does not submit:
+     * there is no code path from here to a transport. It never calls
+     * `sendSponsoredTransaction`, and a separate pinned boundary binds canonical
+     * bytes to a verified sender before any transport call is possible.
      */
     return {
       status: 'submission_disabled',
@@ -608,10 +545,9 @@ export class SponsoredTransactionMiddleware {
       this.logger(record);
     } catch {
       /*
-       * R11: a logging failure must never change a security decision. The gate
-       * has already been decided by the time this runs; swallowing a logger
-       * error keeps a faulty observer from turning an approval into a crash
-       * (or, worse, a rejection into an unhandled exception on the submit path).
+       * A logging failure must never change a security decision. The gate has
+       * already been decided; swallowing a logger error keeps a faulty observer
+       * from turning an approval or rejection into an exception.
        */
     }
   }
@@ -630,8 +566,8 @@ export function isSubmissionFailed(result: SubmissionResult): result is Submissi
 }
 
 /**
- * R12.3i (W1-1/W1-2): true when every local gate passed but submission is
- * disabled. This is NOT a rejection and NOT a policy decline.
+ * True when every local gate passed but submission is disabled. This is not a
+ * rejection and not a policy decline.
  */
 export function isSubmissionDisabled(result: SubmissionResult): result is SubmissionDisabled {
   return result.status === 'submission_disabled';

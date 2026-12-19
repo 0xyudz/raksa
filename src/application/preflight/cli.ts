@@ -1,77 +1,31 @@
 /**
- * RAKSA — Preflight CLI (R8, restructured in R18.0)
+ * RAKSA preflight CLI.
  *
- * ─────────────────────────────────────────────────────────────────────────────
- * WHAT THIS IS
- * ─────────────────────────────────────────────────────────────────────────────
- * A thin argument parser and renderer around {@link runUnifiedPreflight} — the
- * ONE authoritative pipeline. It contains NO decision logic: it builds a
- * `UnifiedPreflightInput`, calls the shared engine, and prints the result.
+ * A thin argument parser and renderer around `runUnifiedPreflight`. It contains
+ * no decision logic: it builds the input, calls the shared engine, and prints
+ * the result.
  *
- * ─────────────────────────────────────────────────────────────────────────────
- * R18.0: WHY THIS FILE WAS EXTENDED
- * ─────────────────────────────────────────────────────────────────────────────
- * R14.0 established `runUnifiedPreflight` as the only pipeline that can produce
- * APPROVED, and explicitly demoted `runPreflight` to a sponsor-readiness probe.
- * The CLI was never migrated, so its only invocation style (`--sender …`) called
- * the DEMOTED engine and could never report a real decision — its best possible
- * answer was `INCONCLUSIVE` / `SPONSOR_READY_UNVERIFIED`.
+ * Subcommands:
+ *   preflight   Verify a signed 0x53 envelope and decide
+ *               APPROVED / REJECTED / INCONCLUSIVE against chain state.
+ *               Read-only.
+ *   sign        Produce canonical signed 0x53 bytes offline. Never broadcasts.
+ *   submit      Broadcast already-signed bytes. The only write path; requires
+ *               an explicit --broadcast flag.
+ *   receipt     Read the receipt of an already-included transaction. Read-only.
  *
- * That legacy style CANNOT be migrated in place: `runUnifiedPreflight` requires
- * a SIGNED envelope, and the legacy flags describe an UNSIGNED transaction with
- * a caller-supplied sender address. Synthesising an envelope from them would
- * require a private key, which the probe path deliberately never has. So the two
- * invocation styles are genuinely different products, and both are kept:
+ * Legacy probe mode (`--sender ...`) calls `runPreflight` on an unsigned
+ * transaction with a caller-supplied sender. It is a readiness probe and can
+ * never emit APPROVED.
  *
- *   Legacy (probe):     `cli.js --sender …` — readiness only, never APPROVED.
- *                       Retained unchanged so its contract and tests stay valid.
- *
- *   Subcommands (R18):  `cli.js preflight --envelope …` — the real decision,
- *                       delegating to `runUnifiedPreflight`.
- *
- * The gap is closed because a caller can now reach a real verdict from the
- * command line. The probe is not pretended to be that.
- *
- * ─────────────────────────────────────────────────────────────────────────────
- * SUBCOMMANDS
- * ─────────────────────────────────────────────────────────────────────────────
- *   preflight   Verify an envelope and decide APPROVED / REJECTED / INCONCLUSIVE
- *               using chain state. Read-only: no signing, no broadcast.
- *
- *   sign        Produce canonical signed 0x53 bytes from an envelope's fields
- *               using a challenge wallet key from the environment. Offline:
- *               issues no request. Writes nothing unless `--out` is given.
- *
- *   submit      Broadcast already-signed bytes. This is the ONLY write path and
- *               it requires an explicit `--broadcast` flag as well, so it can
- *               never be reached by a typo or an inherited shell variable.
- *
- *   receipt     Read the receipt of an already-included transaction. Read-only:
- *               it looks up what the chain already recorded and cannot cause
- *               inclusion. A null result means pending-or-never-sent, never
- *               "failed".
- *
- * ─────────────────────────────────────────────────────────────────────────────
- * READ-ONLY BY DEFAULT
- * ─────────────────────────────────────────────────────────────────────────────
- * `preflight` and `sign` are strictly non-mutating. `submit` is the single
- * exception and is gated three ways: the subcommand name, an explicit
- * `--broadcast` flag, and a confirmation that the bytes are already signed.
- *
- * EXIT CODES
+ * Exit codes:
  *   0  APPROVED / success
- *   1  REJECTED (a definitive negative)
- *   2  INCONCLUSIVE (no reliable decision could be established)
- *   3  usage or configuration error (nothing was read or sent)
- *   4  submission refused or failed (never conflated with a decision)
+ *   1  REJECTED / DECLINED (definitive negative)
+ *   2  INCONCLUSIVE (no reliable decision established)
+ *   3  usage or configuration error
+ *   4  submission refused or failed
  *
- * `REJECTED` and `INCONCLUSIVE` are deliberately different codes: a policy "no"
- * and a flaky endpoint must not be indistinguishable to a script.
- *
- * SAFETY
- *   - No private key is ever printed, logged or serialised.
- *   - No environment variable VALUE is printed. Only variable NAMES.
- *   - The RPC URL is echoed because it is public and already in the repo config.
+ * No private key or environment-variable value is printed; only variable names.
  */
 
 import { readFileSync } from 'node:fs';
@@ -114,9 +68,7 @@ import {
   wasSuccessful,
 } from '../../lens.js';
 
-/* ────────────────────────────────────────────────────────────────────
- * Exit codes — one per decision class
- * ──────────────────────────────────────────────────────────────────── */
+// Exit codes — one per decision class
 
 export const EXIT_APPROVED = 0;
 export const EXIT_DECLINED = 1;
@@ -139,9 +91,7 @@ export function exitCodeFor(result: { readonly outcome: string }): number {
   }
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Argument parsing
- * ──────────────────────────────────────────────────────────────────── */
+// Argument parsing
 
 /** Read the value of `--name value` or `--name=value`. */
 function flagValue(argv: readonly string[], name: string): string | undefined {
@@ -250,9 +200,9 @@ function parseCommand(argv: readonly string[]): CliCommand {
 /**
  * Rule fields that carry a numeric ceiling.
  *
- * Named explicitly because these are the only fields the policy engine compares
- * against a transaction value, and therefore the only fields where an inexact
- * number can change a VERDICT. Recovering them exactly is not cosmetic.
+ * These are the only fields the policy engine compares against a transaction
+ * value, and therefore the only fields where an inexact number can change a
+ * verdict.
  */
 export const POLICY_BOUND_FIELDS: ReadonlySet<string> = new Set([
   'maxGasLimit',
@@ -263,33 +213,19 @@ export const POLICY_BOUND_FIELDS: ReadonlySet<string> = new Set([
 /**
  * `JSON.parse` reviver that recovers integer bounds exactly from the source text.
  *
- * ── THE DEFECT THIS CLOSES ───────────────────────────────────────────────────
- * `PolicySet` declares `maxGasLimit: bigint` / `maxValue: bigint`, but JSON has no
- * `bigint`. A bare `JSON.parse` therefore produced a `number`, and every bound
- * above `Number.MAX_SAFE_INTEGER` (2^53-1) became a value that is NOT the one the
- * author wrote. The engine refuses to compare an inexact bound, so the honest
- * outcome was `POLICY_INDETERMINATE` — correct, but useless: a policy file simply
- * could not express the very ceilings a real sponsor uses. The dashboard's own
- * `standard` preset (a 1e20 wei value limit) could not be written to a file and
- * read back.
+ * `PolicySet` declares `maxGasLimit`, `maxValue` and `maxSpendPerWallet` as
+ * `bigint`, but JSON has no `bigint`. A bare `JSON.parse` turns large bounds
+ * into rounded doubles above `Number.MAX_SAFE_INTEGER` (2^53-1), which the
+ * policy engine refuses to compare.
  *
- * ── WHAT IT DOES ─────────────────────────────────────────────────────────────
- * Node passes the matched source text as the reviver's third argument. When a
- * bound field is an integer literal that is not a safe integer, the exact
- * `bigint` is reconstructed from that text instead of from the rounded double.
- * The author's intended ceiling is then compared exactly.
+ * Node passes the matched source text as the reviver's third argument. For a
+ * bound field whose value is an unsafe integer, the exact `bigint` is
+ * reconstructed from that text instead of the rounded double.
  *
- * ── WHAT IT DELIBERATELY DOES NOT DO ─────────────────────────────────────────
- *   - It never touches a field outside {@link POLICY_BOUND_FIELDS}, so no
- *     unrelated number changes type.
- *   - It never rewrites a value that is already an exact safe integer, so a
- *     file that round-trips today behaves identically.
- *   - It never "repairs" a malformed literal. `1.5`, `1e400`, `-1`, `"300000"`
- *     and `null` are left exactly as parsed, so the engine's own bound validator
- *     sees them and rejects them. Recovering intent is not the same as guessing
- *     it: only a plain integer literal is treated as an exact ceiling.
- *   - It does not depend on the reviver's holder object or on key order, so a
- *     policy whose `type` appears after its bound is read the same way.
+ * It never touches fields outside {@link POLICY_BOUND_FIELDS}, never rewrites
+ * already-safe integers, and never repairs malformed literals (`1.5`, `1e400`,
+ * `-1`, `"300000"`, `null` are left as parsed for the engine's validator).
+ * Only a plain integer literal is treated as an exact ceiling.
  */
 export function revivePolicyBounds(
   key: string,
@@ -317,13 +253,8 @@ export function revivePolicyBounds(
 /**
  * Read a `PolicySet` from disk, or throw a usage error.
  *
- * Two independent failures are distinguished, because they need different
- * fixes: a file that cannot be read, a file that is not JSON, and a file that is
- * JSON but is not a policy set. The last one is new: previously a policy file
- * containing `{}` reached the engine, threw inside `validatePolicy`, and surfaced
- * as `POLICY_EVALUATION_ERROR` — an INCONCLUSIVE *verdict about the transaction*
- * for what is really a broken configuration file. A configuration error must be
- * reported as a usage error, not as a decision.
+ * Unreadable files, invalid JSON and valid JSON that is not a policy set are
+ * distinguished as configuration errors (exit 3), never as a decision.
  */
 function readPolicy(path: string): PolicySet {
   let raw: string;
@@ -337,9 +268,7 @@ function readPolicy(path: string): PolicySet {
   try {
     /*
      * The cast is required because the ES2020 lib signature omits the third
-     * reviver argument. Node supplies it; the reviver above treats its absence
-     * as "leave the value alone", so an older runtime degrades to the previous
-     * behaviour rather than producing a wrong bound.
+     * reviver argument. Node supplies it; its absence leaves the value alone.
      */
     parsed = JSON.parse(
       raw,
@@ -489,8 +418,7 @@ export function parseArgs(argv: readonly string[]): CliInvocation {
 
     /*
      * The payer defaults to the role's own sponsor contract, which is what the
-     * challenge actually uses. An explicit `--payer` overrides it, but the role
-     * is never silently swapped for a different sponsor.
+     * challenge uses. An explicit `--payer` overrides it.
      */
     const payer = flagValue(argv, '--payer') ?? PHAROS_ATLANTIC_CONFIG.sponsorAddresses.challenge;
 
@@ -556,9 +484,7 @@ export function parseArgs(argv: readonly string[]): CliInvocation {
   };
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Rendering
- * ──────────────────────────────────────────────────────────────────── */
+// Rendering
 
 /** Render a unified result as JSON, with bigints made JSON-safe. */
 export function serializeUnifiedResult(result: UnifiedPreflightResult): string {
@@ -602,15 +528,13 @@ export function renderUnifiedResult(result: UnifiedPreflightResult): string {
   return lines.join('\n');
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Legacy probe mode (R8) — retained unchanged
- * ────────────────────────────────────────────────────────────────────
+/*
+ * Legacy probe mode — retained unchanged for compatibility.
  *
- * `--sender …` describes an UNSIGNED transaction with a caller-supplied sender.
- * It is a readiness probe: `runPreflight` never sees a signature, never
- * estimates gas and never simulates the target, so its best outcome is
- * INCONCLUSIVE. It is kept because that contract is still true and still useful,
- * and because removing it would silently break every existing caller.
+ * `--sender ...` describes an unsigned transaction with a caller-supplied
+ * sender. It is a readiness probe through `runPreflight`: it never sees a
+ * signature, estimates gas, or simulates the target, and its best outcome is
+ * INCONCLUSIVE (`SPONSOR_READY_UNVERIFIED`). It can never emit APPROVED.
  */
 
 /** Build a {@link PreflightRequest} from legacy argv. */
@@ -740,18 +664,15 @@ function exitCodeForLegacy(result: PreflightResult): number {
   }
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Main
- * ──────────────────────────────────────────────────────────────────── */
+// Main
 
 /**
  * Injectable dependencies for {@link main}.
  *
- * `rpcFactory` exists for the same reason `ReadOnlyRpcTransport` accepts
- * `fetchImpl`: tests must drive the real code path without a network. It is not
- * a decision seam — the CLI still calls the one shared engine; only the
- * transport is substituted. `signerEnv` is likewise an injection point so a test
- * can supply a scoped environment instead of the process environment.
+ * `rpcFactory` and `submissionFetch` exist so tests can drive the real code path
+ * without network access; they substitute only the transport, not the decision
+ * engine. `signerEnv` supplies a scoped environment instead of the process
+ * environment.
  */
 export interface PreflightCliDeps {
   readonly rpcFactory?: (rpcUrl: string) => EthCallRpc;
@@ -760,7 +681,7 @@ export interface PreflightCliDeps {
   readonly submissionFetch?: typeof fetch;
 }
 
-/** An offline transport whose every read fails. Used by nothing in this build. */
+/** An offline transport whose every read fails; used for `--dry-run`. */
 function offlineRpc(): EthCallRpc {
   const refuse = async (): Promise<never> => {
     throw new ReadOnlyRpcError('TRANSPORT', 'no RPC transport was supplied');
@@ -789,11 +710,9 @@ export async function main(
   }
 
   /*
-   * R15.1: the version is printed from `src/version.ts`, which reads it from
-   * `package.json`. There is no second copy of the number in this file.
-   *
-   * `--version` is handled BEFORE any command parsing, so it never reads a
-   * policy file, an envelope, an environment variable or the network.
+   * Version comes from `src/version.ts` (which reads `package.json`). It is
+   * handled before command parsing, so it reads no policy file, envelope,
+   * environment variable, or network.
    */
   if (hasFlag(argv, '--version') || hasFlag(argv, '-v')) {
     console.log(`${PACKAGE_NAME}@${PACKAGE_VERSION}`);
@@ -801,9 +720,8 @@ export async function main(
   }
 
   /*
-   * Two invocation styles, one entry point. The legacy probe is selected by its
-   * own `--sender` flag and never by a subcommand name, so neither style can
-   * silently capture the other's arguments.
+   * Two invocation styles, one entry point. The legacy probe is selected only
+   * by `--sender` and never by a subcommand name.
    */
   if (isLegacyProbe(argv)) {
     return runLegacyProbe(argv, deps);
@@ -832,7 +750,7 @@ export async function main(
   }
 }
 
-/* ── preflight ─────────────────────────────────────────────────────── */
+// preflight
 
 async function runPreflightCommand(
   invocation: PreflightInvocation,
@@ -867,7 +785,7 @@ async function runPreflightCommand(
   return exitCodeFor(result);
 }
 
-/* ── sign ──────────────────────────────────────────────────────────── */
+// sign
 
 async function runSignCommand(
   invocation: SignInvocation,
@@ -876,9 +794,8 @@ async function runSignCommand(
   const { role, transaction, payerKind, json } = invocation;
 
   /*
-   * The environment is supplied explicitly. A caller can pass a scoped view; the
-   * default is the process environment, which is where the challenge keys live.
-   * No key VALUE is ever read into a local that gets printed.
+   * The environment is supplied explicitly; the default is the process
+   * environment, where challenge keys live. No key value is ever printed.
    */
   const env = deps.signerEnv ?? (process.env as Record<string, string | undefined>);
 
@@ -927,7 +844,7 @@ async function runSignCommand(
   }
 }
 
-/* ── submit ────────────────────────────────────────────────────────── */
+// submit
 
 async function runSubmitCommand(
   invocation: SubmitInvocation,
@@ -936,9 +853,9 @@ async function runSubmitCommand(
   const { payloadHex, broadcast, rpcUrl, json } = invocation;
 
   /*
-   * THE EXPLICIT GATE. Without `--broadcast` this command reports what it WOULD
-   * send and exits 0 having sent nothing. A broadcast cannot be reached by an
-   * inherited shell variable, a copy-pasted line, or a default.
+   * Explicit broadcast gate: without `--broadcast` this command reports what it
+   * would send and exits 0 having sent nothing. Broadcast is never reachable by
+   * default or inherited configuration.
    */
   if (!broadcast) {
     if (json) {
@@ -998,7 +915,7 @@ async function runSubmitCommand(
   return outcome.accepted ? EXIT_APPROVED : EXIT_SUBMISSION;
 }
 
-/* ── receipt ───────────────────────────────────────────────────────── */
+// receipt
 
 async function runReceiptCommand(
   invocation: ReceiptInvocation,
@@ -1007,15 +924,9 @@ async function runReceiptCommand(
   const { transactionHash, json, rpcUrl } = invocation;
 
   /*
-   * R18.0 (P3): this is now a REAL read. `eth_getTransactionReceipt` was added
-   * to the read-only allowlist, so the receipt can be fetched rather than
-   * reported as UNSUPPORTED.
-   *
-   * It is still strictly a READ: it looks up a transaction that is already
-   * included. It cannot submit, sign or consume quota.
-   *
-   * `null` means the node does not know the hash — pending, or never sent. That
-   * is reported as PENDING/UNKNOWN, never as a failure and never as success.
+   * Read an already-included transaction's receipt. `null` means the node does
+   * not know the hash (pending or never sent); it is reported as PENDING/UNKNOWN,
+   * never as a failure or a success.
    */
   const rpc =
     deps.rpcFactory?.(rpcUrl) ??
@@ -1024,9 +935,8 @@ async function runReceiptCommand(
   let receipt: Record<string, unknown> | null;
   try {
     /*
-     * The method is OPTIONAL on `EthCallRpc` for backward compatibility, so an
-     * injected transport may legitimately lack it. Absence is reported as
-     * "cannot read" — never worked around with a guess.
+     * `getTransactionReceipt` is optional on `EthCallRpc`; absence is reported
+     * as "cannot read", never worked around with a guess.
      */
     if (typeof rpc.getTransactionReceipt !== 'function') {
       throw new Error('the supplied RPC transport cannot read transaction receipts');
@@ -1048,8 +958,8 @@ async function runReceiptCommand(
       console.log(`Reason: ${detail}`);
     }
     /*
-     * Exit 2, not 4: an unreadable receipt is an absence of evidence, not a
-     * submission failure. The distinction is the whole point of the exit codes.
+     * Exit 2, not 4: an unreadable receipt is absence of evidence, not a
+     * submission failure.
      */
     return EXIT_INCONCLUSIVE;
   }
@@ -1081,12 +991,8 @@ async function runReceiptCommand(
   }
 
   /*
-   * Report only what the node actually returned, then interpret it with the
-   * existing `lens.ts` helpers rather than re-deriving the same facts here.
-   *
-   * The parse step is strict: a malformed receipt is reported as unreadable
-   * instead of being cast and analysed. If it cannot be parsed, no verdict is
-   * produced.
+   * Report what the node returned and interpret it via `lens.ts`. The parse is
+   * strict: a malformed receipt is reported as unreadable, never cast.
    */
   const parsed = parseRawReceipt(receipt);
 
@@ -1120,14 +1026,11 @@ async function runReceiptCommand(
   const fee = calculateActualFee(r);
 
   /*
-   * R18.3: who actually paid?
-   *
-   * The receipt's `payer` field echoes the payer the transaction DECLARED; on
-   * recorded tx C it names the sponsor while the sender's balance fell by the
-   * whole fee. So the fee bearer is derived from the sender balance delta
-   * across the receipt's block — two `eth_getBalance` reads, pure reads on the
-   * allowlist. When the transport cannot read balances (or the read fails) the
-   * fee bearer is UNVERIFIED with the reason, never assumed from `payer`.
+   * The receipt's `payer` field echoes the payer the transaction declared; it
+   * is not proof of who paid. Derive the fee bearer from the sender balance
+   * delta across the receipt's block (two `eth_getBalance` reads). If balance
+   * reads are unavailable, report UNVERIFIED with the reason rather than
+   * assuming from `payer`.
    */
   let senderBalance: SenderBalanceObservation | null = null;
   let senderBalanceFailure: string | null = null;
@@ -1178,11 +1081,8 @@ async function runReceiptCommand(
             effectiveGasPriceWei: r.gasPrice.toString(),
             actualFeeWei: fee.toString(),
             /*
-             * R18.1: the receipt DOES carry the 0x53 payer on this chain, so it
-             * is reported from the receipt rather than forced to null.
-             *
-             * R18.3: the field is reported, but it is NOT payment proof — see
-             * `sponsorPayment` and `feeBearer` below.
+             * The receipt may carry the 0x53 payer field, but it is not payment
+             * proof — see `sponsorPayment` and `feeBearer` below.
              */
             payer: r.payer ?? null,
             payerSource:
@@ -1190,7 +1090,7 @@ async function runReceiptCommand(
                 ? 'not reported'
                 : 'node-reported receipt field',
             revertReason: r.revertReason ?? null,
-            /* R18.3 fee attribution, derived from the sender balance delta. */
+            /* Fee attribution derived from the sender balance delta. */
             feeBearer: summary.feeBearer,
             feeBearerDetail: summary.feeBearerDetail,
             sponsorPayment: summary.sponsorPayment,
@@ -1240,11 +1140,9 @@ async function runReceiptCommand(
 
 /*
  * Run only when invoked as a script, so importing this module in a test does
- * not execute a network request.
- *
- * Compared with `pathToFileURL(process.argv[1])` against this module's own URL
- * rather than by filename, because the filename `cli.js` is shared with other
- * CLIs in this repository and a name match would misfire.
+ * not execute a network request. Compare `pathToFileURL(process.argv[1])`
+ * against this module's URL rather than matching the filename, which other CLIs
+ * share.
  */
 const invokedDirectly =
   typeof process !== 'undefined' &&

@@ -1,71 +1,33 @@
 /**
- * RAKSA — R14.0 (C12): The Authoritative Preflight Pipeline
+ * RAKSA authoritative preflight pipeline.
  *
- * ══════════════════════════════════════════════════════════════════════════════
- * THE DEFECT THIS CLOSES
- * ══════════════════════════════════════════════════════════════════════════════
- * R14.0 Phase 0 found two disconnected "preflight" implementations:
+ * Runs every mandatory check in a fixed order over one pinned block and one
+ * set of signed bytes, and returns one decision:
  *
- *   Pipeline A — `application/preflight/service.ts` (R8)
- *     Reads sponsor state over `eth_call`, previews `checkPayment`, evaluates a
- *     policy — but its `sender` is a CALLER-SUPPLIED ADDRESS. It never sees a
- *     signed envelope, so it never verifies a signature. When a mandatory
- *     `SENDER_ALLOWLIST` rule exists it fails closed with `SENDER_UNVERIFIABLE`,
- *     but with no allowlist rule it will happily return APPROVED for a sender
- *     nobody proved.
+ *   1. decode the envelope, enforce canonical encoding, hash it
+ *   2. recover and verify the sender signature
+ *   3. verify payer authorization (or delegate it explicitly)
+ *   4. evaluate policy against the verified transaction and sender
+ *   5. validate chain identity against the decoded envelope
+ *   6. read and interpret sponsor state
+ *   7. observe sender activation (UNKNOWN; no authoritative read exists)
+ *   8. assess gas sufficiency against `eth_estimateGas`
+ *   9. simulate the target call with `eth_call`
+ *  10. preview the sponsor's own `checkPayment` decision
+ *  11. build immutable evidence bound to the exact transaction
+ *  12. produce the final decision
  *
- *   Pipeline B — `application/pharos-0x53/submission.ts` (R12.3/R13)
- *     Decodes the envelope, enforces canonical RLP, recovers the sender, verifies
- *     the payer signature, runs the pinned policy engine, and produces immutable
- *     evidence — but performs NO RPC, so it knows nothing about sponsor state,
- *     gas, or whether the target call even executes.
- *
- * Neither pipeline was wrong. Each was INCOMPLETE, and the union of two
- * incomplete pipelines is not a complete preflight — it is two ways to be wrong.
- *
- * ══════════════════════════════════════════════════════════════════════════════
- * WHAT THIS MODULE IS
- * ══════════════════════════════════════════════════════════════════════════════
- * ONE orchestration path that runs every mandatory check, in a fixed order, over
- * ONE pinned block, against ONE set of bytes, and returns ONE decision.
- *
- *   1.  decode the envelope, enforce canonical encoding, hash it
- *   2.  recover and verify the sender signature
- *   3.  verify payer authorization (or delegate it explicitly)
- *   4.  evaluate policy against the VERIFIED transaction and sender
- *   5.  validate chain identity against the decoded envelope
- *   6.  read and interpret sponsor state
- *   7.  observe sender activation (honestly UNKNOWN today — see `activation.ts`)
- *   8.  assess gas sufficiency against `eth_estimateGas`
- *   9.  simulate the target call with `eth_call`
- *   10. preview the sponsor's own `checkPayment` decision
- *   11. build immutable evidence bound to the exact transaction
- *   12. produce the final decision
- *
- * ══════════════════════════════════════════════════════════════════════════════
- * THE DECISION RULE (the whole point)
- * ══════════════════════════════════════════════════════════════════════════════
- *   APPROVED      every MANDATORY check returned PASS
+ * Decision rule:
+ *   APPROVED      every mandatory check returned PASS
  *   REJECTED      at least one mandatory check returned a definitive FAIL
  *   INCONCLUSIVE  no mandatory check failed, but at least one could not be
- *                 established (unavailable / unsupported / invalid response)
+ *                 established (UNAVAILABLE, or DELEGATED without a passing
+ *                 substitute)
  *
- * A check that was UNAVAILABLE, or DELEGATED-but-unconfirmed, can never
- * contribute to APPROVED. There is exactly one `return` that emits APPROVED and
- * it is guarded by `everyMandatoryCheckPassed`.
- *
- * ══════════════════════════════════════════════════════════════════════════════
- * WHAT THIS MODULE REFUSES
- * ══════════════════════════════════════════════════════════════════════════════
- *   - No caller-supplied `sender`, `verified`, `approved`, or `payer` argument.
- *     The only inputs are bytes, a policy, a chain id and a read-only transport.
- *   - No second verification call. The `VerifiedSender` produced in step 1 is the
- *     only identity that reaches steps 2–4 and the evidence, so evidence can never
- *     describe different bytes than the verdict.
- *   - No re-decode between stages.
- *   - No duplicate cryptography: `verifySenderFromEnvelope`, `recoverPayer`,
- *     `evaluatePolicyForEnvelopePinned` and `checkPayment` are all reused.
- *   - No write, no signature production, no broadcast, no `willPay`.
+ * This is the only pipeline that produces APPROVED. It accepts no
+ * caller-supplied sender/verified/approved/payer identity: identity comes only
+ * from the verified bytes. It performs no write, signing, broadcast, or
+ * `willPay` call.
  */
 
 import type { PolicySet } from '../../types.js';
@@ -97,9 +59,7 @@ import {
   type WatermarkAssessment,
 } from './capabilities/sponsor-state.js';
 
-/* ══════════════════════════════════════════════════════════════════════════════
- * Vocabulary
- * ══════════════════════════════════════════════════════════════════════════════ */
+/* Vocabulary */
 
 /** The three authoritative preflight outcomes. There are no others. */
 export type UnifiedOutcome = 'APPROVED' | 'REJECTED' | 'INCONCLUSIVE';
@@ -107,13 +67,12 @@ export type UnifiedOutcome = 'APPROVED' | 'REJECTED' | 'INCONCLUSIVE';
 /**
  * One check's status.
  *
- * `DELEGATED` is not a pass: it states that the check cannot be performed
- * locally and that an authoritative on-chain substitute covers it. The final
- * decision rule still requires the substitute to have passed.
+ * `DELEGATED` is not a pass: the check cannot be performed locally and an
+ * authoritative on-chain substitute covers it. Approval still requires that
+ * substitute to PASS.
  *
- * There is deliberately no `SKIPPED`. A check that never ran is ABSENT from
- * `checks`, which is unambiguous; a synthetic "skipped" entry would put a
- * decision in the list that the pipeline never made.
+ * There is deliberately no `SKIPPED`: a check that never ran is absent from
+ * `checks`, so an entry always represents a decision the pipeline reached.
  */
 export type CheckStatus = 'PASS' | 'FAIL' | 'UNAVAILABLE' | 'DELEGATED';
 
@@ -144,19 +103,13 @@ export interface CheckResult {
   readonly code: string | null;
   /**
    * For `status === 'DELEGATED'`: the check that authoritatively answers this
-   * one instead.
-   *
-   * This is not a formality. `DELEGATED` means "RAKSA cannot perform this
-   * check", and it may only contribute to an approval when the named substitute
-   * itself PASSED. `everyMandatoryCheckPassed` enforces exactly that, so a
-   * delegation can never be a free pass.
+   * one instead. `everyMandatoryCheckPassed` requires that named substitute to
+   * be present and PASS, so delegation is never a free pass.
    */
   readonly delegatedTo?: CheckName;
 }
 
-/* ══════════════════════════════════════════════════════════════════════════════
- * Evidence
- * ══════════════════════════════════════════════════════════════════════════════ */
+/* Evidence */
 
 /**
  * Immutable evidence, bound to the exact transaction that was evaluated.
@@ -198,9 +151,7 @@ export interface UnifiedEvidence {
   readonly senderVerified: true;
 }
 
-/* ══════════════════════════════════════════════════════════════════════════════
- * Input
- * ══════════════════════════════════════════════════════════════════════════════ */
+/* Input */
 
 /**
  * The complete input to the authoritative pipeline.
@@ -222,14 +173,13 @@ export interface UnifiedPreflightInput {
   /** Optional explicit sponsor address; must match `sponsorRole`. */
   readonly sponsor?: `0x${string}`;
   /**
-   * Optional gas safety margin, in basis points. Default 2,000 bps (20%), the
-   * documented sizing rule from the official starter kit
-   * (`ceil(eth_estimateGas * 1.20)`) and the Pharos Gas Model example.
+   * Optional gas safety margin, in basis points. Default 2,000 bps (20%), per
+   * the official starter-kit sizing rule (`ceil(eth_estimateGas * 1.20)`) and
+   * the Pharos Gas Model example.
    *
-   * Supplying a value overrides that default explicitly (including `0`, which
-   * disables the margin) and the value actually applied is echoed into the
-   * evidence. The margin is a sizing rule only: estimation success never
-   * produces APPROVED on its own.
+   * Supplying a value overrides the default (including `0`, which disables the
+   * margin) and the applied value is echoed into the evidence. The margin is a
+   * sizing rule only: estimation success never produces APPROVED on its own.
    */
   readonly safetyMarginBps?: number;
 }
@@ -242,13 +192,9 @@ export interface UnifiedPreflightResult {
   /** One-sentence explanation of the decision. */
   readonly reason: string;
   /**
-   * Every check that was reached, in execution order. Never reordered.
-   *
-   * A check is ABSENT when the pipeline stopped before reaching it: a rejection
-   * at stage 3 never evaluates gas, and pretending otherwise with a synthetic
-   * `SKIPPED` entry would imply a decision that was never attempted. So
-   * "absent" is meaningful, and `checks` always ends at the check that decided
-   * the outcome (or at `SPONSOR_PREVIEW` for an approval).
+   * Every check reached, in execution order. A check is absent when the
+   * pipeline stopped before reaching it; `checks` ends at the check that
+   * decided the outcome.
    */
   readonly checks: readonly CheckResult[];
   /** Evidence, present only when a verified transaction existed. */
@@ -347,9 +293,7 @@ export const UNIFIED_REASON_OUTCOME: Readonly<Record<UnifiedReasonCode, UnifiedO
     SIMULATION_UNVERIFIABLE: 'INCONCLUSIVE',
   });
 
-/* ══════════════════════════════════════════════════════════════════════════════
- * The pipeline
- * ══════════════════════════════════════════════════════════════════════════════ */
+/* The pipeline */
 
 /**
  * Run the complete authoritative preflight.
@@ -364,12 +308,8 @@ export async function runUnifiedPreflight(
   const checks: CheckResult[] = [];
   const observations: SponsorObservation<unknown>[] = [];
 
-  /* ── Stage 1–4: decode, canonicalize, recover, verify payer, evaluate policy ─
-   *
-   * ONE call, reusing the pinned composition. It performs decode → static
-   * validation → canonical round-trip → digest → recovery → hash → policy, and
-   * returns the `VerifiedSender` it produced. Nothing below re-verifies.
-   */
+  // Stage 1–4: decode, canonicalize, recover, verify payer, evaluate policy.
+  // One call reuses the pinned composition; nothing below re-verifies.
   let composed: PolicyEvaluationResult;
   try {
     composed = await evaluatePolicyForEnvelopePinned(input.envelope, input.policy);
@@ -389,27 +329,21 @@ export async function runUnifiedPreflight(
 
   if (composed.outcome === 'VERIFICATION_FAILED') {
     /*
-     * INVALID is a definite negative answer about these bytes. INDETERMINATE is
-     * "this adapter does not implement that transaction type" — an inability to
-     * answer, not a rejection. They must not be collapsed.
+     * INVALID is a definite negative answer about these bytes. INDETERMINATE
+     * means the adapter does not implement that transaction type — an inability
+     * to answer, not a rejection.
      *
-     * The failing STAGE decides which check is reported. A recovery failure is a
-     * statement about the SENDER SIGNATURE, not about decoding: reporting it as
-     * `ENVELOPE_DECODE` would leave `SENDER_SIGNATURE` as vocabulary that is
-     * declared but never emitted, and would tell an operator to look at the
-     * wrong thing. Both stages still map to `ENVELOPE_INVALID` / `REJECTED`
-     * because a signature that does not recover makes the envelope, as a signed
-     * transaction, invalid — that reason code is accurate, not a euphemism.
+     * The failing stage decides which check is reported: a recovery failure
+     * concerns SENDER_SIGNATURE, not decoding. Both map to ENVELOPE_INVALID /
+     * REJECTED because a signature that does not recover makes the signed
+     * envelope invalid.
      */
     const rejected = composed.status === 'INVALID';
     const failedCheck: CheckName =
       composed.stage === 'RECOVERY' ? 'SENDER_SIGNATURE' : 'ENVELOPE_DECODE';
 
-    /*
-     * When the failure is at or after recovery, decoding genuinely SUCCEEDED.
-     * Recording that PASS keeps the check list a truthful narrative instead of
-     * implying the bytes never parsed.
-     */
+    // If failure occurred at or after recovery, decoding succeeded; record
+    // that PASS so the check list reflects what actually ran.
     if (failedCheck !== 'ENVELOPE_DECODE') {
       checks.push({
         name: 'ENVELOPE_DECODE',
@@ -462,36 +396,23 @@ export async function runUnifiedPreflight(
     code: null,
   });
 
-  /* ── Stage 3: payer authorization ─────────────────────────────────────────
+  /*
+   * Payer authorization paths:
    *
-   * Two paths, and they are NOT interchangeable:
+   *   EOA payer       payerData is a 65-byte signature over payer_digest,
+   *                   verified locally with recoverPayer and compared to the
+   *                   envelope's payer field.
    *
-   *   EOA payer       `payerData` is a 65-byte signature over `payer_digest`.
-   *                   Verified locally with `recoverPayer` and compared to the
-   *                   `payer` field. A mismatch is a definitive FAIL.
+   *   Contract payer  payerData is opaque contract data, so no local
+   *                   verification is possible. Calling willPay to ask is
+   *                   forbidden (it reserves quota); authorization is delegated
+   *                   to the sponsor's own checkPayment preview, which must
+   *                   pass for approval.
    *
-   *   Contract payer  `payerData` is opaque, contract-specific data. There is no
-   *                   local verification possible, and calling `willPay` to ask
-   *                   is forbidden (it reserves quota). Authorization is
-   *                   therefore DELEGATED to the sponsor's own `checkPayment`,
-   *                   which the contract computes from its own state. The
-   *                   pipeline still requires that preview to pass.
-   *
-   * ── THE 65-BYTE AMBIGUITY, AND WHY IT IS NOT DELEGATED ─────────────────────
-   * `recoverPayer` throws `PAYER_DATA_INVALID` for BOTH "not 65 bytes" and "65
-   * bytes whose scalars are not a valid signature". Those two cases are NOT the
-   * same thing:
-   *
-   *   - not 65 bytes      → cannot be an EOA signature, so it is contract data.
-   *                         Delegation is correct.
-   *   - 65 bytes, invalid → EOA-SHAPED but unusable. It might be a corrupted EOA
-   *                         signature, or a contract blob that happens to be 65
-   *                         bytes. RAKSA cannot tell without the payer's account
-   *                         code, and it must not guess.
-   *
-   * Delegating the second case would let a broken EOA signature be laundered into
-   * "the contract payer said yes" — a false approval. So it is reported
-   * INCONCLUSIVE instead: honest about the limitation, never an approval.
+   * A 65-byte blob that fails recovery is EOA-shaped but unusable. It could be
+   * a corrupted EOA signature or contract data; without the payer's account
+   * code RAKSA cannot distinguish them, so it is reported INCONCLUSIVE rather
+   * than delegated (which could launder a broken signature into an approval).
    */
   let payerRecovered: string | null = null;
   let payerDelegated = false;
@@ -528,20 +449,18 @@ export async function runUnifiedPreflight(
 
     if (code === 'PAYER_DATA_INVALID' && payerDataByteLength !== 65) {
       /*
-       * Not EOA-shaped at all, so this is the contract-payer path. NOT a failure
-       * and NOT a pass: it is a check RAKSA cannot perform. The authoritative
-       * substitute is the sponsor's checkPayment preview, which must pass.
+       * Not EOA-shaped, so this is the contract-payer path: not a failure and
+       * not a pass, but a check delegated to the sponsor's checkPayment preview
+       * (which must pass).
        */
       payerDelegated = true;
       checks.push({
         name: 'PAYER_AUTHORIZATION',
         status: 'DELEGATED',
         mandatory: true,
-        /*
-         * The substitute is named HERE, at the point of delegation, so the
-         * approval gate can verify that it actually passed. A delegation without
-         * a named, passing substitute is never an approval.
-         */
+        /* Name the substitute at the point of delegation so approval can verify
+         * it actually passed; delegation without a passing substitute is never
+         * an approval. */
         delegatedTo: 'SPONSOR_PREVIEW',
         detail:
           `payerData is ${payerDataByteLength} bytes, not a 65-byte EOA signature, so the payer ` +
@@ -551,9 +470,9 @@ export async function runUnifiedPreflight(
       });
     } else {
       /*
-       * Either a genuine recovery/transport failure, or a 65-byte blob that is
-       * EOA-shaped but does not verify. Both are "cannot establish", never a
-       * delegation and never a rejection.
+       * A genuine recovery/transport failure, or a 65-byte EOA-shaped blob
+       * that does not verify: cannot establish authorization, never delegated
+       * and never rejected.
        */
       const why =
         code === 'PAYER_DATA_INVALID'
@@ -582,7 +501,7 @@ export async function runUnifiedPreflight(
     }
   }
 
-  /* ── Stage 4: policy, from the engine's own verdict ──────────────────────── */
+  // Stage 4: policy, from the engine's own verdict
   if (composed.outcome === 'ADAPTER_REJECTED') {
     checks.push({
       name: 'POLICY',
@@ -644,7 +563,7 @@ export async function runUnifiedPreflight(
     code: null,
   });
 
-  /* ── Stage 5: chain identity, from the DECODED envelope ──────────────────── */
+  // Stage 5: chain identity, from the decoded envelope
   if (transaction.chainId !== input.chainId) {
     checks.push({
       name: 'CHAIN_IDENTITY',
@@ -668,13 +587,13 @@ export async function runUnifiedPreflight(
     code: null,
   });
 
-  /* ── Sponsor role resolution (anti-substitution) ─────────────────────────── */
+  // Sponsor role resolution (anti-substitution)
   let sponsorAddress: `0x${string}`;
   try {
     /*
-     * An explicit sponsor address must be the ChallengeSponsor's, byte for byte.
-     * `assertSponsorRole` is the ONE anti-substitution gate; reusing it here means
-     * TargetedSponsor's address cannot be passed off as the Step 2 quota payer.
+     * An explicit sponsor address must match the ChallengeSponsor's byte for
+     * byte. `assertSponsorRole` is the anti-substitution gate, preventing
+     * TargetedSponsor's address from being passed off as the quota payer.
      */
     sponsorAddress =
       input.sponsor === undefined
@@ -695,9 +614,8 @@ export async function runUnifiedPreflight(
 
   if (input.sponsorRole !== 'challenge') {
     /*
-     * RAKSA implements a ChallengeSponsor read path only. Claiming to preflight a
-     * FaucetSponsor or TargetedSponsor transaction would be a fabricated answer,
-     * so this is reported rather than approximated.
+     * RAKSA implements a ChallengeSponsor read path only. FaucetSponsor and
+     * TargetedSponsor are reported as unsupported rather than approximated.
      */
     checks.push({
       name: 'SPONSOR_ROLE',
@@ -721,13 +639,11 @@ export async function runUnifiedPreflight(
     code: null,
   });
 
-  /* ── Contract creation: refused explicitly, before any read ──────────────── */
+  // Contract creation: refused explicitly, before any read
   if (transaction.to === null) {
     /*
-     * A deployment has no callee. Gas estimation and `eth_call` simulation both
-     * need a `to`, and substituting the sponsor address (or any other) would
-     * estimate and simulate a DIFFERENT call than the one signed — a fabricated
-     * result. So this is refused up front, honestly, rather than approximated.
+     * A deployment has no callee. Gas estimation and simulation both need a
+     * `to`, and substituting one would evaluate a different call than signed.
      */
     checks.push({
       name: 'TARGET_SIMULATION',
@@ -742,7 +658,7 @@ export async function runUnifiedPreflight(
     return finalize('INCONCLUSIVE', 'CONTRACT_CREATION_UNSUPPORTED', checks, null, observations);
   }
 
-  /* ── Pin ONE block. Every RPC observation below shares this tag. ─────────── */
+  // Pin one block; every RPC observation below shares this tag.
   let block: BlockContext;
   try {
     block = await pinBlock(input.rpc);
@@ -760,10 +676,9 @@ export async function runUnifiedPreflight(
   }
 
   /*
-   * SNAPSHOT records that ONE block was pinned before the first read and that
-   * every observation below reuses it. It is a separate check from
-   * CHAIN_IDENTITY because they fail independently: a caller can be on the right
-   * chain and still be unable to pin a consistent block, and vice versa.
+   * SNAPSHOT records that one block was pinned before the first read and
+   * reused for every observation. Separate from CHAIN_IDENTITY because they
+   * fail independently.
    */
   checks.push({
     name: 'SNAPSHOT',
@@ -776,7 +691,7 @@ export async function runUnifiedPreflight(
     code: null,
   });
 
-  /* ── Stage 6: sponsor state ──────────────────────────────────────────────── */
+  // Stage 6: sponsor state
   let snapshot: ChallengeSponsorSnapshot;
   try {
     snapshot = await readChallengeSponsorSnapshot({
@@ -818,10 +733,10 @@ export async function runUnifiedPreflight(
   const watermark = assessWatermark(snapshot.vault);
 
   /*
-   * The sponsor CONFIGURATION must be readable for the preview to be
-   * interpretable: without `paused`, `allowedTarget` and `allowedSelector` a
-   * decline could come from a contract we do not understand. A failed config read
-   * is therefore a mandatory INCONCLUSIVE, not a diagnostic.
+   * The sponsor configuration must be readable for the preview to be
+   * interpretable: without `paused`, `allowedTarget` and `allowedSelector`, a
+   * decline cannot be attributed to a known sponsor configuration. A failed
+   * config read is therefore a mandatory INCONCLUSIVE.
    */
   const configReads = [pausedObs, targetObs, selectorObs, maxGasObs];
   const configFailure = configReads.find((observation) => observation.verified !== true);
@@ -885,20 +800,14 @@ export async function runUnifiedPreflight(
   }
 
   /*
-   * ── The sponsor's on-chain gas-price cap ──────────────────────────────────
+   * The sponsor's on-chain gas-price cap.
    *
    * `vaultStatus.maxGasPriceWei` is the registry's `maxGasPriceOf(sponsor)`, an
-   * authoritative on-chain ceiling on `maxFeePerGas`. A transaction above it is
-   * rejected by the node BEFORE inclusion, so it can never be sponsored — no
-   * amount of budget or policy compliance changes that.
+   * authoritative ceiling on `maxFeePerGas`. A transaction above it is rejected
+   * by the node before inclusion, so it cannot be sponsored.
    *
-   * The legacy R8 pipeline enforced this (`inspectGasPriceCap`); the unified
-   * pipeline must too, or a caller could receive APPROVED for a transaction the
-   * node is guaranteed to discard. That would be a false approval.
-   *
-   * When the vault read FAILED there is no cap to compare against. That is not a
-   * pass and not a decline: it is an inability to answer, so it is a mandatory
-   * INCONCLUSIVE — the same fail-closed rule as every other mandatory check.
+   * When the vault read failed there is no cap to compare against: that is a
+   * mandatory INCONCLUSIVE, not a pass or a decline.
    */
   const capVerdict = inspectGasPriceCap({
     vault: snapshot.vault,
@@ -978,7 +887,7 @@ export async function runUnifiedPreflight(
     code: null,
   });
 
-  /* ── Stage 7: sender activation — honestly UNKNOWN, non-blocking ─────────── */
+  // Stage 7: sender activation — UNKNOWN, non-blocking
   const activation = observeSenderActivation({
     sender: verification.sender,
     blockTag: block.tag,
@@ -992,15 +901,12 @@ export async function runUnifiedPreflight(
     code: activation.unknownReason,
   });
 
-  /* ── Stage 8: gas ────────────────────────────────────────────────────────── */
+  // Stage 8: gas
   const gas = await assessGas({
     rpc: input.rpc,
     from: verification.sender,
-    /*
-     * `transaction.to` is non-null here: contract creation returned above. Using
-     * the decoded callee (never a substitute) keeps the estimate about the exact
-     * call that was signed.
-     */
+    // transaction.to is non-null here (contract creation returned above); use
+    // the decoded callee so the estimate covers the exact signed call.
     to: transaction.to,
     data: transaction.data,
     value: transaction.value,
@@ -1069,7 +975,7 @@ export async function runUnifiedPreflight(
     code: null,
   });
 
-  /* ── Stage 9: target simulation ──────────────────────────────────────────── */
+  // Stage 9: target simulation
   const simulation = await simulateTargetCall({
     rpc: input.rpc,
     transactionHash: verification.transactionHash,
@@ -1141,7 +1047,7 @@ export async function runUnifiedPreflight(
     code: null,
   });
 
-  /* ── Stage 10: the sponsor's own preview ─────────────────────────────────── */
+  // Stage 10: the sponsor's own preview
   const preview = await previewWillPay({
     rpc: input.rpc,
     sponsor: sponsorAddress,
@@ -1150,11 +1056,9 @@ export async function runUnifiedPreflight(
     gasLimit: transaction.gasLimit,
     maxFeePerGas: transaction.maxFeePerGas,
     effectivePriorityFeePerGas: transaction.maxPriorityFeePerGas,
-    /*
-     * The decoded callee, verbatim. `transaction.to` is non-null here (contract
-     * creation returned earlier), and no substitute is ever used: the preview
-     * must describe the exact call the sender signed.
-     */
+    // Decoded callee verbatim: `transaction.to` is non-null here (contract
+    // creation returned above), and the preview must describe the exact call
+    // the sender signed.
     to: transaction.to,
     value: transaction.value,
     data: transaction.data,
@@ -1228,13 +1132,10 @@ export async function runUnifiedPreflight(
     return finalize('REJECTED', 'SPONSOR_DECLINED', checks, evidence, observations);
   }
 
-  /* ── Stage 11–12: the ONE approval path ──────────────────────────────────── */
+  // Stages 11–12: the one approval path
   if (!everyMandatoryCheckPassed(checks)) {
-    /*
-     * Unreachable by construction — every non-PASS mandatory check returns above.
-     * Kept as a structural backstop: if a future stage is added without a return,
-     * approval becomes impossible rather than silently easier.
-     */
+    // Structural backstop: every non-PASS mandatory check returns above, and
+    // any future stage added without a return still cannot slip past approval.
     return finalize(
       'INCONCLUSIVE',
       'SPONSOR_PREVIEW_UNAVAILABLE',
@@ -1260,26 +1161,15 @@ export async function runUnifiedPreflight(
   );
 }
 
-/* ══════════════════════════════════════════════════════════════════════════════
- * Helpers
- * ══════════════════════════════════════════════════════════════════════════════ */
+/* Helpers */
 
 /**
  * The single approval predicate.
  *
- * A mandatory check contributes to approval at `PASS`, or at `DELEGATED` **only
- * when the check it names as its substitute actually PASSED**. Both halves
- * matter:
- *
- *   - Treating `DELEGATED` as a pass on its own would let any check exempt
- *     itself from approval by declaring itself delegated.
- *   - Treating `DELEGATED` as never admissible would make the contract-payer
- *     path — the NORMAL ChallengeSponsor case — impossible to approve, which
- *     would be a fabricated failure rather than an honest one.
- *
- * So the delegation is honoured, but only with proof. A `DELEGATED` check with
- * no `delegatedTo`, or whose substitute is absent from the result or did not
- * PASS, blocks approval exactly like any other non-PASS status.
+ * A mandatory check contributes to approval at PASS, or at DELEGATED only when
+ * its named substitute is present and PASS. A DELEGATED check with no
+ * substitute, an absent substitute, or a non-PASS substitute blocks approval
+ * like any other non-PASS status.
  */
 function everyMandatoryCheckPassed(checks: readonly CheckResult[]): boolean {
   return checks.every((check) => {
@@ -1342,12 +1232,8 @@ function finalize(
   observations: readonly SponsorObservation<unknown>[],
   reasonOverride?: string,
 ): UnifiedPreflightResult {
-  /*
-   * Structural cross-check: the reason code and the outcome must agree. This
-   * cannot be wrong by construction, but a silent disagreement between the two
-   * is exactly the kind of thing that makes a decision untrustworthy, so it is
-   * enforced rather than assumed.
-   */
+  // Reason code and outcome must agree; a disagreement makes a decision
+  // untrustworthy, so enforce the invariant rather than assume it.
   const expected = UNIFIED_REASON_OUTCOME[reasonCode];
   if (expected !== outcome) {
     throw new Error(

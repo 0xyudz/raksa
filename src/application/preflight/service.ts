@@ -1,84 +1,30 @@
 /**
- * RAKSA Unified Preflight Service (R8)
+ * RAKSA unified preflight service.
  *
- * ─────────────────────────────────────────────────────────────────────────────
- * WHAT THIS IS
- * ─────────────────────────────────────────────────────────────────────────────
- * ONE implementation that composes the pieces RAKSA already had, in a fixed
- * order, and returns a single normalized decision:
+ * Composes existing building blocks in a fixed order and returns one
+ * normalized decision:
  *
- *   1. input validation            (structure the Guard cannot see)
- *   2. Policy Engine + Guard       (`runPreflightValidation` — existing engine)
- *   3. sponsor role / configuration (`assertSponsorRole` — anti-substitution)
- *   4. ChallengeSponsor state read  (read-only `eth_call`)
- *   5. `checkPayment` preview       (read-only, view, does NOT reserve quota)
- *   6. normalization                (three outcomes, structured reason codes)
+ *   1. input validation
+ *   2. Policy Engine + Guard (`runPreflightValidation`)
+ *   3. sponsor role / configuration (`assertSponsorRole`)
+ *   4. ChallengeSponsor state read (read-only `eth_call`)
+ *   5. `checkPayment` preview (read-only view; does not reserve quota)
+ *   6. normalization to APPROVED / DECLINED / INCONCLUSIVE
  *
- * The SDK and the CLI both call {@link runPreflight}. The CLI has no decision
- * logic of its own — it parses arguments, calls this function, and renders the
- * result. There is exactly one decision engine.
+ * This pipeline accepts a caller-supplied `sender` address and never sees a
+ * signature, so it cannot verify identity, estimate gas, or simulate the
+ * target. It never emits APPROVED; its strongest positive signal is
+ * INCONCLUSIVE / `SPONSOR_READY_UNVERIFIED`. `runUnifiedPreflight` in
+ * `./unified.ts` is the only authoritative producer of APPROVED.
  *
- * ─────────────────────────────────────────────────────────────────────────────
- * THE THREE OUTCOMES, AND WHAT THEY DO NOT MEAN
- * ─────────────────────────────────────────────────────────────────────────────
- *   APPROVED      ── R14.0 (C11/C12): NO LONGER PRODUCED BY THIS PIPELINE ──────
- *                 This function used to emit APPROVED when the sponsor preview
- *                 said yes. That was a false approval: the `sender` is a
- *                 CALLER-SUPPLIED ADDRESS (no signature is ever seen), gas is
- *                 never estimated, and the target call is never simulated. A
- *                 reverting call was reported APPROVED.
- *
- *                 The strongest outcome this pipeline may now emit is
- *                 INCONCLUSIVE / `SPONSOR_READY_UNVERIFIED`, which states the one
- *                 verified fact (the sponsor would pay for a call from that
- *                 address at that block) and names what is missing.
- *
- *                 APPROVED is reachable ONLY through `runUnifiedPreflight`
- *                 (`./unified.ts`), which decodes a signed envelope, verifies the
- *                 signature, estimates gas, simulates the target, and reads the
- *                 sponsor preview — all bound to one pinned block.
- *
- *   DECLINED      a DEFINITIVE negative answer from a source that actually
- *                 answered: an input/Guard/Policy rule rejected the request, the
- *                 sponsor role was invalid, the gas-price cap was provably
- *                 exceeded, or the contract's preview returned a known decline
- *                 index. Never produced from a transport failure.
- *
- *   INCONCLUSIVE  no reliable decision could be established: RPC unavailable,
- *                 timeout, rate limit, unsupported selector/method, undecodable
- *                 return data, a view revert, missing block metadata, or — as of
- *                 R14.0 — a sponsor approval that this pipeline cannot fully
- *                 substantiate.
- *                 INCONCLUSIVE is never silently upgraded to APPROVED and never
- *                 downgraded to DECLINED.
- *
- * ─────────────────────────────────────────────────────────────────────────────
- * NO STATE-CHANGING CALL IS POSSIBLE FROM HERE
- * ─────────────────────────────────────────────────────────────────────────────
- * The preview uses `checkPayment`, which is `view`. `willPay` is NOT a view: on
- * approval it writes `remainingBudgetWei` and emits `QuotaReserved`, so calling
- * it would reserve quota. This module never builds a `willPay` request. The
- * transport underneath (`ReadOnlyRpcTransport`) additionally has a method
- * allowlist with no `eth_sendRawTransaction`, so even a bug here could not
+ * No state-changing call is possible here: `willPay` is never built or sent
+ * (it reserves quota), no private key is read, and nothing is signed or
  * broadcast.
  *
- * No private key is read, derived, or required. The sender is a public address
- * supplied by the caller; nothing is signed.
- *
- * ─────────────────────────────────────────────────────────────────────────────
- * SNAPSHOT CONSISTENCY — WHAT IS AND IS NOT CLAIMED
- * ─────────────────────────────────────────────────────────────────────────────
- * By default every read in a preflight is issued with ONE pinned block tag, so
- * the state read and the preview describe the same block. That is recorded as
- * `snapshot.atomic: true` and `consistency: 'SINGLE_BLOCK'`.
- *
- * `sharedSnapshot: false` reproduces the R7.9 arrangement, where the state read
- * and the preview pin independently and may land on different blocks. That is
- * detected and reported (`consistency: 'MULTIPLE_BLOCKS'`, `atomic: false`). It
- * does not by itself change the decision — it qualifies it.
- *
- * When pinning fails, no block number can be attributed to the reads at all:
- * `consistency: 'NOT_GUARANTEED'`, `atomic: false`, and the decision is
+ * Snapshot consistency: by default every read shares one pinned block
+ * (`atomic: true`, `consistency: 'SINGLE_BLOCK'`). `sharedSnapshot: false`
+ * pins reads independently and reports `MULTIPLE_BLOCKS` when they differ.
+ * If pinning fails, consistency is `NOT_GUARANTEED` and the outcome is
  * INCONCLUSIVE because a preview without a block is not attributable.
  */
 
@@ -114,9 +60,7 @@ import {
 } from '../sponsor-intelligence.js';
 import { ReadOnlyRpcError, isReadOnlyRpcError, parseQuantity } from '../read-only-rpc.js';
 
-/* ────────────────────────────────────────────────────────────────────
- * Outcome vocabulary
- * ──────────────────────────────────────────────────────────────────── */
+/* Outcome vocabulary */
 
 /** The three top-level preflight outcomes. There are no others. */
 export type PreflightOutcome = 'APPROVED' | 'DECLINED' | 'INCONCLUSIVE';
@@ -124,23 +68,11 @@ export type PreflightOutcome = 'APPROVED' | 'DECLINED' | 'INCONCLUSIVE';
 /**
  * Structured reason codes.
  *
- * Closed set: every code maps to exactly one outcome, so a consumer can switch
- * on the code alone. `SPONSOR_GAS_PRICE_CAP_EXCEEDED` is included because a
- * successfully read cap that the proposal exceeds is a definitive negative
- * answer — but it is a NODE pre-inclusion rejection, not a sponsor policy
- * decline, and is labelled as such.
- *
- * ── R14.0 (C11/C12): WHY `SPONSOR_APPROVED` IS UNREACHABLE ────────────────────
- * This pipeline (R8) takes a `sender` ADDRESS from the caller. It never sees a
- * signed envelope, so it cannot verify a signature, cannot assess gas, and cannot
- * simulate the target call. Its former `APPROVED` outcome therefore asserted more
- * than it had checked, and R14.0 Phase 0 demonstrated a false approval: a
- * reverting target call was reported APPROVED.
- *
- * `SPONSOR_APPROVED` is retained in the vocabulary — `REASON_CODE_OUTCOME` still
- * maps it, and the type still expresses it — but NO code path emits it any more.
- * The best this pipeline can now report is `SPONSOR_READY_UNVERIFIED`, which is
- * `INCONCLUSIVE` by construction. Use `runUnifiedPreflight` for a real decision.
+ * Closed set: every code maps to exactly one outcome. `SPONSOR_APPROVED` is
+ * retained in the vocabulary but no path in this pipeline emits it; the
+ * strongest positive result is `SPONSOR_READY_UNVERIFIED` (INCONCLUSIVE).
+ * `SPONSOR_GAS_PRICE_CAP_EXCEEDED` is a node pre-inclusion rejection, not a
+ * sponsor policy decline.
  */
 export type PreflightReasonCode =
   | 'SPONSOR_APPROVED'
@@ -166,10 +98,9 @@ export const REASON_CODE_OUTCOME: Readonly<Record<PreflightReasonCode, Preflight
   Object.freeze({
     SPONSOR_APPROVED: 'APPROVED',
     /*
-     * R14.0: the strongest outcome this pipeline may emit. The sponsor answered
-     * Approved and every local check passed — but the sender was never verified
-     * and the target was never simulated, so it is not an approval of the
-     * transaction. INCONCLUSIVE is the honest word for that.
+     * Strongest outcome this pipeline may emit: the sponsor answered Approved
+     * and local checks passed, but sender identity and the target call are
+     * unverified, so this is not an approval.
      */
     SPONSOR_READY_UNVERIFIED: 'INCONCLUSIVE',
     INPUT_INVALID: 'DECLINED',
@@ -206,9 +137,7 @@ export interface PreflightStage {
   readonly detail: string;
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Input
- * ──────────────────────────────────────────────────────────────────── */
+/* Input */
 
 /**
  * A developer's transaction request, as preflight sees it.
@@ -248,16 +177,15 @@ export interface PreflightRequest {
    */
   readonly payer?: Address;
 
-  /* ── Sponsor selection: explicit, never defaulted ─────────────────── */
+  // Sponsor selection: explicit, never defaulted
 
   /**
    * The sponsor ROLE this preflight is about.
    *
    * Required and explicit. There is no default, because a default is how
    * ChallengeSponsor silently becomes TargetedSponsor. Passing `'targeted'` is
-   * accepted only if the caller also passes that sponsor's address, and the
-   * result is labelled with that role — R8 does not implement a TargetedSponsor
-   * read path, so it returns INCONCLUSIVE rather than pretending.
+   * accepted only if the caller also passes that sponsor's address; no
+   * TargetedSponsor read path exists, so the result is INCONCLUSIVE.
    */
   readonly sponsorRole: SponsorRole;
   /**
@@ -266,27 +194,25 @@ export interface PreflightRequest {
    */
   readonly sponsor?: Address;
 
-  /* ── Local policy ─────────────────────────────────────────────────── */
+  // Local policy
 
   /** Optional PolicySet evaluated by the existing Policy Engine. */
   readonly policy?: PolicySet;
 
-  /* ── Read controls ────────────────────────────────────────────────── */
+  // Read controls
 
   /**
    * Use one pinned block for the state read AND the preview. Default `true`.
    *
-   * Set `false` to reproduce the R7.9 two-snapshot arrangement; the result will
-   * then report `consistency: 'MULTIPLE_BLOCKS'` when the blocks differ.
+   * Set `false` to pin the state read and preview independently; the result
+   * reports `consistency: 'MULTIPLE_BLOCKS'` when the blocks differ.
    */
   readonly sharedSnapshot?: boolean;
   /** A block the caller already pinned, reused instead of pinning a new one. */
   readonly block?: BlockContext;
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Snapshot metadata
- * ──────────────────────────────────────────────────────────────────── */
+/* Snapshot metadata */
 
 /** One read issued during the preflight, with the block it was pinned to. */
 export interface PreflightReadRecord {
@@ -323,9 +249,7 @@ export interface SnapshotMetadata {
   readonly notes: readonly string[];
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Result
- * ──────────────────────────────────────────────────────────────────── */
+/* Result */
 
 /** Public, secret-free echo of the transaction the decision is about. */
 export interface PreflightTransactionSummary {
@@ -413,9 +337,7 @@ export interface PreflightResult {
   readonly shortCircuitedBeforeRpc: boolean;
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Input normalization
- * ──────────────────────────────────────────────────────────────────── */
+/* Input normalization */
 
 interface NormalizedInput {
   readonly chainId: number;
@@ -520,9 +442,7 @@ function normalizeInput(
   };
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Read recording
- * ──────────────────────────────────────────────────────────────────── */
+/* Read recording */
 
 /**
  * Wrap an {@link EthCallRpc} so every read is recorded with its block tag.
@@ -577,9 +497,7 @@ function parseQuantitySafe(tag: string): bigint | null {
   }
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Failure → reason code
- * ──────────────────────────────────────────────────────────────────── */
+/* Failure → reason code */
 
 /** Map a preview failure kind onto a reason code. Never yields a decline. */
 function reasonCodeForPreviewFailure(kind: PreviewFailureKind | null): PreflightReasonCode {
@@ -619,9 +537,7 @@ function reasonCodeForQuotaFailure(kind: string): PreflightReasonCode {
   }
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * The service
- * ──────────────────────────────────────────────────────────────────── */
+/* The service */
 
 /** Everything {@link runPreflight} needs that is not part of the request. */
 export interface PreflightContext {
@@ -722,7 +638,7 @@ export async function runPreflight(
     shortCircuitedBeforeRpc: params.shortCircuitedBeforeRpc,
   });
 
-  /* ── Stage 1: input validation ──────────────────────────────────── */
+  // Stage 1: input validation
 
   const normalized = normalizeInput(request);
 
@@ -779,7 +695,7 @@ export async function runPreflight(
 
   stages.push({ stage: 'INPUT', status: 'PASS', detail: 'Request structure is valid' });
 
-  /* ── Stage 2+3: Policy Engine and Guard (existing implementation) ── */
+  // Stage 2+3: Policy Engine and Guard (existing implementation)
 
   const guardTx: Partial<SponsoredTransaction> = {
     type: 0x53,
@@ -828,12 +744,10 @@ export async function runPreflight(
 
   if (policyValidation) {
     /*
-     * R10: a mandatory rule that could not be evaluated is NOT a rejection and
-     * NOT an approval. It is INCONCLUSIVE, with its own reason code so a
-     * consumer can tell "we could not check" apart from "we checked and it
-     * failed". `SENDER_UNVERIFIABLE` is used when the indeterminacy is the
-     * sender allowlist specifically, because that is the case a developer can
-     * act on; otherwise `POLICY_INDETERMINATE`.
+     * A mandatory rule that could not be evaluated is not a rejection and not
+     * an approval: it is INCONCLUSIVE. A sender-allowlist rule gets
+     * `SENDER_UNVERIFIABLE` (the actionable case); otherwise
+     * `POLICY_INDETERMINATE`.
      */
     if (policyValidation.mandatoryIndeterminate.length > 0) {
       const ids = policyValidation.mandatoryIndeterminate.map((r) => r.ruleId).join(', ');
@@ -919,10 +833,8 @@ export async function runPreflight(
     }
 
     /*
-     * R10: a non-mandatory rule that could not be evaluated is reported as a
-     * diagnostic but does not change the outcome. Documented behaviour: only
-     * MANDATORY indeterminacy blocks. This preserves the existing meaning of
-     * `isMandatory: false`.
+     * Non-mandatory indeterminacy is reported as a diagnostic only and does
+     * not change the outcome; only mandatory rules block.
      */
     for (const rule of policyValidation.indeterminate) {
       if (rule.indeterminate && !policyValidation.mandatoryIndeterminate.includes(rule)) {
@@ -965,7 +877,7 @@ export async function runPreflight(
     detail: guardReport.recommendation === 'RISKY' ? 'Passed with advisory warnings' : 'Passed',
   });
 
-  /* ── Stage 4: sponsor role / configuration ──────────────────────── */
+  // Stage 4: sponsor role / configuration
 
   let sponsorAddress: Address;
   let roleVerified = false;
@@ -1009,14 +921,10 @@ export async function runPreflight(
   const sponsorSummary = baseSponsor(request.sponsorRole, sponsorAddress, { roleVerified });
 
   /*
-   * R8 SCOPE LIMIT, stated rather than papered over.
-   *
-   * Only ChallengeSponsor has a verified read-only surface in this codebase
-   * (`CHALLENGE_SPONSOR_READ_ABI`). FaucetSponsor and TargetedSponsor have
-   * different ABIs and quota models, and none of them were audited. Returning
-   * APPROVED for those roles would mean asserting a decision nobody read, and
-   * silently routing them through the ChallengeSponsor ABI would be exactly the
-   * substitution R7.8 exists to prevent.
+   * Only ChallengeSponsor has a verified read-only surface in this codebase.
+   * FaucetSponsor and TargetedSponsor use different ABIs and quota models, so
+   * they are not routed through ChallengeSponsor state; doing so would be
+   * sponsor substitution.
    */
   if (request.sponsorRole !== 'challenge') {
     const message =
@@ -1037,7 +945,7 @@ export async function runPreflight(
     });
   }
 
-  /* ── Stage 5: pin a block, read chain ID, read sponsor state ────── */
+  // Stage 5: pin a block, read chain ID, read sponsor state
 
   const recording = recordingRpc(context.rpc, reads, 'SPONSOR_STATE');
 
@@ -1166,15 +1074,15 @@ export async function runPreflight(
   };
 
   /*
-   * A FAILED state read is not a decision. The sponsor-wide config must be
+   * A failed state read is not a decision. The sponsor-wide config must be
    * readable for the preview to be interpretable at all: without `paused`,
-   * `allowedTarget` and `allowedSelector` we cannot say whether a decline came
-   * from policy or from a contract that is not the one we think it is.
+   * `allowedTarget` and `allowedSelector` a decline cannot be attributed to a
+   * known sponsor configuration.
    *
-   * `granted`/`remainingBudgetWei` are reported but are NOT required: the
+   * `granted`/`remainingBudgetWei` are reported but NOT required: the
    * authoritative answer for this specific call is `checkPayment`, which reads
-   * them itself. A missing budget read downgrades the DIAGNOSTIC, not the
-   * decision — and the result says so.
+   * them itself. A missing budget read downgrades the diagnostic, not the
+   * decision.
    */
   const configReads: readonly { name: string; read: QuotaRead<unknown> }[] = [
     { name: 'paused', read: snapshotState.paused },
@@ -1253,7 +1161,7 @@ export async function runPreflight(
     });
   }
 
-  /* ── Gas-price cap: a definitive pre-inclusion rejection ────────── */
+  // Gas-price cap: a definitive pre-inclusion rejection
 
   const capVerdict = inspectGasPriceCap({
     vault: snapshotState.vault as QuotaRead<VaultStatus>,
@@ -1292,7 +1200,7 @@ export async function runPreflight(
     });
   }
 
-  /* ── Stage 6: the read-only checkPayment preview ────────────────── */
+  // Stage 6: the read-only checkPayment preview
 
   const previewRpc = sharedSnapshot ? recording : recordingRpc(context.rpc, reads, 'SPONSOR_PREVIEW');
 
@@ -1308,14 +1216,14 @@ export async function runPreflight(
     value: input.value,
     data: input.data,
     chainId: chainId ?? BigInt(expectedChainId),
-    // With a shared snapshot the preview is pinned to the SAME block as the
-    // state read. Otherwise it pins its own, reproducing R7.9.
+    // With a shared snapshot the preview is pinned to the same block as the
+    // state read; otherwise it pins its own block independently.
     ...(sharedSnapshot ? { block } : {}),
   });
 
   const outcome: SponsorProbeOutcome = preview.outcome;
 
-  // ── Normalize the sponsor answer ──────────────────────────────────
+  // Normalize the sponsor answer
 
   const finalSnapshot = buildSnapshot({
     reads,
@@ -1379,26 +1287,10 @@ export async function runPreflight(
       });
 
       /*
-       * ── R14.0 (C11/C12): THIS IS NOT AN APPROVAL ─────────────────────────
-       *
-       * The sponsor said yes. That is one real, verified fact. It is not the
-       * whole preflight:
-       *
-       *   - `sender` was supplied by the caller as an address. No signature was
-       *     seen, so the sender was never verified. A caller could name any
-       *     address and receive "the sponsor would pay for a call from it".
-       *   - Gas was never estimated against the target.
-       *   - The target call was never simulated, so a call that REVERTS at this
-       *     very block would still reach this branch.
-       *
-       * Emitting APPROVED here was the false-approval defect R14.0 exists to
-       * close. The honest outcome is INCONCLUSIVE with a reason code that says
-       * exactly what was established and what was not.
-       *
-       * `runUnifiedPreflight` is the pipeline that CAN reach APPROVED, because it
-       * verifies the signature, estimates gas, simulates the target, and reads
-       * the same sponsor preview — all bound to one pinned block and one set of
-       * bytes.
+       * The sponsor preview returned Approved, but this pipeline has not
+       * verified the sender signature, estimated gas, or simulated the target
+       * call. Report INCONCLUSIVE/`SPONSOR_READY_UNVERIFIED` rather than a
+       * false approval; only `runUnifiedPreflight` can reach APPROVED.
        */
       return finish({
         outcome: 'INCONCLUSIVE',
@@ -1441,7 +1333,7 @@ export async function runPreflight(
     });
   }
 
-  // ── No decision: transport or contract-level failure ─────────────
+  // No decision: transport or contract-level failure
 
   const code = reasonCodeForPreviewFailure(preview.failureKind);
   const message = 'message' in outcome ? outcome.message : 'Preview produced no decision';
@@ -1472,9 +1364,7 @@ export async function runPreflight(
   });
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Snapshot assembly
- * ──────────────────────────────────────────────────────────────────── */
+/* Snapshot assembly */
 
 /** Compute snapshot metadata from what was ACTUALLY recorded. */
 function buildSnapshot(params: {
@@ -1555,9 +1445,7 @@ function reasonCodeForTransportError(error: unknown): PreflightReasonCode {
   return 'RPC_UNAVAILABLE';
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Rendering (shared by the CLI, so output has exactly one source)
- * ──────────────────────────────────────────────────────────────────── */
+/* Rendering (shared by the CLI, so output has exactly one source) */
 
 /**
  * Render a result as human-readable text.

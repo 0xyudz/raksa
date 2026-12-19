@@ -2,18 +2,15 @@
  * RAKSA — Static Validation for Native Sponsored Transactions
  *
  * Pure, side-effect-free validation of the type 0x53 payload against the
- * constraints that can be decided from the input alone.
+ * constraints decidable from the input alone.
  *
  * Specification baseline:
  *   docs/phase-2c/PHASE_2C_2B_1_IMPLEMENTATION_SPECIFICATION.md (revision 2), Part 7.1
  *
- * ── SCOPE BOUNDARY (enforced by design) ─────────────────────────────
- * Every function in this module is a pure function of its arguments.
- * No function accepts a provider, RPC URL, network client, block context,
- * or account-state reader, and none performs I/O.
+ * Every function is a pure function of its arguments: no provider, RPC URL,
+ * network client, block context, or account-state reader, and no I/O.
  *
- * The following are CONTEXTUAL checks and are deliberately NOT implemented
- * here; they belong to later phases:
+ * Contextual checks deliberately NOT implemented here:
  *   - whether `chainId` equals the connected network's chain id
  *   - whether `nonce` is the sender's next available nonce
  *   - whether `maxFeePerGas` covers the block base fee
@@ -22,12 +19,10 @@
  *   - SponsorRegistry funding, water level, pending withdrawals, max_gasprice
  *   - whether the sender's balance covers `value`
  *
- * ── WHAT THIS MODULE DOES NOT CLAIM ─────────────────────────────────
- * Range checks on `r` and `s` do NOT establish signature authenticity.
- * A signature can satisfy every range and low-s constraint and still be
- * invalid for a given digest and account. Cryptographic verification
- * requires ECDSA recovery against the signing digest, which is out of scope
- * for this phase.
+ * Range checks on `r` and `s` do not establish signature authenticity. A
+ * signature can satisfy every range and low-s constraint and still be invalid
+ * for a given digest and account; cryptographic verification requires ECDSA
+ * recovery against the signing digest.
  */
 
 import type {
@@ -51,10 +46,6 @@ import {
   UINT64_MAX,
   UINT256_MAX,
 } from './protocol.js';
-
-/* ────────────────────────────────────────────────────────────────────
- * Result helpers
- * ──────────────────────────────────────────────────────────────────── */
 
 /** Build a `ValidationResult`; `valid` is true only when no error is present. */
 function toResult(errors: readonly ValidationError[]): ValidationResult {
@@ -81,10 +72,6 @@ function warn(
 ): ValidationError {
   return { code, field, message, severity: 'warning', actual };
 }
-
-/* ────────────────────────────────────────────────────────────────────
- * Hex and address primitives
- * ──────────────────────────────────────────────────────────────────── */
 
 const HEX_BODY = /^[0-9a-fA-F]*$/;
 const ADDRESS_BODY = /^[0-9a-fA-F]{40}$/;
@@ -155,10 +142,6 @@ export function parseCanonicalHexQuantity(value: unknown): bigint {
   return BigInt(value as string);
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Integer range validation
- * ──────────────────────────────────────────────────────────────────── */
-
 /**
  * Validate an unsigned integer field.
  *
@@ -197,10 +180,6 @@ function validateUint(
   }
   return [];
 }
-
-/* ────────────────────────────────────────────────────────────────────
- * Signature validation
- * ──────────────────────────────────────────────────────────────────── */
 
 /**
  * Validate a signature component (`r` or `s`) as a raw 32-byte value.
@@ -353,10 +332,6 @@ export function validateSenderSignature(signature: unknown): ValidationResult {
   return toResult(findings);
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Access list validation
- * ──────────────────────────────────────────────────────────────────── */
-
 /**
  * Validate an EIP-2930 access list.
  *
@@ -430,10 +405,6 @@ export function validateAccessList(accessList: unknown): ValidationResult {
   return toResult(findings);
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Payer data validation
- * ──────────────────────────────────────────────────────────────────── */
-
 /**
  * Validate the byte structure of `payer_data` (field 10).
  *
@@ -501,10 +472,6 @@ export function validatePayerData(payerData: unknown): ValidationResult {
 
   return toResult(findings);
 }
-
-/* ────────────────────────────────────────────────────────────────────
- * Unsigned payload validation (fields 0..10)
- * ──────────────────────────────────────────────────────────────────── */
 
 /** Validate fields 0..10 — the portion covered by `sender_digest`. */
 export function validateUnsigned(transaction: unknown): ValidationResult {
@@ -600,10 +567,6 @@ export function validateUnsigned(transaction: unknown): ValidationResult {
 
   return toResult(findings);
 }
-
-/* ────────────────────────────────────────────────────────────────────
- * Full transaction validation (fields 0..13)
- * ──────────────────────────────────────────────────────────────────── */
 
 /**
  * Validate a complete signed native sponsored transaction.

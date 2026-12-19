@@ -1,53 +1,10 @@
 /**
- * RAKSA Contract-Payer Path (R7.8)
+ * RAKSA contract-payer path.
  *
- * ─────────────────────────────────────────────────────────────────────────────
- * THE PROBLEM
- * ─────────────────────────────────────────────────────────────────────────────
- * `signing.ts` exposes only an EOA-payer path. `signAndAssemble` calls
- * `assertEoaPayerPath` / rejects `payerKind !== 'eoa'`, and
- * `computePayerAuthorization` insists on a 65-byte `r ‖ s ‖ yParity` blob that
- * must recover to the payer address.
- *
- * All three challenge sponsors — FaucetSponsor, ChallengeSponsor and
- * TargetedSponsor — are DEPLOYED CONTRACTS. A contract payer has no private key
- * and produces no such signature: the node authorizes it by calling
- * `willPay(PaymentContext)` on-chain. So the EOA path can never serve them.
- *
- * ─────────────────────────────────────────────────────────────────────────────
- * WHY THIS IS A MISSING MODULE, NOT A FROZEN-FILE DEFECT
- * ─────────────────────────────────────────────────────────────────────────────
- * The frozen protocol layer already supports contract payers:
- *
- *   protocol.ts  — `payerData`: "Opaque contract-specific data when the payer
- *                  has code." And `PaymentContext.payerData`: "passed through
- *                  unchanged; MAY be empty."
- *   validation.ts — `validatePayerData` explicitly does NOT error on non-65-byte
- *                  payerData: "This is legitimate for a contract payer and for
- *                  the empty case."
- *
- * The restriction lives in the *signing convenience wrapper*, not in the
- * protocol rules. The official kit confirms the intended behaviour: for a
- * contract payer "Only the sender signs the envelope; payer authorization runs
- * on-chain via ISponsor.willPay", with `payerData` usually `0x`.
- *
- * So this module implements the contract-payer path additively, reusing the
- * frozen primitives (`computeSenderSignature`, `recoverSender`,
- * `serializeNativeSponsoredTransaction`) unchanged.
- *
- * ─────────────────────────────────────────────────────────────────────────────
- * SECURITY POSTURE
- * ─────────────────────────────────────────────────────────────────────────────
- * This path does NOT weaken any check:
- *   - The sender still signs the full sender digest.
- *   - The sender signature is still verified by recovery against the signing
- *     account before a result is returned (fails closed).
- *   - The payer must be a valid, non-zero address.
- *   - A caller that says `payerHasCode: false` is REFUSED and directed to the
- *     EOA path — the two paths cannot be silently interchanged.
- *
- * Nothing here signs with a key it was not given, reads a key from the
- * environment, or performs any I/O.
+ * Contract sponsors have no private key and authorize payment on-chain via
+ * `willPay(PaymentContext)`. Only the sender signs; the sender signature is
+ * always verified by recovery before a result is returned. This path never
+ * signs with an unprovided key, reads a key from the environment, or performs I/O.
  */
 
 import type {
@@ -67,18 +24,9 @@ import {
   serializeNativeSponsoredTransaction,
 } from './native-sponsored-transaction/index.js';
 
-/*
- * R13.4: the SAME immutability walk R13.2/R13.3 use. Reused deliberately - the
- * brief forbids standing up a second implementation, and `immutability.ts` is a
- * leaf module (it imports nothing from the adapter), so this adds no cycle.
- * `guard-r13-3` test C-5 pins the single definition and enumerates importers;
- * R13.4 extends that list rather than duplicating the walk.
- */
+// Shared immutability walk. `immutability.ts` is a leaf module, so this adds no
+// import cycle.
 import { deepFreeze } from './pharos-0x53/immutability.js';
-
-/* ────────────────────────────────────────────────────────────────────
- * Errors
- * ──────────────────────────────────────────────────────────────────── */
 
 /** Raised when the contract-payer path is used for an EOA payer, or vice versa. */
 export class PayerKindMismatchError extends Error {
@@ -105,10 +53,6 @@ export class InvalidPayerError extends Error {
     this.name = 'InvalidPayerError';
   }
 }
-
-/* ────────────────────────────────────────────────────────────────────
- * Payer classification
- * ──────────────────────────────────────────────────────────────────── */
 
 /** Whether the gas payer is a deployed contract or an externally owned account. */
 export type PayerKind = 'contract' | 'eoa';
@@ -148,10 +92,6 @@ export function classifyPayerKind(code: string): PayerKind {
 
   return 'contract';
 }
-
-/* ────────────────────────────────────────────────────────────────────
- * Contract-payer signing
- * ──────────────────────────────────────────────────────────────────── */
 
 /** Parameters for {@link signContractPayerTransaction}. */
 export interface ContractPayerSignParameters {
@@ -231,14 +171,8 @@ export async function signContractPayerTransaction(
   //    covered by the payer digest and is signed by the sender below, so the
   //    sender binds it.
   //
-  //    R13.4: DETACH from the caller's object graph. A shallow spread would
-  //    leave `accessList` (and each `{ address, storageKeys }` entry, and each
-  //    `storageKeys` array) shared with the caller's input. Probe-confirmed
-  //    before this change: pushing to the caller's `accessList` AFTER signing
-  //    mutated `result.transaction.accessList`, so `result.serialized` no longer
-  //    re-encoded to `result.transaction` - a returned "verified" result could
-  //    be silently invalidated by an unrelated third party holding the input.
-  //    Copying first means the authoritative result owns its own graph.
+  //    Detach from the caller's object graph so the returned result owns its
+  //    own `accessList` entries and `storageKeys` arrays.
   const withPayerData: NativeSponsoredTransactionUnsigned = {
     ...detachTransaction(transaction),
     payerData,
@@ -266,23 +200,9 @@ export async function signContractPayerTransaction(
   // 7. Serialize via the frozen envelope module — no duplicated RLP.
   const serialized = serializeNativeSponsoredTransaction(signed);
 
-  /*
-   * 8. R13.4: seal the authoritative result BEFORE returning it.
-   *
-   * Probe-confirmed before this change: the outer object, the nested
-   * `transaction`, its `accessList` and each access-list entry were all
-   * writable, so a caller could rewrite `result.payer`, `result.sender`,
-   * `result.payerData` or even flip `result.verified` to `false` and then hand
-   * the object on as "verified". The freeze changes property ATTRIBUTES only -
-   * every value and the object identity are preserved, so canonical encoding is
-   * untouched and re-encoding the sealed transaction still yields `serialized`.
-   *
-   * FAIL CLOSED: a result this build cannot protect is NOT returned as
-   * verified. `verified: true` is the claim; handing back a mutable object
-   * would make that claim unenforceable, so the throw is surfaced instead of a
-   * half-sealed success. No new result variant is introduced, so every existing
-   * consumer and discriminant keeps working unchanged.
-   */
+  // 8. Seal the result before returning it. Freezing changes property attributes
+  //    only, preserving values and object identity. A result that cannot be
+  //    sealed is not returned as verified (fail closed).
   const result: ContractPayerSignedResult = {
     transaction: signed,
     serialized,
@@ -301,14 +221,9 @@ export async function signContractPayerTransaction(
 /**
  * Detach a transaction struct from the caller's object graph.
  *
- * `NativeSponsoredTransaction` contains exactly one nested mutable structure -
- * `accessList`, an array of `{ address, storageKeys }` where `storageKeys` is
- * itself an array. Everything else is a string or `bigint` (viem's `RawBytes`,
- * `Hex`, `Address` and `Digest32` are all string types), so this two-level copy
- * is total for the type rather than a best-effort clone.
- *
- * Only values are copied; nothing is reinterpreted, re-encoded or dropped, so
- * canonical encoding of the detached struct is byte-identical to the input.
+ * Copies the nested mutable structures (`accessList` entries and their
+ * `storageKeys` arrays) without changing any value, so canonical encoding is
+ * byte-identical to the input.
  */
 function detachTransaction(
   transaction: NativeSponsoredTransactionUnsigned,
@@ -326,10 +241,6 @@ function detachTransaction(
 function normalizeAddress(address: string): EthAddress {
   return (address.startsWith('0x') ? address : `0x${address}`).toLowerCase() as EthAddress;
 }
-
-/* ────────────────────────────────────────────────────────────────────
- * PaymentContext construction (for preview / future on-chain use)
- * ──────────────────────────────────────────────────────────────────── */
 
 /** The 8-field PaymentContext, as a plain object ready for ABI encoding. */
 export interface PaymentContextShape {
@@ -378,19 +289,8 @@ export function buildPaymentContext(
     );
   }
 
-  /*
-   * R13.4: the context is built from fresh containers (a new `calls` array and a
-   * new call object), and every remaining leaf is a `bigint` or a viem string
-   * type, so it shares no mutable structure with the transaction. That means no
-   * copy is needed here - but the returned context was still writable in place
-   * (probe-confirmed: `ctx.sender`, `ctx.chainId`, `ctx.calls[0].to` and
-   * `ctx.calls[0].data` could all be rewritten, and `ctx.calls.push(...)`
-   * succeeded), so it is sealed before return.
-   *
-   * `sender` is the RECOVERED sender supplied by the caller, which is why this
-   * seal matters: a consumer must not be able to repoint an already-built
-   * payment context at a different sender.
-   */
+  // Fresh containers share no mutable structure with the transaction. Seal the
+  // context before return so a consumer cannot repoint the recovered sender.
   const context: PaymentContextShape = {
     chainId: transaction.chainId,
     sender: recoveredSender,

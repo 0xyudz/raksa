@@ -2,67 +2,36 @@
  * RAKSA — Canonical RLP Primitives
  *
  * Generic, deterministic, synchronous RLP encoding primitives for the Pharos
- * sponsored transaction (type 0x53) envelope.
+ * sponsored transaction (type 0x53) envelope. Encodes byte strings
+ * (`encodeBytes`), unsigned integers (`encodeInteger` / `toMinimalBytes`), and
+ * lists of already-encoded items (`encodeList`). It knows nothing about
+ * Pharos, RPC, transactions, or signatures.
  *
  * Specification baseline:
  *   docs/phase-2c/PHASE_2C_2B_1_IMPLEMENTATION_SPECIFICATION.md (revision 2), Part 4
  *   docs/phase-2c/PHASE_2C_2B_0_PROTOCOL_SPECIFICATION.md (revision 2), §4.3
  *
- * ── SCOPE ───────────────────────────────────────────────────────────
- * This module knows nothing about Pharos, RPC, transactions, signatures, or
- * the 14-field envelope. It encodes three things and nothing else:
+ * Why viem's `toRlp` is not sufficient on its own:
+ *   1. Hex is treated as a byte string, never an integer: `toRlp('0x00')`
+ *      emits the raw byte `0x00`, not integer zero. `encodeInteger` converts
+ *      the bigint to minimal big-endian bytes first.
+ *   2. Odd-length hex is silently left-padded. `encodeBytes` rejects it.
+ *   3. Lists are re-encoded as byte strings: `toRlp(['0x80'])` gives
+ *      `0xc28180` (double encoding). `encodeList` performs its own list framing.
  *
- *   - byte strings      `encodeBytes`
- *   - unsigned integers `encodeInteger` / `toMinimalBytes`
- *   - lists of already-encoded items `encodeList`
- *
- * The 14-field transaction envelope belongs to Phase 2C.2B.1.3.
- *
- * ── WHY viem IS NOT SUFFICIENT ON ITS OWN ───────────────────────────
- * The installed `viem@2.58.10` `toRlp` is a correct *byte-string* encoder, but
- * it has three properties that make it unsafe as a drop-in for this protocol.
- * Each was verified empirically against the installed package:
- *
- * 1. HEX IS A BYTE STRING, NEVER AN INTEGER.
- *      toRlp('0x')   === '0x80'   (empty string — correct for integer zero)
- *      toRlp('0x00') === '0x00'   (one raw byte — NOT integer zero)
- *    Passing `0x00` for integer zero yields a 1-byte protocol violation that
- *    still looks like valid hex. Therefore `encodeInteger` MUST convert the
- *    bigint to minimal big-endian bytes first. That conversion lives here.
- *
- * 2. ODD-LENGTH HEX IS SILENTLY LEFT-PADDED.
- *      toRlp('0x1')   === '0x01'
- *      toRlp('0xabc') === '0x820abc'
- *    Silent coercion hides caller bugs, so `encodeBytes` rejects odd-length
- *    input instead of inheriting the behaviour.
- *
- * 3. LISTS ARE RE-ENCODED AS BYTE STRINGS.
- *      toRlp(['0x80']) === '0xc28180'   (0x80 treated as a *value*, not RLP)
- *    A list of already-encoded RLP items cannot be passed to `toRlp` without
- *    double encoding. `encodeList` therefore performs its own list framing,
- *    which is the only correct way to compose encoded items.
- *
- * Byte-string framing is delegated to viem; list framing is implemented here
- * and cross-checked against viem in the test suite.
- *
- * ── COMPOSITION CONTRACT (read this before calling encodeList) ───────
- * `encodeList` takes items that are ALREADY RLP-ENCODED. It concatenates
- * their bodies and prepends one list header. It does NOT encode values.
+ * Composition contract: `encodeList` takes ALREADY RLP-ENCODED items, concatenates
+ * their bodies, and prepends one list header. It does not encode values.
  *
  *   encodeList([encodeInteger(0n)])              -> '0xc180'   (correct)
  *   encodeList([encodeBytes('0x00')])            -> '0xc100'   (correct)
  *   toRlp(['0x80'])                              -> '0xc28180' (WRONG)
  *
- * Feed `encodeList` the output of `encodeInteger` / `encodeBytes` /
- * `encodeList` — never raw values.
+ * Feed `encodeList` the output of `encodeInteger` / `encodeBytes` / `encodeList`
+ * — never raw values.
  */
 
 import type { RawBytes, RlpEncodedBytes } from '../protocol.js';
 import { toRlp } from 'viem';
-
-/* ────────────────────────────────────────────────────────────────────
- * Errors
- * ──────────────────────────────────────────────────────────────────── */
 
 /**
  * Raised when a value cannot be canonically RLP-encoded.
@@ -81,10 +50,6 @@ export class RlpEncodingError extends Error {
     this.name = 'RlpEncodingError';
   }
 }
-
-/* ────────────────────────────────────────────────────────────────────
- * Constants
- * ──────────────────────────────────────────────────────────────────── */
 
 /** Short-form payload ceiling. Payloads up to this length use a 1-byte header. */
 const SHORT_LENGTH_MAX = 55;
@@ -111,10 +76,6 @@ const LIST_LONG_OFFSET = 0xf7;
 const MAX_PAYLOAD_BYTES = 0xffffffff;
 
 const HEX_BODY = /^[0-9a-fA-F]*$/;
-
-/* ────────────────────────────────────────────────────────────────────
- * Internal helpers
- * ──────────────────────────────────────────────────────────────────── */
 
 /**
  * Render a payload length as minimal, even-length big-endian hex.
@@ -165,10 +126,6 @@ function assertByteString(value: unknown, operation: string): asserts value is R
     );
   }
 }
-
-/* ────────────────────────────────────────────────────────────────────
- * Integer encoding
- * ──────────────────────────────────────────────────────────────────── */
 
 /**
  * Convert an unsigned integer to its minimal big-endian byte representation.
@@ -225,10 +182,6 @@ export function encodeInteger(value: bigint): RlpEncodedBytes {
   return encodeBytes(minimal);
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Byte-string encoding
- * ──────────────────────────────────────────────────────────────────── */
-
 /**
  * RLP-encode a byte string.
  *
@@ -248,10 +201,6 @@ export function encodeBytes(value: RawBytes): RlpEncodedBytes {
   assertByteString(value, 'encodeBytes');
   return toRlp(value) as RlpEncodedBytes;
 }
-
-/* ────────────────────────────────────────────────────────────────────
- * List encoding
- * ──────────────────────────────────────────────────────────────────── */
 
 /**
  * RLP-encode a list of ALREADY-ENCODED items.
@@ -333,14 +282,9 @@ function encodeListHeader(payloadLength: number): RlpEncodedBytes {
   return `0x${headerByte.toString(16)}${lengthHex.slice(2)}` as RlpEncodedBytes;
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Reference constants (exported for tests and later phases)
- * ──────────────────────────────────────────────────────────────────── */
-
 /**
- * The four RLP header ranges, exported so the envelope phase and the test
- * suite can assert against the same constants rather than duplicating magic
- * numbers.
+ * The four RLP header ranges, exported so callers and tests can assert against
+ * the same constants rather than duplicating magic numbers.
  */
 export const RLP_PREFIX = {
   /** `0x00`–`0x7f`: a single byte below 0x80 is its own encoding. */

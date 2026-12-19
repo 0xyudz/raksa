@@ -9,26 +9,24 @@
  * Protocol source:
  *   https://github.com/PharosNetwork/pharos-proposal/blob/main/proposals/sponsored_transaction.md
  *
- * SCOPE — Phase 2C.2B.1.1
- *   This module contains declarations only. It performs no encoding, no
- *   validation, no signing, and no network I/O.
+ * Declarations and constants only: no encoding, validation, signing, or I/O.
  *
- * DELIBERATELY SEPARATE FROM PHASE 2A TYPES
+ * TYPE COLLISION NOTICE
  *   The Phase 2A `PaymentContext` / `SponsoredTransaction` types in
- *   `src/types.ts` describe a different (and incorrect) protocol shape:
- *   a single `gasPrice`, `v: number`, and no `accessList` / `payerData`.
- *   They are NOT reused here. Import from this module for type 0x53 work.
+ *   `src/types.ts` describe a different protocol shape (single `gasPrice`,
+ *   `v: number`, no `accessList` / `payerData`) and are not reused here.
+ *   Import from this module for type 0x53 work.
  */
 
 import type { Address, Hex } from 'viem';
 
-/* ────────────────────────────────────────────────────────────────────
+/*
  * Semantic value types
  *
- * These are structurally `Hex`, but naming them prevents the classic bug of
- * passing an address where raw bytes are expected (or vice versa). They are
- * aliases, not branded types, to stay compatible with viem.
- * ──────────────────────────────────────────────────────────────────── */
+ * These are structurally `Hex`, but naming them prevents passing an address
+ * where raw bytes are expected (or vice versa). They are aliases, not branded
+ * types, to stay compatible with viem.
+ */
 
 /** 20-byte account address, `0x`-prefixed, exactly 40 hex digits. */
 export type EthAddress = Address;
@@ -36,7 +34,7 @@ export type EthAddress = Address;
 /** Arbitrary-length raw bytes, `0x`-prefixed, even number of hex digits. */
 export type RawBytes = Hex;
 
-/** RLP-encoded bytes, as produced by the envelope serializer (Phase 2C.2B.1.3). */
+/** RLP-encoded bytes, as produced by the envelope serializer. */
 export type RlpEncodedBytes = Hex;
 
 /** A keccak256 digest, exactly 32 bytes. */
@@ -50,9 +48,7 @@ export type Digest32 = Hex;
  */
 export type YParity = 0 | 1;
 
-/* ────────────────────────────────────────────────────────────────────
- * Protocol constants
- * ──────────────────────────────────────────────────────────────────── */
+/* Protocol constants */
 
 /** EIP-2718 transaction type byte for Pharos sponsored transactions. */
 export const TX_TYPE = 0x53 as const;
@@ -87,9 +83,7 @@ export const STORAGE_KEY_BYTE_LENGTH = 32;
 /** Exact byte length of an EOA payer signature carried in `payerData`. */
 export const EOA_PAYER_DATA_BYTE_LENGTH = 65;
 
-/* ────────────────────────────────────────────────────────────────────
- * EIP-2930 access list
- * ──────────────────────────────────────────────────────────────────── */
+/* EIP-2930 access list */
 
 /** One `access_list` entry: an address plus the storage slots touched. */
 export interface AccessListItem {
@@ -97,13 +91,12 @@ export interface AccessListItem {
   readonly storageKeys: readonly RawBytes[];
 }
 
-/* ────────────────────────────────────────────────────────────────────
+/*
  * Transaction envelope (14 fields, indices 0..13)
  *
- * The payload is `TX_TYPE ‖ rlp([field_0 … field_13])`. The split below
- * mirrors the signature boundary: fields 0..10 are signed by the sender,
- * fields 11..13 ARE the sender signature.
- * ──────────────────────────────────────────────────────────────────── */
+ * The payload is `TX_TYPE ‖ rlp([field_0 … field_13])`. Fields 0..10 are
+ * signed by the sender; fields 11..13 are the sender signature.
+ */
 
 /**
  * Fields 0..10 — the unsigned portion of the payload.
@@ -165,16 +158,14 @@ export interface NativeSponsoredTransaction
   readonly senderSignature: SenderSignature;
 }
 
-/* ────────────────────────────────────────────────────────────────────
+/*
  * PaymentContext — Solidity ABI domain (NOT RLP)
  *
  * Passed to `ISponsor.willPay(PaymentContext)` (selector 0x1e0cf379) for a
  * payer that has account code. Exactly eight top-level fields, in this order.
- *
- * ENCODING: Solidity ABI calldata. This struct is never RLP-encoded and never
- * placed in the transaction payload. ABI encoding is Phase 2C.2B.1.2 scope;
- * this phase only declares the shape.
- * ──────────────────────────────────────────────────────────────────── */
+ * Encoded as Solidity ABI calldata; this struct is never RLP-encoded and never
+ * placed in the transaction payload.
+ */
 
 /** One element of `PaymentContext.calls`. The protocol requires exactly one. */
 export interface SponsoredCall {
@@ -206,9 +197,7 @@ export interface PaymentContext {
   readonly payerData: RawBytes;
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Serialization I/O (populated by Phase 2C.2B.1.3)
- * ──────────────────────────────────────────────────────────────────── */
+/* Serialization I/O */
 
 /** Input to envelope serialization. */
 export interface SerializationInput {
@@ -225,9 +214,7 @@ export interface SerializationOutput {
   readonly byteLength: number;
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Validation result types
- * ──────────────────────────────────────────────────────────────────── */
+/* Validation result types */
 
 /**
  * Error severity.
@@ -263,9 +250,7 @@ export interface ValidationResult {
   readonly errors: readonly ValidationError[];
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Serialization error
- * ──────────────────────────────────────────────────────────────────── */
+/* Serialization error */
 
 /** Raised when serialization cannot proceed. Carries no secret material. */
 export class SerializationError extends Error {

@@ -1,13 +1,10 @@
 ﻿/**
- * RAKSA Guard â€” Preflight Validation
- * 
- * Validates sponsored transactions against protocol requirements,
- * sponsor policies, and known restrictions before submission.
- * 
- * Clearly classifies each validation as:
- * - PROTOCOL: Network/transaction format validation
- * - POLICY: Sponsor policy compliance
- * - ADVISORY: Recommendations, not enforced
+ * Preflight validation: protocol checks, policy rule evaluation, and the
+ * policy-result authorization helpers.
+ *
+ * Rule results are tri-state (PASS / FAIL / INDETERMINATE). A rule that cannot
+ * be evaluated is INDETERMINATE, never PASS; a malformed bound or malformed
+ * rule configuration is never treated as satisfied.
  */
 
 import type { Address, Hex } from 'viem';
@@ -21,36 +18,23 @@ import type {
   RuleValidationResult,
 } from './types.js';
 import { PHAROS_ATLANTIC_CONFIG } from './network.js';
-/*
- * R12.3e (H-1): the protocol's own integer ranges, imported rather than
- * redefined. `protocol.ts` is a leaf module (its only import is a type-only
- * `viem` import), so this creates no cycle, and it keeps a single definition of
- * "the supported integer range" instead of a second one that could drift.
- */
+/* Shared protocol integer ranges from the leaf protocol module. */
 import { UINT256_MAX, UINT64_MAX } from './application/native-sponsored-transaction/protocol.js';
 
-/**
- * Protocol Validation Error
- */
+/** A protocol validation failure. */
 export interface ProtocolValidationError {
   code: string;
   message: string;
   field: string;
 }
 
-/**
- * Protocol Validation Result
- */
+/** Protocol validation outcome. */
 export interface ProtocolValidationResult {
   passed: boolean;
   errors: ProtocolValidationError[];
 }
 
-/**
- * Validate transaction against protocol requirements
- * 
- * This checks network protocol constraints only, not policies.
- */
+/** Validate network protocol constraints (not policies). */
 export function validateProtocol(
   tx: Partial<SponsoredTransaction>,
   options?: {
@@ -148,10 +132,9 @@ export function validateProtocol(
     }
   }
 
-  // Sender validation (inferred from signature, but we can't check here)
-  // This would be done during signature verification
+  // Note: sender recovery requires the signed payload and is not checked here.
 
-  // To address validation (optional for contract creation)
+  // Optional to address (absent for contract creation).
   if (tx.to !== undefined) {
     try {
       getAddress(tx.to);
@@ -170,11 +153,7 @@ export function validateProtocol(
   };
 }
 
-/**
- * Extract function selector from call data
- * 
- * First 4 bytes of callData is the function selector
- */
+/** Extract the 4-byte function selector (first 4 bytes of calldata). */
 export function extractFunctionSelector(callData: Hex): Hex | null {
   if (!callData || callData === '0x') {
     return null; // No data, likely ETH transfer or contract creation
@@ -187,9 +166,7 @@ export function extractFunctionSelector(callData: Hex): Hex | null {
   return callData.slice(0, 10) as Hex;
 }
 
-/**
- * Extract target address from transaction
- */
+/** Extract the checksummed target address, or `null`. */
 export function extractTarget(tx: Partial<SponsoredTransaction>): Address | null {
   if (tx.to) {
     try {
@@ -202,23 +179,11 @@ export function extractTarget(tx: Partial<SponsoredTransaction>): Address | null
 }
 
 /**
- * R10: an OPTIONAL, explicitly-verified sender identity.
- *
- * This is the only way a `SENDER_ALLOWLIST` rule can be evaluated. It exists
- * so a caller that HAS performed signature recovery over the signed payload
- * can pass the recovered address in, rather than having the rule silently pass.
- *
- * Trust boundary — the caller must guarantee all of:
- *   1. The value came from ECDSA recovery over the transaction's signed digest
- *      (e.g. `recoverSender` in `native-sponsored-transaction/recovery.ts`).
- *   2. It did NOT come from `request.sender`, `tx.sender`,
- *      `PaymentContext.sender`, a header, or any other caller-supplied field.
- *
- * `validatePolicy` cannot verify this claim. It therefore treats the value as
- * UNTRUSTED-BY-DEFAULT in the sense that it is never inferred: if the caller
- * does not supply it, the rule is INDETERMINATE. Supplying it is an explicit
- * assertion of verification, which is why it is a separate parameter and not a
- * field on the transaction.
+ * Optional verified sender identity, recovered by the caller from the
+ * transaction's signed digest (e.g. `recoverSender`). Never sourced from
+ * `request.sender`, `tx.sender`, `PaymentContext.sender`, headers, or other
+ * caller-supplied fields. It is the only input that lets SENDER_ALLOWLIST
+ * evaluate; without it the rule is INDETERMINATE.
  */
 export interface PolicyEvaluationOptions {
   /** Address recovered from the sender signature. Never a caller-supplied field. */
@@ -228,42 +193,14 @@ export interface PolicyEvaluationOptions {
 /** Strict 20-byte hex address shape. */
 const VERIFIED_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 
-/* ════════════════════════════════════════════════════════════════════════
- * R12.3e (H-1): numeric-bound validation
+/*
+ * Numeric-bound validation.
  *
- * ── THE DEFECT THIS CLOSES ──────────────────────────────────────────────
- * `GAS_LIMIT` and `VALUE_LIMIT` compared the transaction field directly
- * against the rule's bound:
- *
- *     status = tx.gasLimit > rule.maxGasLimit ? 'FAIL' : 'PASS';
- *
- * JavaScript's relational operators do not require their operands to be
- * numbers, and they do not throw. Every non-numeric right-hand side is simply
- * `false`, so the ternary selected `'PASS'`:
- *
- *     5000000n > undefined        -> false -> PASS
- *     5000000n > NaN              -> false -> PASS
- *     5000000n > Infinity         -> false -> PASS
- *     5000000n > 'not-a-number'   -> false -> PASS
- *
- * A rule whose ceiling could not be read therefore reported that the ceiling
- * was respected. That is the same class of defect R10 fixed for
- * `INDETERMINATE` and R11 fixed for `isMandatory`: an absence of information
- * being read as a satisfied check.
- *
- * ── THE RULE ────────────────────────────────────────────────────────────
- * A bound is usable ONLY when it is a `bigint` in `[0, max]`. Everything else
- * is INDETERMINATE — never PASS, never FAIL. Reporting FAIL would be equally
- * wrong: a malformed policy has not been violated, it has not been evaluated,
- * and the two must stay distinguishable for reporting and for `conclusive`.
- *
- * Strings and `number` are deliberately NOT coerced. `Number('300000')` would
- * succeed and `Number('')` would yield `0`, so accepting strings would make the
- * bound depend on JavaScript coercion rules rather than on the policy author's
- * intent. `number` is refused because it cannot represent the full uint64 range
- * exactly; silently narrowing a `number` into a `bigint` is the same class of
- * lossy projection the R12.3b adapter refuses with `INTEGER_NOT_SAFE`.
- * ════════════════════════════════════════════════════════════════════════ */
+ * A bound is usable only when it is a bigint or exactly representable safe
+ * integer in [0, max]. Missing, null, negative, non-integer, unsafe, and
+ * out-of-range values are INDETERMINATE — never PASS or FAIL. Strings and
+ * non-integer numbers are refused rather than coerced.
+ */
 
 /** Why a numeric bound was refused. Stable codes for diagnostics and tests. */
 export type PolicyBoundRejection =
@@ -291,40 +228,15 @@ export interface PolicyBoundCheck {
 }
 
 /**
- * Validate a rule's numeric ceiling.
+ * Validate a rule's numeric ceiling without throwing.
  *
- * @param value   the raw runtime value taken off the rule object.
- * @param field   the rule's field name, for the diagnostic message.
- * @param max     the protocol maximum for the compared transaction field.
+ * JSON-decoded policies carry bounds as `number`, so safe integers are
+ * accepted and normalized to bigint; fractions, NaN, Infinity, and unsafe
+ * integers are refused. Strings and other types are never coerced.
  *
- * ── WHY `number` IS ACCEPTED, BUT ONLY EXACTLY ─────────────────────────
- * `PolicySet` declares `maxGasLimit: bigint` / `maxValue: bigint`, but a policy
- * set can also arrive as JSON: `preflight/cli.ts` does
- *
- *     policy = JSON.parse(raw) as PolicySet;
- *
- * with no reviver, so a bound read from a `--policy` file is a `number` at
- * runtime. Refusing every `number` would therefore reject a legitimate,
- * shipped configuration path — an over-correction that trades a fail-open for a
- * false rejection. The bound is instead accepted only when the conversion is
- * provably lossless:
- *
- *   - `Number.isInteger` excludes `NaN`, `±Infinity` and fractions, all of
- *     which would otherwise silently round to some other ceiling;
- *   - `Number.isSafeInteger` excludes magnitudes where adjacent integers are
- *     no longer distinguishable, so `Number` could not have represented the
- *     author's intended ceiling.
- *
- * Both conditions are properties of the value itself, not of the field, so
- * nothing is coerced on the strength of where the value came from. A `number`
- * that fails either test is rejected outright rather than rounded.
- *
- * Strings are still NOT accepted. `Number('')` is `0` and `Number('300000')` is
- * `300000`, so accepting strings would make the ceiling depend on JavaScript
- * coercion rules rather than on the policy author's intent.
- *
- * Totality: this function never throws, including for hostile inputs such as an
- * object with throwing `valueOf`/`toString`.
+ * @param value raw runtime value taken off the rule object
+ * @param field rule field name for diagnostics
+ * @param max   protocol maximum for the compared transaction field
  */
 export function checkPolicyBound(
   value: unknown,
@@ -344,10 +256,7 @@ export function checkPolicyBound(
   if (typeof value === 'bigint') {
     normalized = value;
   } else if (typeof value === 'number') {
-    /*
-     * `typeof NaN` and `typeof Infinity` are both `'number'`, so they reach
-     * this branch. `Number.isInteger` rejects both, together with fractions.
-     */
+    // NaN and Infinity are typeof 'number' and fail isInteger.
     if (!Number.isInteger(value)) {
       return {
         ok: false,
@@ -366,10 +275,6 @@ export function checkPolicyBound(
     }
     normalized = BigInt(value);
   } else {
-    /*
-     * Strings, booleans, objects and functions are all refused. Naming the
-     * actual runtime type makes the diagnostic actionable.
-     */
     return {
       ok: false,
       code: 'BOUND_NOT_BIGINT',
@@ -392,19 +297,7 @@ export function checkPolicyBound(
   return { ok: true, normalized };
 }
 
-/**
- * Validate the transaction-side numeric field before comparing it.
- *
- * R12.3e: the comparison has two operands and the pre-fix code validated
- * neither. `tx.gasLimit = 'abc'` produced `'abc' > 10000000n` -> `false` ->
- * PASS. The transaction side must therefore be checked with the same rigour as
- * the policy side, otherwise a malformed transaction still obtains approval.
- *
- * This delegates to `checkPolicyBound` so the two operands cannot drift apart:
- * one definition of "a usable integer" governs both sides of the comparison.
- * The only difference is the diagnostic wording for a missing field, which
- * says "no gasLimit on the transaction" rather than "gasLimit is missing".
- */
+/** Validate the transaction-side numeric field with the same rules. */
 function checkTxNumeric(
   value: unknown,
   field: string,
@@ -419,22 +312,12 @@ function checkTxNumeric(
   };
 }
 
-/* ════════════════════════════════════════════════════════════════════════
- * R12.3e (H-1, brief §2.6): rule-level structural validation
+/*
+ * Rule-level configuration validation.
  *
- * A standalone predicate so a *configuration* validator can reject a malformed
- * rule before evaluation, and so the same rule can be asserted by test without
- * going through `validatePolicy`. It is not a second policy engine: it answers
- * only "is this rule's configuration well-formed?" and never looks at a
- * transaction.
- *
- * Unknown rule types are reported as well-formed here and INDETERMINATE by the
- * evaluator. That split is deliberate: "we do not know this rule type" is a
- * forward-compatibility concern, whereas "this rule's bound is unreadable" is a
- * configuration defect. Conflating them would let a future rule type be
- * rejected as malformed.
- * ════════════════════════════════════════════════════════════════════════ */
-
+ * Unknown rule types are configuration-valid here and resolved by evaluation;
+ * malformed numeric bounds are configuration defects.
+ */
 export interface RuleConfigurationCheck {
   readonly ok: boolean;
   readonly ruleId?: string;
@@ -449,8 +332,8 @@ function isNonEmptyString(value: unknown): value is string {
 }
 
 /**
- * Validate one rule's configuration. Total: never throws, even for `null`,
- * a Proxy, or an object with throwing getters.
+ * Validate one rule's configuration. Never throws, even for `null`, a Proxy,
+ * or an object with throwing getters.
  */
 export function checkRuleConfiguration(rule: unknown): RuleConfigurationCheck {
   try {
@@ -493,16 +376,12 @@ export function checkRuleConfiguration(rule: unknown): RuleConfigurationCheck {
 }
 
 /**
- * Validate transaction against policy set
+ * Validate transaction against a policy set.
  *
- * This checks sponsor-defined policies.
- * Returns which checks PASSED and which FAILED.
- * Does NOT throw on failure - caller must interpret results.
- *
- * R10 (security): every rule now yields a tri-state `status`. A rule that
- * cannot be evaluated is INDETERMINATE, never PASS. `passed` is the boolean
- * projection (`status === 'PASS'`) and `conclusive` reports whether every
- * mandatory rule produced an answer.
+ * Every rule yields a tri-state `status`; a rule that cannot be evaluated is
+ * INDETERMINATE, never PASS. `passed` is true only when every mandatory rule
+ * produced an answer and no blocking violation exists (plus at least one PASS
+ * in ANY mode).
  */
 export function validatePolicy(
   tx: Partial<SponsoredTransaction>,
@@ -515,31 +394,18 @@ export function validatePolicy(
 
   for (const rule of policySet.rules) {
     const ruleId = rule.id;
-    // Default is FAIL-safe: a rule starts unevaluated, and only an explicit
-    // PASS promotes it. R9 initialised this to `true`, which is what made an
-    // un-evaluated rule indistinguishable from a satisfied one.
+    // Default fail-closed: a rule starts unevaluated; only an explicit PASS
+    // promotes it.
     let status: RuleEvaluationStatus = 'INDETERMINATE';
     let message = `Rule ${ruleId} was not evaluated`;
 
     switch (rule.type) {
       case 'SENDER_ALLOWLIST': {
         /*
-         * R10 SECURITY FIX (was: fail-open).
-         *
-         * The sender is NOT a transaction field. It is recovered from the
-         * sender's ECDSA signature over `sender_digest`, which preflight does
-         * not perform and must not perform. `extractSenderFromTx` therefore
-         * returns null, and this rule CANNOT be evaluated.
-         *
-         * R9 left `passed` at its initial `true` in this branch, so a mandatory
-         * sender allowlist reported "Rule passed" for a sender it never saw.
-         * The correct answer is INDETERMINATE.
-         *
-         * A caller-supplied sender is NOT acceptable here: `request.sender`,
-         * `tx.sender` and `PaymentContext.sender` are attacker-controlled, and
-         * the sponsor contract itself refuses them (`ctx.sender != msg.sender`).
-         * The ONLY accepted source is `options.verifiedSender`, which the caller
-         * asserts was obtained by signature recovery.
+         * The sender is not a transaction field; it is recovered from the
+         * sender's signature over `sender_digest`, which preflight does not
+         * perform. Only `options.verifiedSender` is accepted as proof of
+         * identity; a caller-supplied sender is not.
          */
         const recovered = options.verifiedSender;
 
@@ -630,13 +496,8 @@ export function validatePolicy(
 
       case 'GAS_LIMIT': {
         /*
-         * R12.3e (H-1): BOTH operands are validated before the comparison.
-         *
-         * Pre-fix, `tx.gasLimit > rule.maxGasLimit` was evaluated with no type
-         * check on either side. A missing, `null`, `NaN`, `Infinity`,
-         * non-numeric-string or out-of-range bound made the comparison `false`
-         * and the rule reported PASS. A malformed *transaction* field did the
-         * same. Neither is an evaluation, so neither may be a PASS or a FAIL.
+         * Both operands are validated before comparison so a missing or
+         * malformed value cannot produce a false PASS.
          */
         const txCheck = checkTxNumeric(tx.gasLimit, 'gasLimit', UINT64_MAX);
         if (!txCheck.ok) {
@@ -666,7 +527,7 @@ export function validatePolicy(
       }
 
       case 'VALUE_LIMIT': {
-        // R12.3e (H-1): same two-sided validation as `GAS_LIMIT` above.
+        // Same two-sided validation as GAS_LIMIT.
         const txCheck = checkTxNumeric(tx.value, 'value', UINT256_MAX);
         if (!txCheck.ok) {
           status = 'INDETERMINATE';
@@ -695,15 +556,14 @@ export function validatePolicy(
       }
 
       case 'QUOTA': {
-        // Quota validation requires state tracking - advisory only at preflight
+        // Quota validation needs transaction history; advisory at preflight.
         status = 'INDETERMINATE';
         message = `Rule ${ruleId} cannot be evaluated at preflight: quota validation requires transaction history (advisory).`;
         break;
       }
 
       case 'AUTHORIZATION': {
-        // Authorization validation requires signature verification
-        // Can't verify here without actual signature
+        // Requires signature verification, which is skipped at preflight.
         status = 'INDETERMINATE';
         message = `Rule ${ruleId} cannot be evaluated at preflight: authorization validation requires signature verification (skipped at preflight).`;
         break;
@@ -718,24 +578,9 @@ export function validatePolicy(
     }
 
     /*
-     * R12.3e (H-1, brief §2.6): RULE-LEVEL CONFIGURATION GATE.
-     *
-     * This runs AFTER the per-type switch, as a backstop that no individual
-     * branch can forget. Its purpose is to make one specific guarantee
-     * unconditional: a rule whose own configuration is malformed must never
-     * report PASS, whichever branch produced the verdict and whichever
-     * construction path built the rule.
-     *
-     * `GAS_LIMIT` and `VALUE_LIMIT` already validate their bound inside their
-     * own branch (so the diagnostic names the offending field precisely). This
-     * gate is the defence-in-depth layer required by §2.6 and §2.7: if a future
-     * rule type gains a numeric bound, or a branch is refactored and loses its
-     * check, a malformed configuration still cannot become an approval.
-     *
-     * Only a PASS is demoted. A FAIL stays a FAIL (the rule was evaluated and
-     * the transaction violated it) and an INDETERMINATE stays INDETERMINATE.
-     * Demoting a FAIL would understate a real violation; the invariant we need
-     * is narrower and stronger: *no malformed rule is ever a pass*.
+     * Backstop: a rule with malformed configuration must never report PASS.
+     * Only PASS is demoted; FAIL stays FAIL and INDETERMINATE stays
+     * INDETERMINATE.
      */
     if (status === 'PASS') {
       const configCheck = checkRuleConfiguration(rule);
@@ -760,12 +605,8 @@ export function validatePolicy(
     ruleResults.push(result);
 
     if (status === 'FAIL') {
-      /*
-       * R11 (WS-B): same fail-closed mandatoriness rule as `mandatoryIndeterminate`
-       * below. Only a literal `isMandatory: false` makes a violation advisory; an
-       * absent or ambiguous flag is treated as mandatory so a malformed policy
-       * cannot downgrade a real violation into a warning.
-       */
+      // Only an explicit `isMandatory: false` marks a violation advisory.
+
       if (rule.isMandatory !== false) {
         blockingViolations.push(result);
       } else {
@@ -777,106 +618,25 @@ export function validatePolicy(
   const indeterminate = ruleResults.filter(r => r.status === 'INDETERMINATE');
 
   /*
-   * R11 (WS-B): FAIL-CLOSED MANDATORINESS.
-   *
-   * R10 classified an indeterminate rule as "mandatory" only when its
-   * definition carried a literal `isMandatory === true`:
-   *
-   *     return definition?.isMandatory === true;
-   *
-   * That is a fail-open for a rule whose `isMandatory` field is ABSENT — which
-   * is reachable whenever a policy set is hand-built or partially deserialized
-   * from JSON, because `undefined === true` is false. Such a rule was reported
-   * as INDETERMINATE yet excluded from `mandatoryIndeterminate`, so
-   * `conclusive` became `true` and the whole set could report
-   * `passed: true` while a rule had never been evaluated.
-   *
-   * The fix is to treat "not explicitly optional" as mandatory:
-   *
-   *     return definition?.isMandatory !== false;
-   *
-   * Only a literal `false` marks a rule advisory. A missing, `null`, or
-   * non-boolean value is treated as MANDATORY, because the conservative reading
-   * of an ambiguous security attribute is the stricter one. This matches the
-   * `PolicyBuilder` defaults (`isMandatory ?? true`) and closes the gap.
+   * Fail-closed mandatoriness: only a literal `isMandatory: false` marks a
+   * rule advisory. Missing or ambiguous flags are treated as mandatory.
    */
   const isMandatoryRule = (ruleId: string): boolean => {
     const definition = policySet.rules.find(candidate => candidate.id === ruleId);
-    if (definition === undefined) return true; // unattributable -> treat as mandatory
+    if (definition === undefined) return true; // unattributable -> mandatory
     return definition.isMandatory !== false;
   };
 
   const mandatoryIndeterminate = indeterminate.filter(r => isMandatoryRule(r.ruleId));
 
-  /*
-   * R10: an indeterminate MANDATORY rule always blocks approval, in both modes.
-   * "We could not check this" is never grounds for "any rule passed, so go".
-   */
+  // Any indeterminate mandatory rule makes the result inconclusive.
   const conclusive = mandatoryIndeterminate.length === 0;
 
   /*
-   * ── R12.3e (H-2): the evaluation-mode truth table ─────────────────────
-   *
-   * TWO independent conditions gate approval, in BOTH modes:
-   *
-   *   1. `conclusive` — every mandatory rule produced an answer (PASS or FAIL).
-   *      An INDETERMINATE mandatory rule means "we could not check", which is
-   *      never grounds for approval. (R10.)
-   *
-   *   2. `blockingViolations.length === 0` — no rule declared a *fatal*
-   *      violation. `PolicyRule.isMandatory` is documented as "Whether rule
-   *      violations are fatal" (types.ts L185-186), and `blockingViolations`
-   *      is populated on exactly that basis (above). A fatal violation cannot
-   *      be neutralised by an unrelated rule passing.
-   *
-   * `ALL` additionally requires that no rule be advisory-failing, because
-   * "all rules must pass" is the mode's contract.
-   *
-   * ── WHAT WAS WRONG BEFORE ──────────────────────────────────────────────
-   * The `ANY` branch read:
-   *
-   *     overallPassed = ruleResults.some(r => r.passed) && conclusive;
-   *
-   * `blockingViolations` was computed and then never read in this branch. So a
-   * mandatory `SENDER_ALLOWLIST` FAIL was overridden by any other rule passing:
-   * the result reported `passed: true conclusive: true` while simultaneously
-   * listing the violation in `blockingViolations`. The result contradicted
-   * itself, and a consumer reading only `passed` saw an approval.
-   *
-   * ── THE TRUTH TABLE ────────────────────────────────────────────────────
-   *
-   * Measured against the implementation, not assumed. `conclusive` means "no
-   * mandatory rule is INDETERMINATE"; `blockingViolations` holds mandatory
-   * FAILs only (advisory failures land in `advisoryViolations`).
-   *
-   *   # | mandatory INDET | blocking FAIL | any PASS | ALL  | ANY
-   *   --+-----------------+---------------+----------+------+-----
-   *   1 |       yes       |       -       |     -    | no   | no   "could not check"
-   *   2 |       no        |      yes      |     -    | no   | no   fatal violation
-   *   3 |       no        |      no       |    yes   | yes  | yes
-   *   4 |       no        |      no       |     no   | yes  | no
-   *   5 |   empty rule set (no INDET, no blocking, no PASS)  | yes  | no
-   *
-   * Rows 1 and 2 are the H-2 fix: both modes refuse. They are the rows that
-   * were previously wrong for `ANY`.
-   *
-   * Rows 3, 4 and 5 are the preserved, pre-existing difference between the
-   * modes, and they are narrower than the words "ALL" and "ANY" suggest:
-   *
-   *   - `ALL` does NOT require every rule to PASS. It requires that no rule
-   *     declared a *fatal* violation and that every mandatory rule produced an
-   *     answer. An advisory (`isMandatory: false`) failure, an advisory
-   *     indeterminate rule, or an empty rule set all yield `passed: true`
-   *     under `ALL`. This is the documented R10 advisory contract and it is
-   *     preserved here unchanged — R12.3e is not authorised to redefine it.
-   *
-   *   - `ANY` requires at least one rule to have genuinely PASSED. So `ANY` is
-   *     a strict subset of `ALL`: every `ANY` approval is also an `ALL`
-   *     approval, but not conversely.
-   *
-   *   Row 5's asymmetry (empty set approves under `ALL`, not under `ANY`) is
-   *   pre-existing, is relied upon by R12.3c test C-4 and the `SponsorService`
-   *   fixtures, and is recorded as a remaining limitation rather than changed.
+   * Approval requires both `conclusive` (no indeterminate mandatory rule) and
+   * no blocking violation. ALL approves with no blocking/indeterminate rules;
+   * ANY additionally requires at least one PASS. An advisory failure does not
+   * block either mode.
    */
   const noBlockingViolation = blockingViolations.length === 0;
 
@@ -884,11 +644,7 @@ export function validatePolicy(
   if (policySet.evaluationMode === 'ALL') {
     overallPassed = noBlockingViolation && conclusive;
   } else {
-    /*
-     * ANY: at least one rule must have genuinely PASSED, AND no fatal
-     * violation may exist, AND every mandatory rule must have produced an
-     * answer. A PASS is necessary but not sufficient.
-     */
+    // ANY: at least one PASS, no blocking violation, and conclusive.
     overallPassed = noBlockingViolation && ruleResults.some(r => r.passed) && conclusive;
   }
 
@@ -919,52 +675,27 @@ export function validatePolicy(
 }
 
 /**
- * Extract sender from transaction (helper)
- *
- * The sender is NOT a transaction field. It is recovered from the sender's
- * ECDSA signature over `sender_digest` (see `native-sponsored-transaction/
- * recovery.ts` â†’ `recoverSender`), which requires the signed payload.
- *
- * R10: this deliberately still returns `null`, and callers must treat that as
- * INDETERMINATE rather than as a pass. Two things must NOT be done here:
- *
- *   1. Do not return `tx.sender` or any caller-supplied address. Those fields
- *      are attacker-controlled; the sponsor contract itself rejects them
- *      (`if (ctx.sender != msg.sender) return false;`).
- *   2. Do not synthesise a signed payload from a `SponsoredTransaction`. The
- *      legacy `SponsoredTransaction` carries `gasPrice` and no `accessList` /
- *      `payerData`, while the official digest binds `maxPriorityFeePerGas`,
- *      `access_list` and `payer_data`. Recovering over a guessed payload would
- *      produce an address for a transaction that was never signed.
+ * Sender is not a transaction field; it requires ECDSA recovery over the
+ * signed payload (`recoverSender`). Returns `null` and callers must treat that
+ * as INDETERMINATE, never as a pass. Never return `tx.sender` or another
+ * caller-supplied address, and never synthesize a payload from this legacy
+ * transaction shape.
  */
 function extractSenderFromTx(tx: Partial<SponsoredTransaction>): Address | null {
-  // No verified recovery path exists for this transaction shape. Returning an
-  // address here without signature recovery would be a security regression.
+  // Returning an address without signature recovery would bypass identity checks.
   void tx;
   return null;
 }
 
 /**
- * R10: the single authoritative "may this policy result authorise submission?"
- * predicate.
- *
- * `passed` alone is NOT sufficient. A result can be `passed: false` for two
- * very different reasons:
- *
- *   - `conclusive: true`  â†’ a rule was evaluated and violated. Definitive no.
- *   - `conclusive: false` â†’ a mandatory rule could not be evaluated. Unknown.
- *
- * Neither may authorise submission, and the caller must be able to tell them
- * apart for reporting. This helper answers only the authorisation question.
+ * Whether a policy result authorises submission. Requires both `passed` and
+ * `conclusive`; an inconclusive result is an unknown, not an approval.
  */
 export function isPolicyConclusive(result: PolicyValidationResult): boolean {
   return result.conclusive === true && result.passed === true;
 }
 
-/**
- * R10: describe why a policy result does not authorise submission.
- * Returns `null` when it does authorise submission.
- */
+/** Explain why a policy result does not authorise submission, or `null`. */
 export function describePolicyBlock(result: PolicyValidationResult): string | null {
   if (isPolicyConclusive(result)) return null;
 
@@ -979,11 +710,7 @@ export function describePolicyBlock(result: PolicyValidationResult): string | nu
   return `Policy rejected: ${result.explanation}`;
 }
 
-/**
- * Run complete preflight validation
- * 
- * Validates protocol, then optionally validates against policy
- */
+/** Run protocol validation and, when provided, policy validation. */
 export function runPreflightValidation(
   tx: Partial<SponsoredTransaction>,
   policySet?: PolicySet,
@@ -1012,15 +739,8 @@ export function runPreflightValidation(
       .map(e => e.message)
       .join('; ')}`;
   } else if (policyValidation && policyValidation.conclusive === false) {
-    /*
-     * R10: a mandatory rule could not be evaluated. `SAFE` would assert that
-     * the transaction passed every check, which is false â€” one check never ran.
-     * There is no "unknown" member of this legacy union, so the conservative
-     * projection is `REJECTED` (do not proceed), with an explanation that
-     * distinguishes "could not evaluate" from "evaluated and violated".
-     * `policyValidation.conclusive` carries the distinction for callers that
-     * need it.
-     */
+    // Inconclusive mandatory checks map to REJECTED in this legacy union;
+    // `policyValidation.conclusive` preserves the distinction for callers.
     recommendation = 'REJECTED';
     explanation = `Policy could not be conclusively evaluated: ${policyValidation.explanation}`;
   } else if (policyValidation && !policyValidation.passed) {
@@ -1047,18 +767,14 @@ export function runPreflightValidation(
   };
 }
 
-/**
- * Check if transaction would be blocked by preflight
- */
+/** Whether the preflight report recommends blocking. */
 export function wouldBeBlockedByPreflight(
   report: PreflightReport
 ): boolean {
   return report.recommendation === 'REJECTED';
 }
 
-/**
- * Check if transaction has advisory warnings
- */
+/** Whether the preflight report carries advisory warnings. */
 export function hasAdvisoryWarnings(report: PreflightReport): boolean {
   return report.recommendation === 'RISKY';
 }

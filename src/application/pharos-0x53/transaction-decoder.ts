@@ -1,11 +1,8 @@
 /**
- * RAKSA — R12.2 Dedicated Pharos 0x53 Adapter: transaction decoder
+ * Decode a raw 0x53 envelope into a `NativeSponsoredTransaction`, enforcing the
+ * exact 14-field layout from the official specification.
  *
- * Converts a raw 0x53 envelope into a `NativeSponsoredTransaction`, enforcing
- * the exact 14-field layout from the official specification. This is the stage
- * that turns a neutral RLP tree into protocol meaning.
- *
- * ── FIELD TABLE (specification §Transaction payload) ────────────────────
+ * Field table:
  *
  *   0  chain_id                  uint64
  *   1  nonce                     uint64
@@ -22,23 +19,10 @@
  *   12 r                         uint256
  *   13 s                         uint256
  *
- * ── NO FIELD IS EVER SYNTHESISED ────────────────────────────────────────
- * A missing field is an error, never a default. This is the rule that keeps a
- * legacy 11-field `SponsoredTransaction` from being silently "upgraded" into a
- * 0x53 payload: the legacy object has no `accessList`, no `payerData`, and no
- * `maxPriorityFeePerGas`, and this decoder will reject any envelope that does
- * not carry all 14, rather than inventing the difference.
- *
- * ── CANONICALITY OF SCALARS ─────────────────────────────────────────────
- * The specification defines `r` and `s` as uint256 RLP *integers*, encoded
- * minimally — not as fixed 32-byte strings. The reference kit makes the same
- * point (`rlpSignatureScalar` strips leading zeros, and its comment notes that
- * a leading zero "triggers an intermittent node RLP decode rejection").
- *
- * This decoder therefore rejects a `r`/`s` field that is longer than 32 bytes,
- * and re-widens the minimal scalar to 32 bytes for the frozen recovery module,
- * which requires exact 32-byte components. That widening is lossless and is
- * verified by the round-trip equality check in `transaction-encoder.ts`.
+ * A missing field is an error, never a default. `r` and `s` are minimally
+ * encoded uint256 integers; the decoder re-widens them to 32 bytes for the
+ * frozen recovery module, and the round-trip check in `transaction-encoder.ts`
+ * verifies that widening is lossless.
  */
 
 import type {
@@ -57,9 +41,7 @@ import { FIELD_COUNT, FIELD_INDEX } from './types.js';
 import type { AdapterErrorCode, RlpItem } from './types.js';
 import { bytesToHex, decodeRlp, hexToBytes, RlpDecodeError } from './rlp-decoder.js';
 
-/* ────────────────────────────────────────────────────────────────────
- * Error
- * ──────────────────────────────────────────────────────────────────── */
+/* Error. */
 
 /** Raised when an RLP tree is not a well-formed 0x53 transaction. */
 export class TransactionDecodeError extends Error {
@@ -74,9 +56,7 @@ export class TransactionDecodeError extends Error {
   }
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Item accessors
- * ──────────────────────────────────────────────────────────────────── */
+/* Item accessors. */
 
 /** Assert an item is a byte string and return it. */
 function expectBytes(item: RlpItem | undefined, field: string): Uint8Array {

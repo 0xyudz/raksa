@@ -1,50 +1,39 @@
 /**
- * RAKSA — R14.0 (C10): Gas Assessment
+ * Gas Assessment.
  *
- * ── THE DEFECT THIS CLOSES ───────────────────────────────────────────────────
- * Before R14.0, `gasLimit` was a REQUIRED, CALLER-SUPPLIED field, validated only
- * as `bigint > 0`. A caller who supplied 21,000 gas for a call that needs
- * 300,000 received an APPROVED verdict. The preflight never checked whether the
- * transaction could actually execute. That is a false approval.
+ * Asks the node (`eth_estimateGas`) how much gas the call needs at the same
+ * pinned block and compares that against the requested limit. Without this a
+ * caller could supply 21,000 gas for a call needing 300,000 and receive
+ * APPROVED: a false approval.
  *
- * ── WHAT THIS MODULE DOES, AND HOW THE MARGIN IS JUSTIFIED ───────────────────
- * It asks the node (`eth_estimateGas`) how much gas the same call needs at the
- * same pinned block, and compares that number against the requested limit.
- *
- * The safety margin is no longer "undefined, therefore zero". The product now
- * defines one from official sources (see src/gas-policy.ts):
+ * The default safety margin is 2,000 bps (20%), from official sources (see
+ * `src/gas-policy.ts`):
  *  - starter kit README rule 2: "This kit defaults to
  *    ceil(eth_estimateGas * 1.20)";
  *  - Pharos Gas Model best-practice example: `mul(12).div(10)`.
- * The default is therefore 2,000 bps (20%), recorded verbatim in every result
- * so a decision stays reproducible. A caller may still override it explicitly
- * (including an explicit 0) and own that decision. Estimation success is a
- * gas-sufficiency finding only — it never, by itself, produces APPROVED.
+ * The margin is recorded in every result so a decision stays reproducible. A
+ * caller may override it explicitly (including 0) and own that decision.
+ * Estimation success is a gas-sufficiency finding only; it never by itself
+ * produces APPROVED.
  *
- * ── WHAT AN ESTIMATE IS NOT ──────────────────────────────────────────────────
- * `eth_estimateGas` executes the call in a throwaway context against a state
- * snapshot. A sufficient estimate means "at this block, the node believes this
- * call fits". It does NOT mean the transaction will be included, will not be
- * outbid, or will succeed later — state changes. The result type says so.
+ * An estimate is not a guarantee: `eth_estimateGas` executes the call in a
+ * throwaway context against a state snapshot. A sufficient estimate means the
+ * node believes the call fits at this block, not that the transaction will be
+ * included, will not be outbid, or will succeed later.
  *
- * ── R18.3: GAS-LIMIT BLOAT (A RAKSA INTERNAL WARNING, NOT A PHAROS LIMIT) ────
- * A limit far above the call's requirement is not a sufficiency problem — it
- * passes — but it is a real cost problem on this protocol. `ChallengeSponsor`
- * reserves `gasLimit × maxFeePerGas` upfront, and the official kit states that
- * "setting gasLimit arbitrarily huge silently burns extra user quota inside
- * willPay". So this module also reports how many times the sizing target the
- * requested limit is (`gasLimitMultipleBps`) and flags `BLOATED` above the
- * internal threshold (2× the sizing target).
+ * Gas-limit bloat warning (RAKSA internal policy, not a Pharos limit):
+ * a limit far above the call's requirement still passes sufficiency, but
+ * `ChallengeSponsor` reserves `gasLimit × maxFeePerGas` upfront and the
+ * official kit notes that "setting gasLimit arbitrarily huge silently burns
+ * extra user quota inside willPay". This module reports how many times the
+ * sizing target the requested limit is (`gasLimitMultipleBps`) and flags
+ * `BLOATED` above the internal threshold (2× the sizing target). No official
+ * Pharos source specifies a maximum gas limit, so this is labelled
+ * `RAKSA_INTERNAL_POLICY` and never changes `GasVerdict`; it travels in the
+ * explanation and evidence fields.
  *
- * No official Pharos source specifies a maximum gas limit, so the threshold is
- * labelled `RAKSA_INTERNAL_POLICY` and NEVER changes `GasVerdict`: an oversized
- * limit still executes, and this check still PASSES. The warning travels in the
- * explanation and in dedicated evidence fields so an operator can see the
- * over-reservation before broadcasting.
- *
- * ── NO WRITE, NO BROADCAST ───────────────────────────────────────────────────
- * `eth_estimateGas` is on the read-only allowlist and cannot persist state. This
- * module performs no signing and holds no key.
+ * Read-only: `eth_estimateGas` is on the read-only allowlist and cannot persist
+ * state. This module performs no signing and holds no key.
  */
 
 import {
@@ -54,9 +43,7 @@ import {
 } from '../../../gas-policy.js';
 import { isReadOnlyRpcError, type EthCallRpc } from '../../read-only-rpc.js';
 
-/* ══════════════════════════════════════════════════════════════════════════════
- * Verdict vocabulary
- * ══════════════════════════════════════════════════════════════════════════════ */
+/* Verdict vocabulary. */
 
 /**
  * The gas verdict. Closed set: every value is either a definitive answer or an
@@ -121,7 +108,7 @@ export interface GasAssessment {
   /** Human-readable explanation, safe to log. Never contains secret material. */
   readonly explanation: string;
 
-  /* ── R18.3: gas-limit bloat detection (RAKSA internal policy) ───────────── */
+  /* Gas-limit bloat detection (RAKSA internal policy). */
 
   /**
    * Whether `requestedGasLimit` exceeds the internal over-sizing threshold.
@@ -304,12 +291,10 @@ export async function assessGas(parameters: GasAssessmentParameters): Promise<Ga
   const required = applyMargin(parsed, marginBps);
 
   /*
-   * R18.3: how many times the sizing target is the requested limit?
-   *
-   * Computed from the numbers actually used, so it is a fact about this
-   * transaction rather than a policy opinion. `required` is always > 0 here
-   * (the estimate was validated above as non-zero and the margin never shrinks
-   * it), so the division is safe.
+   * How many times the sizing target is the requested limit? Computed from the
+   * numbers actually used, so it is a fact about this transaction. `required` is
+   * always > 0 here (the estimate was validated as non-zero and the margin never
+   * shrinks it), so the division is safe.
    */
   const multipleBps = Number((requested * 10_000n) / required);
   const bloat: GasLimitBloatVerdict =
@@ -372,9 +357,7 @@ export async function assessGas(parameters: GasAssessmentParameters): Promise<Ga
   };
 }
 
-/* ══════════════════════════════════════════════════════════════════════════════
- * Helpers
- * ══════════════════════════════════════════════════════════════════════════════ */
+/* Helpers. */
 
 /** Clamp a margin into `[0, MAX_SAFETY_MARGIN_BPS]`, tolerating garbage input. */
 function clampMargin(value: number): number {

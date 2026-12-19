@@ -1,48 +1,13 @@
 /**
- * RAKSA — R18.0 (P3): receipt parsing and interpretation
+ * RAKSA — receipt parsing and interpretation.
  *
- * ════════════════════════════════════════════════════════════════════════════
- * THE GAP THIS CLOSES
- * ════════════════════════════════════════════════════════════════════════════
- * RAKSA had two disconnected halves for post-submission evidence:
+ * Parses an untrusted `eth_getTransactionReceipt` result into the
+ * `SponsoredTransactionReceipt` shape. Missing or malformed fields produce an
+ * explicit failure code rather than a partial object. Quantities are parsed
+ * strictly with `BigInt`; absent facts such as `revertReason` are never invented.
  *
- *   `read-only-rpc.ts`   could not fetch a receipt at all
- *                       (`eth_getTransactionReceipt` was not allowlisted)
- *   `lens.ts`            could analyse a receipt, but nothing ever handed it one
- *
- * So "verify the on-chain effect" had no implementation end to end. R18.0 added
- * the read method and the `receipt` CLI command; this module is the bridge that
- * turns a raw JSON-RPC receipt object into the `SponsoredTransactionReceipt`
- * shape `lens.ts` already understands.
- *
- * ════════════════════════════════════════════════════════════════════════════
- * WHAT THIS MODULE REFUSES TO DO
- * ════════════════════════════════════════════════════════════════════════════
- * A JSON-RPC receipt is untrusted input. Rather than cast it with `as` and let
- * `lens.ts` silently compute nonsense from `undefined`, this parser:
- *
- *   1. Rejects any receipt missing a field it needs. A malformed receipt yields
- *      an explicit `null` + reason, never a partially-populated object.
- *   2. Parses every quantity with `BigInt`, which THROWS on a malformed hex
- *      string rather than coercing it to `NaN` or `0`.
- *   3. Never invents a field. `revertReason` in particular is almost never
- *      present in a receipt; when absent it stays absent. RAKSA does not guess
- *      why a transaction reverted.
- *
- * ════════════════════════════════════════════════════════════════════════════
- * THE `payer` FIELD **IS** IN THE RECEIPT — CORRECTED IN R18.1
- * ════════════════════════════════════════════════════════════════════════════
- * R18.0 stated that a standard receipt does not carry the 0x53 `payer`, citing
- * `lens.ts` ("Payer information must be extracted from original transaction").
- * That was an unverified assumption, and live submission falsified it.
- *
- * All three 0x53 transactions submitted on Pharos Atlantic returned a receipt
- * carrying BOTH `payer` (the sponsor contract) and `type: 0x53`. The node
- * reports the payer, so this parser now reads it.
- *
- * Precedence is: node-reported `payer` > caller-supplied (from the signed
- * envelope) > absent. The two are never conflated; a caller-supplied value is
- * only used for chains that omit the field.
+ * The receipt `payer` field is read and preferred; a caller-supplied payer from
+ * the signed envelope is only a fallback when the receipt omits it.
  */
 
 import type { SponsoredTransactionReceipt, TransactionLog } from '../types.js';
@@ -61,10 +26,6 @@ export type ReceiptParseFailureCode =
 export type ReceiptParseResult =
   | { readonly ok: true; readonly receipt: SponsoredTransactionReceipt }
   | { readonly ok: false; readonly code: ReceiptParseFailureCode; readonly detail: string };
-
-/* ────────────────────────────────────────────────────────────────────
- * Primitive readers — each throws rather than coercing
- * ──────────────────────────────────────────────────────────────────── */
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
@@ -109,10 +70,6 @@ class ReceiptFieldError extends Error {
   }
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Logs
- * ──────────────────────────────────────────────────────────────────── */
-
 function parseLogs(value: unknown): TransactionLog[] {
   if (!Array.isArray(value)) {
     throw new ReceiptFieldError('MALFORMED_LOGS', 'logs is not an array');
@@ -143,17 +100,11 @@ function parseLogs(value: unknown): TransactionLog[] {
   });
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Public parser
- * ──────────────────────────────────────────────────────────────────── */
-
 /** Optional facts the caller may supply, which the receipt itself lacks. */
 export interface ReceiptContext {
   /**
-   * The 0x53 payer, taken from the SIGNED ENVELOPE — not from the receipt.
-   *
-   * A receipt has no `payer`. Passing one here is the caller asserting "this is
-   * the envelope whose hash I just looked up". Omit it when unknown; never guess.
+   * The 0x53 payer, taken from the signed envelope. Used only as a fallback
+   * when the receipt omits `payer`; omit it when unknown, never guess.
    */
   readonly payer?: Address;
   /**
@@ -227,16 +178,8 @@ export function parseRawReceipt(
         ? { revertReason: record['revertReason'] }
         : {}),
       /*
-       * R18.1 CORRECTION — `payer` IS PRESENT ON THIS CHAIN.
-       *
-       * R18.0 asserted that "a receipt does not carry the 0x53 payer" and
-       * deliberately ignored any `payer` field. That was WRONG, and the live
-       * evidence proved it: all three submitted 0x53 transactions returned a
-       * receipt carrying `payer: 0xfa219f…` and `type: 0x53`.
-       *
-       * So the node-reported payer is now READ and preferred. A caller-supplied
-       * payer is still accepted, but only as a fallback for chains that omit it,
-       * and it is marked as caller-supplied so the two are never confused.
+       * The node-reported payer is preferred. A caller-supplied payer is only a
+       * fallback for chains whose receipts omit it.
        *
        * Precedence: node-reported > caller-supplied > absent.
        */

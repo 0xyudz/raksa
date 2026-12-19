@@ -1,56 +1,22 @@
 /**
- * RAKSA Sponsor Role Model (R7.8)
+ * RAKSA sponsor role model.
  *
- * ─────────────────────────────────────────────────────────────────────────────
- * WHY THIS MODULE EXISTS
- * ─────────────────────────────────────────────────────────────────────────────
- * Before R7.8, sponsor identity was carried only as loose keys in
- * `PHAROS_ATLANTIC_CONFIG.sponsorAddresses`, and `CHALLENGE_CONTRACTS` marked
- * **TargetedSponsor** as `activeForChallenge: true` while **omitting
- * ChallengeSponsor entirely**. That inverted the official Step 2 requirement:
- * the A/B/C quota exercises are sponsored by ChallengeSponsor, never by
- * TargetedSponsor.
+ * Canonical table of the three distinct sponsor roles, sourced from the
+ * official Pharos Atlantic Challenge Starter Kit v0.20.0. The roles are not
+ * interchangeable: each differs in payer kind, policy, quota model, and
+ * challenge step.
  *
- * The three sponsors are NOT interchangeable. They differ in payer kind, target
- * policy, quota model and challenge step. Treating them as interchangeable is
- * the defect this module prevents.
- *
- * ─────────────────────────────────────────────────────────────────────────────
- * AUTHORITY
- * ─────────────────────────────────────────────────────────────────────────────
- * Addresses and roles are taken from the official Pharos Atlantic Challenge
- * Starter Kit v0.20.0 (`config.atlantic.json`, `README.md`, `AGENT.md`) and the
- * Step 2 guide — not from RAKSA's prior assumptions.
- *
- *   FaucetSponsor     0x0873E89858D3B08da1B7Bd63a8846a12FfdB1356   268 B proxy
- *   ChallengeSponsor  0xfa219F1493D5ee63cEbC266327E40F0A299D431B  6483 B (not a proxy)
- *   TargetedSponsor   0x78e4F60a08118F57b63f063bAC296cC38a4adA66   268 B proxy
- *   ReferenceApp      0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983   219 B
- *
- * Byte lengths were observed by the R7.8 read-only preflight (block 34280608,
- * chain 688689). They are recorded as *observations*, never as proof of
- * capability: bytecode presence does not establish that a sponsor is funded,
- * unpaused, correctly configured, or willing to pay.
- *
- * ─────────────────────────────────────────────────────────────────────────────
- * SCOPE
- * ─────────────────────────────────────────────────────────────────────────────
- * This module is PURE CONFIGURATION AND VALIDATION. It performs no I/O, reads no
- * keys, signs nothing and broadcasts nothing. It cannot sponsor a transaction on
- * its own; it only prevents the wrong sponsor from being selected.
+ * Pure configuration and validation: no I/O, no key access, no signing, and no
+ * broadcast. It only prevents the wrong sponsor from being selected.
  */
 
 import { PHAROS_ATLANTIC_CONFIG } from '../network.js';
 
-/* ────────────────────────────────────────────────────────────────────
- * Role vocabulary
- * ──────────────────────────────────────────────────────────────────── */
-
 /**
  * The three distinct sponsorship roles defined by the challenge.
  *
- * `challenge` is the Step 2 quota payer. It is deliberately a separate role
- * from `targeted` so that no code path can conflate them.
+ * `challenge` is the Step 2 quota payer, deliberately separate from `targeted`
+ * so that no code path can conflate them.
  */
 export type SponsorRole = 'faucet' | 'challenge' | 'targeted';
 
@@ -95,15 +61,11 @@ export interface SponsorRoleDefinition {
   /** True only for sponsors that sponsor any sender calling an allowlisted target. */
   readonly sponsorsAnySenderForAllowlistedTarget: boolean;
   /**
-   * Byte length observed during the R7.8 read-only preflight, or `null` when
-   * not established. A soft signal only — proxies and upgrades are legitimate.
+   * Byte length observed during read-only preflight, or `null` when not
+   * established. A soft signal only — proxies and upgrades are legitimate.
    */
   readonly observedCodeBytes: number | null;
 }
-
-/* ────────────────────────────────────────────────────────────────────
- * Errors
- * ──────────────────────────────────────────────────────────────────── */
 
 /** Raised when a sponsor address does not match the role it is used for. */
 export class SponsorSubstitutionError extends Error {
@@ -138,15 +100,10 @@ export class SponsorRoleUnconfiguredError extends Error {
   }
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Canonical role table
- * ──────────────────────────────────────────────────────────────────── */
-
 /**
  * The authoritative role table.
  *
- * Order is significant for deterministic reporting: faucet → challenge →
- * targeted mirrors the challenge progression.
+ * Order is significant for deterministic reporting: faucet, challenge, targeted.
  */
 export const SPONSOR_ROLES: readonly SponsorRoleDefinition[] = Object.freeze([
   Object.freeze({
@@ -193,10 +150,6 @@ export const SPONSOR_ROLES: readonly SponsorRoleDefinition[] = Object.freeze([
 const ROLE_INDEX: ReadonlyMap<SponsorRole, SponsorRoleDefinition> = new Map(
   SPONSOR_ROLES.map((definition) => [definition.role, definition]),
 );
-
-/* ────────────────────────────────────────────────────────────────────
- * Public API
- * ──────────────────────────────────────────────────────────────────── */
 
 /** Normalize an address for comparison. Tolerates missing `0x` and mixed case. */
 function normalize(address: string): string {

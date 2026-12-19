@@ -1,55 +1,23 @@
 /**
- * RAKSA Read-Only Sponsor Integration Boundary (R7.8)
+ * RAKSA read-only sponsor integration boundary.
  *
- * ─────────────────────────────────────────────────────────────────────────────
- * PURPOSE
- * ─────────────────────────────────────────────────────────────────────────────
- * Defines the outcome vocabulary and read-only read paths needed to answer
- * "would this sponsor pay for this transaction?" WITHOUT signing, broadcasting,
- * or mutating anything.
+ * Defines the outcome vocabulary and pure read paths needed to answer whether
+ * a sponsor would pay for a transaction, without signing, broadcasting, or
+ * mutating anything. A sponsor decline and a transport failure are distinct
+ * facts: a failed read is never evidence about the sponsor.
  *
- * ─────────────────────────────────────────────────────────────────────────────
- * THE DISTINCTION THIS MODULE EXISTS TO PROTECT
- * ─────────────────────────────────────────────────────────────────────────────
- * A sponsor declining and a network failing are COMPLETELY different facts:
- *
- *   APPROVED / SPONSOR_DECLINED  → the contract answered. This is evidence.
- *   RPC_ERROR / TIMEOUT          → the contract did not answer. This is NOT
- *                                  evidence about the sponsor at all.
- *   REJECTED_BEFORE_INCLUSION    → the node refused the tx (water level, gas
- *                                  price cap). Not a policy decision.
- *   INCONCLUSIVE                 → we genuinely cannot tell.
- *
- * Collapsing RPC_ERROR into SPONSOR_DECLINED is the single most dangerous
- * mistake in this domain: it turns a flaky public endpoint into a false claim
- * that the sponsor refused. Every function here is typed so that cannot happen
- * silently.
- *
- * ─────────────────────────────────────────────────────────────────────────────
- * VERIFIED FACTS ONLY
- * ─────────────────────────────────────────────────────────────────────────────
- * The ABI fragments below were taken from the official kit v0.20.0
- * (`contracts/ChallengeSponsor.sol`, `lib/forensics.mjs`) and independently
- * confirmed by the R7.8 audit, which reproduced `checkPayment` results for
- * A/B/C. Nothing here is invented: if a selector or return shape could not be
- * verified, it is NOT in this file.
- *
- * Read-only by construction: this module only builds `eth_call` requests. It
- * has no signer, no broadcast path and no key access.
+ * ABI fragments are taken from the official kit v0.20.0
+ * (`contracts/ChallengeSponsor.sol`, `lib/forensics.mjs`).
  */
 
 import type { SponsorRole } from './sponsor-roles.js';
 import { isRateLimitSignal } from './read-only-rpc.js';
 
-/* ────────────────────────────────────────────────────────────────────
- * Outcome vocabulary
- * ──────────────────────────────────────────────────────────────────── */
-
 /**
  * The sponsor's decision, as returned by the contract.
  *
- * `UNKNOWN_DECISION` is used when the contract returns a decision index this
- * SDK does not recognise — it is deliberately NOT mapped to a decline.
+ * `UNKNOWN_DECISION` is used when the contract returns an unrecognised decision
+ * index — it is deliberately NOT mapped to a decline.
  */
 export type SponsorDecision =
   | 'APPROVED'
@@ -76,12 +44,9 @@ export type SponsorProbeOutcome =
       /**
        * Budget available to the sender BEFORE the reserve is deducted.
        *
-       * R7.9 CORRECTION: `ChallengeSponsor._evaluate` returns
-       * `(decision, reserveWei, availableWei)`, where the third slot is
-       * `remainingBudgetWei[ctx.sender]` read at entry — the budget the sender
-       * has *now*, not what would be left afterwards. R7.8 labelled this
-       * `remainingWei`, which reads as "budget after this call" and would have
-       * overstated a preflight's headroom by exactly one reserve.
+       * `checkPayment` returns `(decision, reserveWei, availableWei)`, where
+       * the third slot is `remainingBudgetWei[ctx.sender]` at entry, not what
+       * would remain afterwards.
        */
       readonly availableWei: bigint | null;
       /**
@@ -107,11 +72,8 @@ export type SponsorProbeOutcome =
       /**
        * The endpoint refused for capacity reasons.
        *
-       * R7.9: kept as its OWN outcome rather than folded into `RPC_ERROR`
-       * because it is operationally distinct — the sponsor was never asked a
-       * question, so the only correct response is to back off and ask later.
-       * The audit observed this failure mode producing contradictory answers to
-       * identical questions, which is precisely what a decision must never do.
+       * Kept as its own outcome because the sponsor was never asked, so there is
+       * no evidence about the sponsor.
        */
       readonly outcome: 'RATE_LIMITED';
       readonly evidence: false;
@@ -170,17 +132,11 @@ export function isTransportFailure(outcome: SponsorProbeOutcome): boolean {
   );
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * ChallengeSponsor decision enum
- * ──────────────────────────────────────────────────────────────────── */
-
 /**
  * `ChallengeSponsor.Decision` in declaration order.
  *
  * Source: `contracts/ChallengeSponsor.sol`. Index 0 is `Approved`; the rest are
- * decline reasons. Verified against the R7.8 audit, where Account C returned
- * index 9 (`InsufficientBudget`) for the same call that Account B was approved
- * for.
+ * decline reasons.
  */
 export const CHALLENGE_DECISIONS = Object.freeze([
   'Approved',
@@ -202,10 +158,6 @@ export function decisionLabel(index: number): string | null {
   }
   return CHALLENGE_DECISIONS[index] ?? null;
 }
-
-/* ────────────────────────────────────────────────────────────────────
- * ABI fragments (verified against kit v0.20.0)
- * ──────────────────────────────────────────────────────────────────── */
 
 /**
  * `PaymentContext` ABI components, in official field order.
@@ -240,7 +192,7 @@ export const PAYMENT_CONTEXT_TUPLE =
   'uint256 maxFeePerGas, uint256 effectivePriorityFeePerGas, ' +
   'tuple(address to, uint256 value, bytes data)[] calls, bytes payerData)';
 
-/** `willPay` selector, verified independently in the R7.8 audit. */
+/** `willPay(PaymentContext)` function selector. */
 export const WILLPAY_SELECTOR = '0x1e0cf379' as const;
 
 /**
@@ -341,10 +293,7 @@ export interface PaymentPreviewInput {
    * The value placed in field 5 of the PaymentContext.
    *
    * Official name: `effectivePriorityFeePerGas`. For an EOA sender on Atlantic
-   * the kit passes the transaction's `maxPriorityFeePerGas` here, because the
-   * node reports the effective priority fee as the signed cap when no
-   * base-fee-driven clamp applies. Named explicitly so the mapping is visible
-   * at every call site rather than implied.
+   * the kit passes the transaction's `maxPriorityFeePerGas` here.
    */
   readonly effectivePriorityFeePerGas: bigint;
   readonly to: `0x${string}`;
@@ -394,10 +343,6 @@ export function encodeGrantedData(account: `0x${string}`): `0x${string}` {
     args: [account],
   });
 }
-
-/* ────────────────────────────────────────────────────────────────────
- * Response classification (pure — no I/O)
- * ──────────────────────────────────────────────────────────────────── */
 
 /**
  * Classify a raw `checkPayment` return value into a probe outcome.
@@ -480,28 +425,13 @@ export function classifyCheckPaymentResult(params: {
 /**
  * Map a thrown RPC/transport error into a classified non-evidence outcome.
  *
- * This is the guard that stops a flaky endpoint from masquerading as a sponsor
- * decline. Timeouts and rate limits are separated from other transport errors
- * because they carry different operational meanings (retry later vs investigate).
+ * Keeps a flaky endpoint from masquerading as a sponsor decline. Timeouts and
+ * rate limits are separated from other transport errors for operational clarity.
  *
- * ── REVERTS ─────────────────────────────────────────────────────────────────
- * A revert is reported as `INCONCLUSIVE`, never `SPONSOR_DECLINED`.
- *
- * That is a deliberate, evidence-based decision. Reading
- * `ChallengeSponsor.sol`, the views this module calls — `checkPayment`,
- * `remainingBudgetWei`, `granted`, `paused`, `vaultStatus`, `allowedTarget`,
- * `allowedSelector`, `maxGasLimitPerTx` — contain no `revert` statement at all.
- * Every policy outcome is expressed as a RETURN VALUE (a `Decision` enum
- * member), not as a revert. `willPay` likewise returns `false`; it never
- * reverts. The contract's five custom errors (`NotOwner`, `NotOperator`,
- * `ZeroAddress`, `InvalidConfig`, `TransferFailed`) guard only admin and sweep
- * paths.
- *
- * So if one of these views reverts, the contract did NOT decline — something
- * outside its policy logic went wrong (wrong address with no code, a bad
- * selector, a pruned block, an out-of-gas node limit, a proxy misconfiguration).
- * Folding that into "the sponsor said no" would be a false accusation. The raw
- * revert data is preserved so the cause can be diagnosed.
+ * A revert is reported as `INCONCLUSIVE`, never `SPONSOR_DECLINED`:
+ * ChallengeSponsor policy outcomes are return values, not reverts, so a revert
+ * indicates something outside the policy logic. Raw revert data is preserved
+ * for diagnosis.
  */
 export function classifyRpcFailure(params: {
   readonly sponsor: `0x${string}`;

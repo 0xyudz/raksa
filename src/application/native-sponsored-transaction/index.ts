@@ -1,19 +1,16 @@
 /**
  * RAKSA — Native Sponsored Transaction Module (type 0x53)
  *
- * Public surface for the Pharos native sponsored transaction protocol.
- *
- * SCOPE — Phase 2C.2B.1.1, 2C.2B.1.2, 2C.2B.1.3, 2C.2B.2.1, and 2C.2B.2.2
- *   Protocol types, constants, pure static validation, generic canonical RLP
- *   primitives, 0x53 envelope serialization, signing digests, EOA signature
- *   recovery, and local signing / signed-transaction assembly.
+ * Public surface for the Pharos native sponsored transaction protocol:
+ * protocol types and constants, pure static validation, generic canonical RLP
+ * primitives, 0x53 envelope serialization, signing digests, EOA signature
+ * recovery, and local signing / signed-transaction assembly.
  *
  * NOT IN THIS MODULE
- *   - Transaction hashing as a public API   (separately authorised)
- *   - PaymentContext ABI encoding           (later phase)
- *   - Contract payer `willPay`              (later phase)
- *   - Any RPC or network I/O                (out of scope)
- *   - Transaction broadcasting              (Phase 2C.2C, separately authorised)
+ *   - Transaction hashing as a public API (separately authorised)
+ *   - PaymentContext ABI encoding
+ *   - Contract payer `willPay`
+ *   - Any RPC, network I/O, or transaction broadcasting
  *
  * TYPE COLLISION NOTICE
  *   `PaymentContext` and `NativeSponsoredTransaction` here are distinct from
@@ -76,7 +73,7 @@ export {
   validateYParity,
 } from './validation.js';
 
-/* Generic canonical RLP primitives (Phase 2C.2B.1.2) */
+/* Generic canonical RLP primitives */
 export {
   RLP_PREFIX,
   RlpEncodingError,
@@ -86,20 +83,20 @@ export {
   toMinimalBytes,
 } from './encoding/rlp-primitives.js';
 
-/* 0x53 envelope serialization (Phase 2C.2B.1.3) */
+/* 0x53 envelope serialization */
 export {
   encodeUnsignedFields,
   serializeNativeSponsoredTransaction,
 } from './encoding/envelope.js';
 
-/* Signing digests (Phase 2C.2B.2.1) */
+/* Signing digests */
 export {
   PAYER_AUTHORIZATION_MAGIC,
   computePayerDigest,
   computeSenderDigest,
 } from './digests.js';
 
-/* EOA signature recovery (Phase 2C.2B.2.1) */
+/* EOA signature recovery */
 export type { EoaPayerSignature, RecoveryErrorCode } from './recovery.js';
 export {
   SignatureRecoveryError,
@@ -111,7 +108,7 @@ export {
   verifySenderSignature,
 } from './recovery.js';
 
-/* Local signing and assembly (Phase 2C.2B.2.2) */
+/* Local signing and assembly */
 export type {
   DigestSigner,
   SignAndAssembleParameters,

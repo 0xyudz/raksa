@@ -1,7 +1,7 @@
 /**
  * RAKSA Sponsor Service
- * 
- * Application-layer sponsor management with correct Phase 2A types.
+ *
+ * Application-layer sponsor and policy management.
  */
 
 import type {
@@ -151,8 +151,8 @@ export class SponsorService {
 
     for (const policy of policies) {
       const result = validatePolicy(transaction, policy);
-      // R10: require a conclusive approval, not merely the absence of a
-      // recorded violation. An indeterminate mandatory rule must not match.
+      // Require a conclusive approval, not merely the absence of a recorded
+      // violation. An indeterminate mandatory rule must not match.
       if (isPolicyConclusive(result)) {
         return policy;
       }
@@ -257,18 +257,12 @@ export class SponsorService {
 /**
  * Options for {@link createDemoSponsorService}.
  *
- * R7.9: sponsor selection is now EXPLICIT. Before this, the demo hardcoded
- * TargetedSponsor while the rest of the SDK was being corrected to treat
- * ChallengeSponsor as the Step 2 quota payer — so the demo's default silently
- * contradicted the corrected architecture and could be mistaken for a Step 2
- * setup.
+ * Sponsor selection is explicit; the label is derived from the role so it
+ * cannot disagree with the address.
  */
 export interface DemoSponsorOptions {
   /**
-   * Which sponsor role the demo should model. Defaults to `'targeted'`, which
-   * preserves the historical demo behaviour — but the label is now derived from
-   * the role, so it can never claim to be ChallengeSponsor while pointing at
-   * TargetedSponsor.
+   * Which sponsor role the demo should model. Defaults to `'targeted'`.
    */
   readonly role?: 'faucet' | 'challenge' | 'targeted';
 }
@@ -276,17 +270,13 @@ export interface DemoSponsorOptions {
 /**
  * Build an in-memory demo sponsor service.
  *
- * ── WHAT THIS IS NOT ───────────────────────────────────────────────────────
- * This is a LOCAL SIMULATION. `initialQuota` is a demo figure, not chain state,
- * and `SponsorQuota.source` reports `'estimated'` accordingly. Nothing here
- * reads or writes the real sponsor contract. To inspect actual budgets use
- * `challenge-sponsor-reader.ts`, which performs read-only `eth_call`s.
+ * This is a local simulation: `initialQuota` is a demo figure, not chain state,
+ * and `SponsorQuota.source` reports `'estimated'`. Nothing here reads or writes
+ * the real sponsor contract; use `challenge-sponsor-reader.ts` for actual
+ * read-only `eth_call` budgets.
  *
- * ── NO SILENT SUBSTITUTION ─────────────────────────────────────────────────
- * The address comes from the canonical role table, so `role: 'challenge'` always
- * yields the real ChallengeSponsor address and never TargetedSponsor. The
- * display name is derived from the same role, so the label and the address
- * cannot disagree.
+ * The address and display name come from the canonical role table, so
+ * `role: 'challenge'` always yields the real ChallengeSponsor address.
  *
  * @throws {SponsorRoleUnconfiguredError} for an unknown role.
  */

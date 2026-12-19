@@ -1,75 +1,48 @@
 /**
- * RAKSA — R13.0 Web Application: execution evidence
+ * Web application execution evidence.
  *
- * ─────────────────────────────────────────────────────────────────────────────
- * PURPOSE
- * ─────────────────────────────────────────────────────────────────────────────
- * This module is the ONLY source of "network" information in the `/api/evidence`
- * payload, and it deliberately contains no network code.
- *
- * Every value here is a frozen transcription of an observation that was
- * captured during an earlier, separately-authorized read-only phase
- * (R12.4.2). It is presented as HISTORICAL EVIDENCE with its original
+ * This module is the only source of "network" information in the `/api/evidence`
+ * payload and deliberately contains no network code. Every value is a frozen
+ * transcription of an earlier read-only observation with its original
  * timestamp, block pin, endpoint and source file. It is never refreshed,
- * never re-fetched, and never presented as current status.
+ * re-fetched, or presented as current status.
  *
- * R18.2: the application now has ONE opt-in live read path
- * (`POST /api/preflight/live`). Its results are returned to the caller and are
- * never written into this module or into the `/api/evidence` payload, so the
- * historical/configured distinction below remains exactly as it was.
+ * The opt-in live preflight (`POST /api/preflight/live`) returns results to the
+ * caller and never writes into this module or the `/api/evidence` payload.
  *
- * ─────────────────────────────────────────────────────────────────────────────
- * WHY THIS EXISTS AT ALL
- * ─────────────────────────────────────────────────────────────────────────────
- * The Dashboard requirement is explicit: configured values must be
- * distinguishable from values actually observed through an RPC request, and the
- * application must not claim a sponsor is ready unless evidence exists.
+ * The Dashboard requires configured values to be distinguishable from observed
+ * values, and must not claim a sponsor is ready without evidence:
+ *   - configured values -> SDK constants,
+ *   - observed values   -> the historical capture with provenance,
+ *   - live status       -> "not observed by this build".
  *
- * The honest implementation is therefore:
- *   - configured values      -> read from the SDK's own constants,
- *   - observed values        -> the historical capture below, with provenance,
- *   - live status            -> "not observed by this build", stated plainly.
- *
- * ─────────────────────────────────────────────────────────────────────────────
- * PROVENANCE
- * ─────────────────────────────────────────────────────────────────────────────
- * Source: reports/R12.4.2/evidence/rpc_capture_raw.json
- *         reports/R12.4.2/evidence/eth_call_result.hex
- *         reports/R12.4.2/evidence/eth_getCode_result.hex
+ * Provenance:
+ *   reports/R12.4.2/evidence/rpc_capture_raw.json
+ *   reports/R12.4.2/evidence/eth_call_result.hex
+ *   reports/R12.4.2/evidence/eth_getCode_result.hex
  *
  * Capture window: 2026-12-10T19:31:23.597Z .. 2026-12-10T19:31:24.694Z
  * Endpoint:       https://atlantic.dplabs-internal.com
  * Pinned block:   0x20c0ede (34344670)
  * Requests:       2 (eth_getCode, eth_call) — both HTTP 200, no JSON-RPC error
  *
- * The `eth_call` used selector 0xba6e0dc6, which is `checkPayment`, a `view`
- * function. It was a read-only quota preview with `sender = address(0)` and it
- * returned `remainingWei = 0`. It did NOT call `willPay`, did NOT sign, and did
- * NOT consume quota.
+ * The `eth_call` used selector 0xba6e0dc6 (`checkPayment`, a `view` function):
+ * a read-only quota preview with `sender = address(0)` returning
+ * `remainingWei = 0`. It did not call `willPay`, sign, or consume quota.
  */
 
 import { PHAROS_ATLANTIC_CONFIG } from '../network.js';
 
-/* ════════════════════════════════════════════════════════════════════════
- * Observation state of THIS PAYLOAD
- * ════════════════════════════════════════════════════════════════════════ */
+/* Observation state of this payload. */
 
 /**
  * The state of the `/api/evidence` payload.
  *
- * R18.2 correction: the previous explanation said "this build performs no RPC
- * calls". That is no longer unconditionally true — the opt-in live preflight
- * (`POST /api/preflight/live`) reads chain state at request time. Rather than
- * leave a claim standing that the code has outgrown, the wording is narrowed to
- * what this endpoint actually guarantees:
- *
- *   - THIS payload contains no live observation. It is assembled from the static
- *     capture below and from compile-time constants.
- *   - A live preflight result belongs to the caller who requested it. It is not
- *     stored, not merged into this payload, and not presented as evidence.
- *
- * `state` is unchanged and remains a constant, not a probe: nothing here is
- * derived from a request, so the value cannot vary with network conditions.
+ * This payload contains no live observation: it is assembled from the static
+ * capture below and compile-time constants. A live preflight result belongs to
+ * the caller who requested it and is not stored, merged into this payload, or
+ * presented as evidence. `state` is a constant, not a probe, so it cannot vary
+ * with network conditions.
  */
 export const RPC_OBSERVATION_STATE = Object.freeze({
   state: 'NOT_OBSERVED_BY_THIS_BUILD' as const,
@@ -81,9 +54,7 @@ export const RPC_OBSERVATION_STATE = Object.freeze({
     'does not write into this payload.',
 });
 
-/* ════════════════════════════════════════════════════════════════════════
- * Provenance block
- * ════════════════════════════════════════════════════════════════════════ */
+/* Provenance block. */
 
 export const HISTORICAL_RPC_PROVENANCE = Object.freeze({
   capturedAt: '2026-12-10T19:31:23.597Z',
@@ -104,9 +75,7 @@ export const HISTORICAL_RPC_PROVENANCE = Object.freeze({
     'refreshed, and not presented as current status by this build.',
 });
 
-/* ════════════════════════════════════════════════════════════════════════
- * Individual historical observations
- * ════════════════════════════════════════════════════════════════════════ */
+/* Individual historical observations. */
 
 export interface HistoricalObservation {
   readonly id: string;
@@ -180,13 +149,10 @@ export const HISTORICAL_RPC_EVIDENCE: readonly HistoricalObservation[] = Object.
   }),
 ]);
 
-/* ════════════════════════════════════════════════════════════════════════
- * Configured (not observed) network values
- * ════════════════════════════════════════════════════════════════════════
- *
- * These come from the SDK's own `PHAROS_ATLANTIC_CONFIG` constant. They are
- * CONFIGURATION — what the build was compiled to target — not observations.
- * The UI must label them as such.
+/*
+ * Configured (not observed) network values, read from the SDK's
+ * `PHAROS_ATLANTIC_CONFIG` constant. These describe what the build targets, not
+ * observations, and the UI must label them as such.
  */
 
 export interface ConfiguredNetworkValue {
@@ -198,11 +164,7 @@ export interface ConfiguredNetworkValue {
 export const CONFIGURED_NETWORK_VALUES: readonly ConfiguredNetworkValue[] = Object.freeze([
   Object.freeze({
     label: 'Chain ID',
-    /*
-     * R15.1: derived from `PHAROS_ATLANTIC_CONFIG.chainId`, the single network
-     * declaration. This list is described as "configured, not observed", and a
-     * literal here could disagree with the configuration it claims to report.
-     */
+    /* Derived from `PHAROS_ATLANTIC_CONFIG.chainId` so it cannot drift. */
     value: PHAROS_ATLANTIC_CONFIG.chainId.toString(),
     note: 'Configured target. Not re-verified against the live chain by this build.',
   }),

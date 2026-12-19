@@ -1,31 +1,21 @@
 /**
- * RAKSA — R13.0 Web Application: API-boundary input validation
+ * Web API-boundary input validation.
  *
- * ─────────────────────────────────────────────────────────────────────────────
- * RESPONSIBILITY
- * ─────────────────────────────────────────────────────────────────────────────
- * Everything arriving from a browser is untrusted. This module is the single
- * place that decides whether a request is acceptable, and it does so BEFORE any
- * SDK code runs, any bytes are decoded, or any cryptography is attempted.
+ * Everything arriving from a browser is untrusted. This is the single place
+ * that decides whether a request is acceptable, before any SDK code runs, any
+ * bytes are decoded, or any cryptography is attempted:
  *
- * ─────────────────────────────────────────────────────────────────────────────
- * DESIGN NOTES
- * ─────────────────────────────────────────────────────────────────────────────
- *  - The accepted request shape is deliberately tiny and closed: exactly
- *    `envelope`, `policyPresetId`, `chainProfileId`. Unknown members are
- *    rejected rather than ignored, so a client cannot smuggle a `sender`,
- *    `policy`, `verdict`, or `chainId` alongside a legitimate envelope.
- *
- *  - `policyPresetId` and `chainProfileId` are IDENTIFIERS, resolved against the
- *    server-owned tables in `config.ts`. The caller selects from a fixed menu; it
- *    cannot define what it selected. This is what keeps "no caller-supplied
- *    policy verdict" true at the transport layer, not merely by convention.
- *
- *  - Validation returns a discriminated result rather than throwing, so the HTTP
- *    layer has no `try/catch` around parsing and cannot leak a stack trace.
- *
- *  - Rejection messages are written for a human reading the UI. They never echo
- *    the submitted envelope back, so a malformed body cannot be reflected.
+ *  - The accepted request shape is closed: exactly `envelope`,
+ *    `policyPresetId`, `chainProfileId`. Unknown members are rejected rather
+ *    than ignored, so a client cannot smuggle a `sender`, `policy`, `verdict`,
+ *    or `chainId` alongside an envelope.
+ *  - `policyPresetId` and `chainProfileId` are identifiers resolved against the
+ *    server-owned tables in `config.ts`; the caller selects from a fixed menu
+ *    and cannot define what it selected.
+ *  - Validation returns a discriminated result rather than throwing, so the
+ *    HTTP layer cannot leak a stack trace.
+ *  - Rejection messages never echo the submitted envelope, so a malformed body
+ *    cannot be reflected.
  */
 
 import {
@@ -38,9 +28,7 @@ import {
 import type { SponsorRole } from '../application/sponsor-roles.js';
 import { normalizeChainId } from '../chain-id.js';
 
-/* ════════════════════════════════════════════════════════════════════════
- * Result type
- * ════════════════════════════════════════════════════════════════════════ */
+/* Result type. */
 
 export interface ValidatedPreflightRequest {
   readonly envelope: string;
@@ -49,21 +37,17 @@ export interface ValidatedPreflightRequest {
 }
 
 /**
- * R18.2 — the LIVE request shape.
+ * The live request shape: {@link ValidatedPreflightRequest} plus one
+ * server-owned selector, `sponsorRole`.
  *
- * Identical to {@link ValidatedPreflightRequest} plus exactly one extra
- * server-owned SELECTOR: `sponsorRole`.
+ * Kept separate from the offline shape so the offline endpoint retains its
+ * closed contract and a policy-only request cannot nudge it toward a chain read
+ * by adding a member. Two endpoints, two shapes, one shared
+ * envelope/preset/profile validator.
  *
- * Why a separate type instead of widening the offline shape: the offline
- * endpoint's closed contract ("exactly `envelope`, `policyPresetId`,
- * `chainProfileId`") is pinned by tests, and a caller who wants a policy-only
- * verdict should not be able to nudge it toward a chain read by adding a member.
- * Two endpoints, two shapes, one shared envelope/preset/profile validator.
- *
- * `sponsorRole` is an identifier resolved against `SPONSOR_ROLES`; it is never
- * an address. A caller may select WHICH sponsor role to evaluate, never WHICH
- * address that role is — the address comes from the canonical role table, so
- * sponsor substitution is still structurally impossible.
+ * `sponsorRole` is an identifier resolved against `SPONSOR_ROLES`, never an
+ * address: a caller selects which sponsor role to evaluate, never which address
+ * that role is, so sponsor substitution remains structurally impossible.
  */
 export interface ValidatedLivePreflightRequest extends ValidatedPreflightRequest {
   readonly sponsorRole: SponsorRole;
@@ -81,7 +65,7 @@ export type ValidationOutcome =
   | { readonly ok: true; readonly value: ValidatedPreflightRequest }
   | ValidationFailure;
 
-/** R18.2 — the outcome of validating a live request. */
+/** The outcome of validating a live request. */
 export type LiveValidationOutcome =
   | { readonly ok: true; readonly value: ValidatedLivePreflightRequest }
   | ValidationFailure;
@@ -117,9 +101,7 @@ function fail(code: string, message: string): ValidationFailure {
   return { ok: false, code, message };
 }
 
-/* ════════════════════════════════════════════════════════════════════════
- * Members the request may carry
- * ════════════════════════════════════════════════════════════════════════ */
+/* Members the request may carry. */
 
 const ALLOWED_MEMBERS: readonly string[] = Object.freeze([
   'envelope',
@@ -128,12 +110,11 @@ const ALLOWED_MEMBERS: readonly string[] = Object.freeze([
 ]);
 
 /**
- * R18.2 — members the LIVE endpoint may carry: the offline three plus
- * `sponsorRole`.
+ * Members the live endpoint may carry: the offline three plus `sponsorRole`.
  *
- * Kept as a separate list rather than widening {@link ALLOWED_MEMBERS}, so the
- * offline endpoint keeps refusing `sponsorRole` as an unknown member. That is
- * deliberate: an offline request must not look like it is about to read a chain.
+ * Kept as a separate list so the offline endpoint keeps refusing `sponsorRole`
+ * as an unknown member; an offline request must not look like it will read a
+ * chain.
  */
 const ALLOWED_LIVE_MEMBERS: readonly string[] = Object.freeze([
   'envelope',
@@ -178,9 +159,7 @@ const REFUSED_MEMBERS: readonly string[] = Object.freeze([
 
 const HEX_BODY = /^[0-9a-fA-F]+$/;
 
-/* ════════════════════════════════════════════════════════════════════════
- * Validation
- * ════════════════════════════════════════════════════════════════════════ */
+/* Validation. */
 
 /**
  * Validate an already-parsed JSON body.
@@ -194,10 +173,10 @@ export function validatePreflightRequest(body: unknown): ValidationOutcome {
 }
 
 /**
- * R18.2 — validate a LIVE preflight request.
+ * Validate a live preflight request.
  *
  * Same body rules as {@link validatePreflightRequest}, plus a required
- * `sponsorRole` identifier. The role is resolved to an ADDRESS later, from the
+ * `sponsorRole` identifier. The role resolves to an address later from the
  * canonical table; nothing here accepts an address.
  */
 export function validateLivePreflightRequest(
@@ -292,15 +271,10 @@ export function validateDraftRequest(body: unknown): DraftValidationOutcome {
     const chainId = readString('chainId', 32);
     if (typeof chainId !== 'string') return chainId;
     /*
-     * R15.1: accept BOTH decimal and 0x-prefixed hex chain ids, and compare by
-     * VALUE downstream. The previous rule accepted only `/^\d+$/`, which
-     * rejected the `0xa8231` form every wallet actually reports through
-     * `eth_chainId` — the browser then had to re-spell the value before it
-     * could be assessed.
-     *
-     * A chain id that does not parse (including `0`, `0x`, signs, exponents,
-     * separators, and anything above uint64) is refused here with the same
-     * `CHAIN_ID_INVALID` code. Nothing is substituted for it.
+     * Accept both decimal and 0x-prefixed hex chain ids and compare by value
+     * downstream. A chain id that does not parse (including `0`, `0x`, signs,
+     * exponents, separators, and anything above uint64) is refused here with
+     * `CHAIN_ID_INVALID`; nothing is substituted for it.
      */
     const normalizedChainId = normalizeChainId(chainId);
     if (normalizedChainId === null) {

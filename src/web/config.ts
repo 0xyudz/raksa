@@ -1,38 +1,20 @@
 /**
- * RAKSA — R13.0 Web Application: server-owned configuration
+ * Server-owned web configuration: chain profiles, policy presets, limits, and
+ * the live-preflight opt-in.
  *
- * ─────────────────────────────────────────────────────────────────────────────
- * WHY THIS FILE EXISTS
- * ─────────────────────────────────────────────────────────────────────────────
- * The preflight API accepts exactly two caller-supplied values: the raw envelope
- * and the *identifier* of a policy preset. It does NOT accept a policy object, a
- * chain id, a sender, a verdict, or a transaction hash.
+ * The preflight API accepts only a raw envelope and the identifier of a policy
+ * preset. Everything here is server-owned: callers cannot invent a rule, widen
+ * a ceiling, add an allowlist entry, supply a sender or verdict, or choose an
+ * arbitrary chain. A caller selects a preset by id, and that is all.
  *
- * Everything in this file is server-owned. A caller can select a preset by id,
- * and that is all: it cannot invent a rule, widen a ceiling, add itself to an
- * allowlist, or choose an arbitrary chain. This is the structural reason the web
- * layer cannot be used to forge an approval — the verdict-producing inputs are
- * fixed here at build time.
- *
- * ─────────────────────────────────────────────────────────────────────────────
- * CHAIN PROFILES — why there is more than one
- * ─────────────────────────────────────────────────────────────────────────────
- * RAKSA targets Pharos Atlantic (chain id 688689). The `atlantic` profile is the
- * production baseline and is the default.
- *
- * The published specification fixture is a chain-1337 envelope. Binding it to
- * 688689 correctly produces `CHAIN_MISMATCH`, which is the honest answer but
- * means the approved / denied / indeterminate policy paths can never be
- * exercised through the UI. The `local-test` profile therefore exists so the
- * full pipeline can be demonstrated against the specification's own test vector.
- *
- * This is a *target network selection*, not a bypass. The chain-binding check
- * still runs on every request and still compares the decoded envelope chain
- * against the selected profile. Selecting `local-test` does not make a 1337
- * envelope valid for Atlantic; it evaluates it against the chain it actually
- * declares, and every result is labelled with the profile it was evaluated
- * under. `isProductionBaseline` is surfaced to the UI so an approval under
- * `local-test` can never be mistaken for Atlantic sponsorship eligibility.
+ * Two chain profiles exist:
+ *  - `atlantic`: the production baseline (Pharos Atlantic, chain id 688689)
+ *    and the default.
+ *  - `local-test`: binds to chain 1337 so the specification fixture can
+ *    exercise the full pipeline. It is a target-network selection, not a
+ *    bypass: chain binding still runs on every request, and
+ *    `isProductionBaseline` lets the UI label results so an approval under
+ *    `local-test` is never presented as Atlantic eligibility.
  */
 
 import type { PolicySet } from '../types.js';
@@ -42,9 +24,7 @@ import {
 } from '../gas-policy.js';
 import { PHAROS_ATLANTIC_CONFIG } from '../network.js';
 
-/* ════════════════════════════════════════════════════════════════════════
- * Chain profiles
- * ════════════════════════════════════════════════════════════════════════ */
+/* Chain profiles. */
 
 export interface ChainProfile {
   /** Stable identifier the API accepts. */
@@ -66,10 +46,7 @@ export interface ChainProfile {
 export const CHAIN_PROFILES: readonly ChainProfile[] = Object.freeze([
   Object.freeze({
     id: 'atlantic',
-    /*
-     * R15.1: derived from the single network declaration in `src/network.ts`.
-     * A second literal here could drift from the SDK's own chain binding.
-     */
+    /* Derived from the single network declaration in `src/network.ts`. */
     chainId: BigInt(PHAROS_ATLANTIC_CONFIG.chainId),
     label: PHAROS_ATLANTIC_CONFIG.chainName,
     description:
@@ -95,26 +72,19 @@ export function findChainProfile(id: string): ChainProfile | undefined {
   return CHAIN_PROFILES.find((profile) => profile.id === id);
 }
 
-/* ════════════════════════════════════════════════════════════════════════
- * Policy presets
- * ════════════════════════════════════════════════════════════════════════
+/*
+ * Policy presets. Each is a complete frozen `PolicySet`, never mutated and
+ * never assembled from caller input. They span the three policy outcomes
+ * through real engine evaluations:
  *
- * Each preset is a complete `PolicySet`. They are frozen and shared, never
- * mutated, and never assembled from caller input.
+ *   standard       -> all rules PASS              -> POLICY_APPROVED
+ *   transfer-gas   -> gas ceiling violated        -> POLICY_DENIED
+ *   target-scoped  -> target undecidable (to=null)-> POLICY_INDETERMINATE
+ *   sender-scoped  -> sender not enrolled         -> POLICY_DENIED
  *
- * The four presets deliberately span the three policy outcomes the task
- * requires the UI to distinguish, so that each outcome is reachable through a
- * real engine evaluation rather than a hard-coded demo value:
- *
- *   standard       -> every rule PASSES            -> POLICY_APPROVED
- *   transfer-gas   -> gas ceiling violated         -> POLICY_DENIED
- *   target-scoped  -> target undecidable (to=null) -> POLICY_INDETERMINATE
- *   sender-scoped  -> sender not enrolled          -> POLICY_DENIED
- *
- * The `sender-scoped` preset is the strongest evidence that the pinned
- * composition really does supply the recovered sender to the policy engine: its
- * rejection message names the address recovered from the envelope, which the
- * caller never supplied and cannot influence.
+ * `sender-scoped` shows that provenance reaches the engine: its rejection
+ * message names the address recovered from the envelope, which the caller never
+ * supplies and cannot influence.
  */
 
 export interface PolicyPreset {
@@ -129,26 +99,16 @@ export interface PolicyPreset {
 }
 
 /**
- * `standard` — value-ceiling policy with NO invented gas ceiling.
+ * `standard` — value-ceiling policy with no invented gas ceiling.
  *
- * This preset previously carried a 10,000,000 gas ceiling mirrored from
- * `POLICY_TEMPLATES.permissive`. Tracing that value (see `src/gas-policy.ts`)
- * shows it was an internal placeholder, not a Pharos protocol limit and not
- * a sponsor constraint, and describing it as "protocol-shaped" was incorrect.
  * Official Pharos documentation specifies no per-transaction protocol gas
- * ceiling (NOT SPECIFIED BY OFFICIAL PHAROS DOCUMENTATION), so no
- * replacement number has been invented.
+ * ceiling, so none is asserted here. Gas is governed where evidence exists:
+ * offline, sufficiency is not decidable from the envelope alone; live, the
+ * unified pipeline reads the sponsor's immutable `maxGasLimitPerTx` at a pinned
+ * block and applies the estimate-plus-20% sufficiency check.
  *
- * Gas is instead governed where evidence actually exists:
- *  - offline, gas sufficiency is not decidable from the envelope alone and
- *    is not asserted here;
- *  - live, the unified pipeline reads the sponsor's immutable
- *    `maxGasLimitPerTx` at a pinned block and applies the documented
- *    estimate-plus-20% sufficiency check.
- *
- * The 100 PHRS value ceiling is preserved unchanged and remains fully
- * independent of gas policy. It is decidable for any structurally valid
- * 0x53 envelope, so this preset still reaches the approval path.
+ * The 100 PHRS value ceiling is decidable for any structurally valid 0x53
+ * envelope, so this preset still reaches the approval path.
  */
 const STANDARD: PolicySet = Object.freeze({
   id: 'standard',
@@ -167,16 +127,12 @@ const STANDARD: PolicySet = Object.freeze({
 }) as PolicySet;
 
 /**
- * `transfer-gas` — a deliberately tight gas ceiling at the native-transfer
- * intrinsic cost.
+ * `transfer-gas` — a tight demonstration ceiling at the native-transfer
+ * intrinsic cost (21,000 gas, aligned with the Ethereum EVM table).
  *
- * 21,000 is the plain-transfer intrinsic cost under the EVM gas table that
- * official Pharos documentation states Pharos pricing is fully aligned with
- * (see `src/gas-policy.ts`). Any envelope requesting more is refused by a
- * decidable rule, which produces a real `POLICY_DENIED` (not an
- * indeterminate). This preset is a RAKSA demonstration policy built on that
- * documented figure; it is not a Pharos protocol ceiling and not a sponsor
- * rule.
+ * Any envelope requesting more is refused by a decidable rule, producing a
+ * real `POLICY_DENIED`. This is a RAKSA demonstration policy built on that
+ * documented figure; it is not a Pharos protocol ceiling or a sponsor rule.
  */
 const TRANSFER_GAS: PolicySet = Object.freeze({
   id: 'transfer-gas',
@@ -197,10 +153,9 @@ const TRANSFER_GAS: PolicySet = Object.freeze({
 /**
  * `target-scoped` — restrict sponsorship to the ChallengeSponsor reference app.
  *
- * `TARGET_ALLOWLIST` is genuinely undecidable for a contract-creation envelope
- * (no `to` address exists), and the engine reports INDETERMINATE rather than
- * inventing a PASS or a FAIL. That makes this the preset that demonstrates the
- * "absence of an answer is not an approval" property.
+ * `TARGET_ALLOWLIST` is undecidable for a contract-creation envelope (no `to`
+ * address exists), so the engine reports INDETERMINATE rather than inventing a
+ * PASS or FAIL: absence of an answer is not an approval.
  */
 const TARGET_SCOPED: PolicySet = Object.freeze({
   id: 'target-scoped',
@@ -219,13 +174,9 @@ const TARGET_SCOPED: PolicySet = Object.freeze({
 }) as PolicySet;
 
 /**
- * `sender-scoped` — an allowlist with one enrolled address that is deliberately
- * NOT the fixture sender.
- *
- * The point is the rejection message: it names the address recovered from the
- * envelope. If the composition were not supplying `verifiedSender`, the rule
- * would be INDETERMINATE instead of FAIL. A FAIL here is therefore positive
- * evidence that sender provenance reached the policy engine.
+ * `sender-scoped` — an allowlist holding one address that is deliberately not
+ * the fixture sender. A valid envelope is refused, and the rejection names the
+ * sender recovered from the envelope, which only the engine can supply.
  */
 const SENDER_SCOPED: PolicySet = Object.freeze({
   id: 'sender-scoped',
@@ -287,13 +238,10 @@ export function findPolicyPreset(id: string): PolicyPreset | undefined {
   return POLICY_PRESETS.find((preset) => preset.id === id);
 }
 
-/* ════════════════════════════════════════════════════════════════════════
- * Request limits
- * ════════════════════════════════════════════════════════════════════════
- *
- * The API boundary enforces these before any SDK work happens. They are
- * independent of the SDK's own `MAX_ENVELOPE_BYTES` so that a hostile body is
- * rejected without ever being buffered in full.
+/*
+ * Request limits, enforced before any SDK work. Independent of the SDK's own
+ * `MAX_ENVELOPE_BYTES` so a hostile body is rejected without being buffered in
+ * full.
  */
 
 /** Maximum accepted HTTP request body, in bytes. */
@@ -302,15 +250,11 @@ export const MAX_REQUEST_BODY_BYTES = 2 * 1024 * 1024;
 /** Maximum accepted envelope string length, in characters (2 MiB of hex + `0x`). */
 export const MAX_ENVELOPE_HEX_CHARS = 2 * 1024 * 1024 + 2;
 
-/* ──────────────────────────────────────────────────────────────────────────
- * Operational limits (C18)
- * ──────────────────────────────────────────────────────────────────────────
- *
- * These bound *availability*, not trust. They exist so one client cannot
- * starve the process of sockets, memory, or event-loop time, and so a hung
- * upload cannot hold a connection forever. They never change a verdict: a
- * throttled request is refused (429/503), it is never evaluated with a
- * degraded rule set.
+/*
+ * Operational limits. These bound availability, not trust: one client cannot
+ * starve the process of sockets, memory, or event-loop time, and a hung upload
+ * cannot hold a connection forever. They never change a verdict: a throttled
+ * request is refused (429/503), never evaluated with a degraded rule set.
  */
 
 /**
@@ -387,32 +331,22 @@ export function allowsRemoteBind(env: NodeJS.ProcessEnv = process.env): boolean 
   return env['RAKSA_ALLOW_REMOTE'] === '1';
 }
 
-/* ──────────────────────────────────────────────────────────────────────────
- * R18.2 — the live preflight opt-in
- * ──────────────────────────────────────────────────────────────────────────
+/*
+ * Live preflight opt-in.
  *
- * R13.0's web application performed no network I/O at all. R18.2 adds ONE
- * read-only path to the real chain, and it is OFF by default for a reason that
- * is not merely conservative:
- *
- *   - The offline contract is pinned by regression tests that assert this build
- *     performs zero RPC calls. Silently enabling a network path would make those
- *     assertions false while they still passed, which is worse than a failing
- *     test.
- *   - A local tool that reaches a public endpoint on page load is a surprise.
- *     Reaching it only when the operator says so is the honest default.
- *
- * Opting in is a single explicit act (`RAKSA_LIVE_PREFLIGHT=1`, or
- * `livePreflight: true` when embedding the server). Opting in does NOT enable
- * any write: the transport's method allowlist contains reads only.
+ * Offline verification performs no network I/O; the live preflight adds one
+ * read-only path to the chain, OFF by default. Opting in is an explicit act
+ * (`RAKSA_LIVE_PREFLIGHT=1`, or `livePreflight: true` when embedding): a local
+ * tool must not reach a public endpoint on page load, and the offline contract
+ * (zero RPC calls) stays true unless requested. Opting in never enables a
+ * write; the transport's method allowlist contains reads only.
  */
 
 /**
  * Whether the live preflight endpoint is enabled.
  *
- * Off unless `RAKSA_LIVE_PREFLIGHT=1`. The comparison is exact, so `true`,
- * `yes`, `TRUE` and `0` all leave it off — an ambiguous value must not be read
- * as consent.
+ * Off unless `RAKSA_LIVE_PREFLIGHT=1`. The comparison is exact, so ambiguous
+ * values such as `true`, `yes`, `TRUE` and `0` leave it off.
  */
 export function allowsLivePreflight(env: NodeJS.ProcessEnv = process.env): boolean {
   return env['RAKSA_LIVE_PREFLIGHT'] === '1';

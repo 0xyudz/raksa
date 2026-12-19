@@ -8,54 +8,37 @@
  *     envelope         = 0x53 ‖ RLP([field_0 … field_13])
  *
  * Specification baseline:
- *   docs/phase-2c/PHASE_2C_2B_2_0_DIGEST_SPECIFICATION.md  (§1–§3)
- *   docs/phase-2c/PHASE_2C_2B_2_0_SIGNATURE_SECURITY_AUDIT.md  (§5–§12)
+ *   docs/phase-2c/PHASE_2C_2B_2_0_DIGEST_SPECIFICATION.md (§1–§3)
+ *   docs/phase-2c/PHASE_2C_2B_2_0_SIGNATURE_SECURITY_AUDIT.md (§5–§12)
  *
- * ── SCOPE ───────────────────────────────────────────────────────────
- * LOCAL ONLY. This module signs and assembles. It does NOT broadcast, does not
- * send RPC writes, does not deploy, does not activate wallets, and does not
- * interact with the SponsorRegistry. It performs no network I/O of any kind.
+ * LOCAL ONLY: signs and assembles; no broadcasting, RPC writes, deployment,
+ * wallet activation, SponsorRegistry interaction, or network I/O.
  *
- * ── NO KEY MATERIAL PASSES THROUGH THIS MODULE ──────────────────────
- * No function here accepts, stores, returns, or logs a private key. Signing is
- * delegated to a `DigestSigner` — an object that already holds its own key and
- * exposes only `address` and `sign({ hash })`. Use
- * `digestSignerFromAccount(privateKeyToAccount(pk))` from `viem/accounts`.
+ * No key material passes through this module. Signing is delegated to a
+ * `DigestSigner` that holds its own key and exposes only `address` and
+ * `sign({ hash })`.
  *
- * ── NO DUPLICATION ──────────────────────────────────────────────────
- *   - digests come from `digests.ts`   (`computeSenderDigest`/`computePayerDigest`)
- *   - scalar/low-s/y_parity rules come from `validation.ts`
- *   - envelope bytes come from `encoding/envelope.ts`
- *   - recovery/verification comes from `recovery.ts`
- * Nothing is re-implemented here; this module only sequences those layers.
+ * Digests come from `digests.ts`, scalar/low-s/y_parity rules from
+ * `validation.ts`, envelope bytes from `encoding/envelope.ts`, and
+ * recovery/verification from `recovery.ts`.
  *
- * ── VIEM RETURNS LEGACY `v`, NOT `y_parity` ─────────────────────────
- * `LocalAccount.sign({ hash })` returns a 65-byte hex blob whose TRAILING byte
- * is `1b` (27) or `1c` (28) — the legacy `v` encoding — not `00`/`01`. This was
- * verified empirically against viem@2.58.10. Passing that byte through as
- * `y_parity` would produce a protocol-invalid transaction. Every signature is
- * therefore PARSED and NORMALISED to `y_parity ∈ {0,1}` here, and any trailing
- * byte outside {0,1,27,28} is rejected.
+ * VIEM RETURNS LEGACY `v`, NOT `y_parity`: `LocalAccount.sign` returns a
+ * trailing byte of `1b` (27) or `1c` (28). Every signature is parsed and
+ * normalised to `y_parity ∈ {0,1}`; any trailing byte outside {0,1,27,28} is
+ * rejected.
  *
- * ── LOW-S IS ENFORCED INDEPENDENTLY ─────────────────────────────────
- * viem signs with `lowS: true`, but that is an implementation detail of the
- * library, not a contract we control. Every produced signature is re-validated
- * with `validateSignatureScalars`, which enforces `0 < r < n`, `0 < s < n`, and
- * `s <= n/2`. A signer that returns a high-s signature is rejected.
+ * LOW-S IS ENFORCED INDEPENDENTLY: every produced signature is re-validated
+ * with `validateSignatureScalars`, enforcing `0 < r < n`, `0 < s < n`, and
+ * `s <= n/2`.
  *
- * ── EOA PAYER ONLY ──────────────────────────────────────────────────
- * `signPayerAuthorization` implements the EOA payer path only. A contract payer
- * does NOT sign a digest: it authorizes through
- * `ISponsor.willPay(PaymentContext)`, an executed call with state, gas
- * accounting, and a SELFDESTRUCT prohibition. That is deliberately NOT
- * implemented here. `assertEoaPayerPath` makes the boundary explicit and
- * throws `ContractPayerUnsupportedError` for a payer with code.
+ * EOA PAYER ONLY: a contract payer authorizes through
+ * `ISponsor.willPay(PaymentContext)`, not an ECDSA signature.
+ * `assertEoaPayerPath` makes the boundary explicit and throws
+ * `ContractPayerUnsupportedError` for a payer with code.
  *
- * ── WHAT A SIGNED TRANSACTION DOES NOT PROVE ────────────────────────
- * That any network accepts it. Local assembly proves the bytes are canonically
- * encoded, the digests match the protocol, and both signatures recover to the
- * intended accounts. It proves nothing about Atlantic Testnet acceptance,
- * sponsor funding, nonce availability, or fee sufficiency.
+ * Local assembly proves canonical encoding, matching digests, and signature
+ * recovery — not network acceptance, sponsor funding, nonce availability, or
+ * fee sufficiency.
  */
 
 import { recoverAddress } from 'viem';
@@ -83,10 +66,6 @@ import { computePayerDigest, computeSenderDigest } from './digests.js';
 import { serializeNativeSponsoredTransaction } from './encoding/envelope.js';
 import { decodeEoaPayerSignature, recoverPayer, recoverSender } from './recovery.js';
 import { deepFreeze } from '../pharos-0x53/immutability.js';
-
-/* ────────────────────────────────────────────────────────────────────
- * Errors
- * ──────────────────────────────────────────────────────────────────── */
 
 /**
  * Stable, documented failure codes.
@@ -152,10 +131,6 @@ export class ContractPayerUnsupportedError extends Error {
   }
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Signer abstraction
- * ──────────────────────────────────────────────────────────────────── */
-
 /**
  * The minimum a local signer must expose.
  *
@@ -203,10 +178,6 @@ export function digestSignerFromAccount(account: LocalAccount): DigestSigner {
   };
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Internal helpers
- * ──────────────────────────────────────────────────────────────────── */
-
 /** Assert a signer is structurally usable. */
 function assertSigner(signer: unknown, operation: string): asserts signer is DigestSigner {
   if (typeof signer !== 'object' || signer === null) {
@@ -236,7 +207,8 @@ function summarize(findings: readonly { code: string; field: string; severity: s
 /**
  * Parse a 65-byte `r ‖ s ‖ v` blob into validated `(r, s, yParity)`.
  *
- * ── THE TRAILING BYTE IS NOT y_parity ───────────────────────────────
+ * THE TRAILING BYTE IS NOT y_parity
+ *
  * viem emits the legacy `v` (27/28) here, not the EIP-2718 `y_parity` (0/1).
  * Accepting only 0/1 would reject every viem signature; accepting 27/28
  * verbatim would produce a protocol-invalid transaction. Both encodings are
@@ -287,7 +259,7 @@ function parseSignature(
     );
   }
 
-  // Range + low-s enforcement, reusing the B.1.1 validator.
+  // Range + low-s enforcement, reusing the shared validator.
   const scalarResult = validateSignatureScalars(r, s, fieldPrefix);
   if (!scalarResult.valid) {
     throw new SigningError(
@@ -324,15 +296,11 @@ function normalizeAddress(address: string): string {
   return address.toLowerCase();
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Contract payer boundary
- * ──────────────────────────────────────────────────────────────────── */
-
 /**
  * Refuse the contract-payer path explicitly.
  *
  * The payer authorization path is selected by the payer's ACCOUNT CODE, which
- * is contextual state obtained from the chain. This SDK phase cannot read it,
+ * is contextual state obtained from the chain. This module cannot read it,
  * so the caller must supply it. When `payerHasCode` is true, no ECDSA
  * signature exists to produce: the contract authorizes by executing
  * `willPay(PaymentContext)`.
@@ -347,10 +315,6 @@ export function assertEoaPayerPath(
     throw new ContractPayerUnsupportedError(operation, 'contract');
   }
 }
-
-/* ────────────────────────────────────────────────────────────────────
- * Sender signing
- * ──────────────────────────────────────────────────────────────────── */
 
 /**
  * Sign the sender digest and return the three payload signature fields.
@@ -377,7 +341,7 @@ export async function computeSenderSignature(
   const raw = await signDigest(sender, digest, 'computeSenderSignature');
   const signature = parseSignature(raw, 'computeSenderSignature', 'senderSignature');
 
-  // Verify by recovery, reusing the B.2.1 recovery layer end to end.
+  // Verify by recovery, reusing the recovery layer end to end.
   const probe: NativeSponsoredTransaction = { ...unsigned, senderSignature: signature };
   const recovered = await recoverSender(probe);
 
@@ -391,10 +355,6 @@ export async function computeSenderSignature(
 
   return signature;
 }
-
-/* ────────────────────────────────────────────────────────────────────
- * EOA payer signing
- * ──────────────────────────────────────────────────────────────────── */
 
 /**
  * Sign the EOA payer digest and return the 65-byte `payerData` blob.
@@ -481,10 +441,6 @@ export async function computePayerAuthorization(
   return payerData;
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Assembly
- * ──────────────────────────────────────────────────────────────────── */
-
 /**
  * Verification metadata returned alongside an assembled transaction.
  *
@@ -530,9 +486,7 @@ export interface SignAndAssembleParameters {
   readonly payerKind?: 'eoa';
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * R13.5 — input detachment and result sealing
- * ──────────────────────────────────────────────────────────────────── */
+/* Input detachment and result sealing */
 
 /**
  * Copy an access list so the returned transaction never shares a mutable array
@@ -617,7 +571,8 @@ function finalizeSignedTransactionResult(
 /**
  * Sign both digests, assemble the 14-field transaction, verify, and serialize.
  *
- * ── ORDERING: THE PAYER SIGNS FIRST ─────────────────────────────────
+ * ORDERING: THE PAYER SIGNS FIRST
+ *
  * The two digests have an apparently circular dependency:
  *
  *   - `payer_digest` binds the sender ADDRESS;
@@ -632,7 +587,7 @@ function finalizeSignedTransactionResult(
  *   4. verify by recovery that step 3 really yields `senderSigner.address`.
  *
  * Signing the sender first and attaching `payerData` afterwards would produce a
- * signature that no longer recovers to the sender, because `payerData` is one
+ * signature that would not recover to the sender, because `payerData` is one
  * of the eleven fields the sender commits to. Recovery in step 4 is the check
  * that catches any such misordering, so it is not redundant.
  *

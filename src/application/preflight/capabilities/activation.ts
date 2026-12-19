@@ -1,14 +1,7 @@
 /**
- * RAKSA — R14.0 (C8): Sender Activation Observation
+ * Sender Activation Observation.
  *
- * ── THE DEFECT THIS ADDRESSES ────────────────────────────────────────────────
- * `challenge-wallets/readiness.ts` hardcodes `activationStatus: 'UNKNOWN'`, and
- * its tests assert it stays `'UNKNOWN'`. That is honest but disconnected: the
- * preflight pipeline never surfaced even that much, so a consumer had no way to
- * tell "activation is not a precondition" from "we forgot to check".
- *
- * ── WHAT THE SOURCES ACTUALLY SAY (and why nothing more is implemented) ──────
- * The repository's own protocol notes are unambiguous:
+ * The protocol sources record:
  *
  *   docs/INTEGRATION_FEASIBILITY_MATRIX.md
  *     "Automatic sender activation            SUPPORTED"
@@ -17,30 +10,20 @@
  *     "Account Activation Check               OFFCHAIN_ONLY
  *        No dedicated query available"
  *   docs/NATIVE_TX_VERIFICATION.md
- *     records the activation-research hypotheses, none confirmed as a query.
+ *     activation-research hypotheses only; none confirmed as a query.
  *
- * So there is NO authoritative activation read: no function selector, no storage
- * slot, no RPC method, no rule. Inventing one is forbidden. Inferring activation
- * from a non-zero balance, a non-empty code, or a successful unrelated call is
- * also forbidden — each of those is a different fact and would be a fabricated
- * guarantee.
+ * There is no authoritative activation read: no function selector, storage
+ * slot, RPC method, or rule. Inventing one is forbidden, as is inferring
+ * activation from balance, code presence, or an unrelated call success.
  *
- * ── THE RESULT THEREFORE IS `UNKNOWN`, ON PURPOSE AND LOUDLY ─────────────────
- * This module returns a typed `UNKNOWN` observation that names the exact blocker.
- * It is a non-blocking observation, not a mandatory gate, because the protocol's
- * documented behaviour is ATOMIC auto-activation: an unactivated account is
- * activated by its first sponsored transaction. Requiring a pre-check the
- * protocol does not define would reject every first-time sender.
- *
- * The one thing this module will never do is claim `ACTIVE` without an
- * authoritative probe. There is currently no such probe, so `ACTIVE` and
- * `INACTIVE` are unreachable on purpose — the type keeps them expressible for a
- * future session that obtains verified semantics, and a test pins today's truth.
+ * This module returns a typed `UNKNOWN` observation naming the exact blocker.
+ * It is non-blocking because the protocol documents atomic auto-activation on
+ * the first sponsored transaction; gating on a pre-check the protocol does not
+ * define would reject every first-time sender. `ACTIVE` and `INACTIVE` stay in
+ * the type for a future verified probe, but are unreachable today.
  */
 
-/* ══════════════════════════════════════════════════════════════════════════════
- * Vocabulary
- * ══════════════════════════════════════════════════════════════════════════════ */
+/* Vocabulary. */
 
 /** The activation state of a sender account. */
 export type ActivationStatus =
@@ -81,9 +64,7 @@ export interface ActivationObservation {
   readonly explanation: string;
 }
 
-/* ══════════════════════════════════════════════════════════════════════════════
- * The observation
- * ══════════════════════════════════════════════════════════════════════════════ */
+/* The observation. */
 
 /** Parameters for {@link observeSenderActivation}. Kept minimal on purpose. */
 export interface ActivationObservationParameters {
@@ -96,13 +77,10 @@ export interface ActivationObservationParameters {
 /**
  * Observe a sender's activation state.
  *
- * Today this ALWAYS returns `UNKNOWN` with `NO_AUTHORITATIVE_METHOD`. That is not
- * a stub to be filled in later with a guess; it is the honest result of the
- * protocol not defining an activation query. The exact blocker is stated in the
- * returned `explanation` so a dashboard or CLI can show it verbatim.
- *
- * The function takes no RPC and reads no chain state, precisely so it CANNOT
- * accidentally infer activation from balance, code, or nonce.
+ * Always returns `UNKNOWN` with `NO_AUTHORITATIVE_METHOD` while the protocol
+ * defines no activation query; the exact blocker is stated in `explanation`.
+ * The function takes no RPC and reads no chain state, so it cannot infer
+ * activation from balance, code, or nonce.
  */
 export function observeSenderActivation(
   parameters: ActivationObservationParameters,

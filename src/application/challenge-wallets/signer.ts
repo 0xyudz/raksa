@@ -1,69 +1,24 @@
 /**
- * RAKSA — R18.0 (G-A2): the production signing path
+ * RAKSA — Challenge Wallet Signing
  *
- * ════════════════════════════════════════════════════════════════════════════
- * THE GAP THIS CLOSES
- * ════════════════════════════════════════════════════════════════════════════
- * Before this module, RAKSA could not produce a signed envelope in production
- * code at all:
+ * Production signing path for challenge wallet transactions. All Pharos
+ * Atlantic sponsors are contracts, so the correct path is
+ * `signContractPayerTransaction`; the EOA-payer path (`signAndAssemble`) is not
+ * used here.
  *
- *   - `config.ts` derived an ADDRESS from an env key and then dropped the key.
- *     It deliberately never signed. Correct as a posture, but terminal: the
- *     key was unreachable to every signing primitive.
- *   - `signAndAssemble` and `signContractPayerTransaction` were called ONLY
- *     from tests, always with `privateKeyToAccount(generatePrivateKey())` or a
- *     published fixture key.
- *   - No production module read `CHALLENGE_WALLET_*_PRIVATE_KEY` and handed it
- *     to a signer.
- *
- * So the documented flow ("sign the envelope, then submit it") had no
- * implementation for its first half. This module is that half, and nothing
- * more.
- *
- * ════════════════════════════════════════════════════════════════════════════
- * WHICH SIGNING PATH — AND WHY IT IS THE CONTRACT ONE
- * ════════════════════════════════════════════════════════════════════════════
- * All three Pharos Atlantic sponsors (FaucetSponsor, ChallengeSponsor,
- * TargetedSponsor) are deployed CONTRACTS, so the gas payer is a contract
- * account. A contract payer has no key and produces no `payerData` signature:
- * the node authorizes it by executing `willPay(PaymentContext)` on chain.
- *
- * Therefore the correct production path is `signContractPayerTransaction` from
- * `contract-payer.ts` — NOT `signAndAssemble`, whose EOA-payer branch requires
- * a payer signature that cannot exist here. `signAndAssemble` is retained and
- * still correct for a genuinely EOA payer; it is simply not what the challenge
- * needs, and this module does not pretend otherwise.
- *
- * ════════════════════════════════════════════════════════════════════════════
  * SECURITY CONTRACT
- * ════════════════════════════════════════════════════════════════════════════
- *  1. The key is read from an `EnvSource` supplied by the caller. This module
- *     never touches `process.env` directly, so a test can prove key handling
- *     without a real environment and a caller can supply a scoped view.
- *  2. The key is validated by the EXISTING `validatePrivateKeyFormat`, which
- *     already rejects zero, out-of-range and malformed scalars and whose errors
- *     carry only a variable NAME.
- *  3. The key is passed to `privateKeyToAccount`, adapted with
- *     `digestSignerFromAccount`, and the local reference is dropped immediately.
- *     Only the resulting `DigestSigner` survives the call.
- *  4. NO function here returns, logs, serialises or embeds key material. The
- *     returned objects contain public addresses, signatures and serialized
- *     bytes only. `guard-r18-signer.test.ts` asserts this by scanning every
- *     serialised result for the key's hex body.
- *  5. Signing is LOCAL and OFFLINE. This module performs no I/O of any kind:
- *     no `fetch`, no RPC, no filesystem, no `eth_sendRawTransaction`. It cannot
- *     broadcast even if asked, because it has no capability to do so.
- *  6. Signing is a SEPARATE, EXPLICIT action from preflight. A preflight never
- *     signs; this module never preflights. A caller composes them deliberately.
+ *   1. The key comes only from the caller-supplied `EnvSource` (never
+ *      `process.env` directly), is validated by `validatePrivateKeyFormat`,
+ *      passed to `privateKeyToAccount`, adapted via `digestSignerFromAccount`,
+ *      and the local reference is dropped.
+ *   2. No function returns, logs, serialises, or embeds key material; results
+ *      contain only public addresses, signatures, and serialized bytes.
+ *   3. Signing is local and offline: no network I/O, no RPC, no broadcast.
+ *      Signing is a separate explicit action from preflight.
  *
- * ════════════════════════════════════════════════════════════════════════════
- * KNOWN LIMITATION (stated, not papered over)
- * ════════════════════════════════════════════════════════════════════════════
- * JavaScript strings are immutable and garbage-collected. The key string exists
- * transiently on the heap during derivation and cannot be zeroised. This is
- * inherent to the runtime, is already documented in `config.ts`, and is not
- * fixable at this layer. What IS guaranteed is that no key value escapes into
- * any value this module returns.
+ * JavaScript strings cannot be zeroised, so the key transiently exists on the
+ * heap during derivation; what is guaranteed is that no key value escapes into
+ * any returned value.
  */
 
 import { privateKeyToAccount } from 'viem/accounts';
@@ -93,10 +48,6 @@ import {
   normalizeAddress,
   validatePrivateKeyFormat,
 } from './config.js';
-
-/* ════════════════════════════════════════════════════════════════════════════
- * Errors
- * ════════════════════════════════════════════════════════════════════════════ */
 
 export type ChallengeWalletSignerErrorCode =
   /** The role's private-key env var is absent or empty. */
@@ -130,10 +81,6 @@ export class ChallengeWalletSignerError extends Error {
     Object.setPrototypeOf(this, ChallengeWalletSignerError.prototype);
   }
 }
-
-/* ════════════════════════════════════════════════════════════════════════════
- * A role-scoped signer
- * ════════════════════════════════════════════════════════════════════════════ */
 
 /**
  * A signer bound to one challenge role.
@@ -228,10 +175,6 @@ export function roleSignerFromEnv(
 
   return Object.freeze({ role, address, envVar: meta.privateKeyEnvVar, signer });
 }
-
-/* ════════════════════════════════════════════════════════════════════════════
- * Signing a challenge transaction
- * ════════════════════════════════════════════════════════════════════════════ */
 
 /** Parameters for {@link signChallengeTransaction}. */
 export interface SignChallengeTransactionParameters {
@@ -328,14 +271,10 @@ export async function signChallengeTransaction(
   });
 }
 
-/* ════════════════════════════════════════════════════════════════════════════
- * Non-capability statement
- * ════════════════════════════════════════════════════════════════════════════ */
-
 /*
  * This module deliberately has NO submission function. It produces bytes and
- * stops. Submission lives in `application/pharos-0x53/transports/
- * rpc-submission-transport.ts`, is constructed explicitly, and is never imported
- * here — so "sign" and "broadcast" remain two separate, separately-authorised
- * actions. A caller cannot reach the network by calling anything in this file.
+ * stops. Submission lives elsewhere, is constructed explicitly, and is never
+ * imported here — so "sign" and "broadcast" remain two separate, separately
+ * authorised actions. A caller cannot reach the network by calling anything in
+ * this file.
  */

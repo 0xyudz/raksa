@@ -1,5 +1,5 @@
 /**
- * RAKSA — Challenge Wallet Readiness CLI (Phase 2C.2C.1)
+ * RAKSA — Challenge Wallet Readiness CLI
  *
  * STRICTLY READ-ONLY. This CLI cannot sign, simulate, or broadcast anything.
  * It issues only eth_chainId, eth_blockNumber, eth_getBlockByNumber,

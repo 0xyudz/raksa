@@ -1,59 +1,37 @@
 /**
  * RAKSA — Native Sponsored Transaction Signature Recovery (type 0x53)
  *
- * Recovers the sender and EOA payer addresses from their ECDSA signatures, and
+ * Recovers the sender and EOA payer addresses from their ECDSA signatures and
  * compares recovered addresses against expected ones.
  *
  * Specification baseline:
- *   docs/phase-2c/PHASE_2C_2B_2_0_SIGNATURE_SECURITY_AUDIT.md  (§5–§12)
- *   docs/phase-2c/PHASE_2C_2B_2_0_DIGEST_SPECIFICATION.md  (§3)
- *   docs/phase-2c/PHASE_2C_2B_0_PROTOCOL_SPECIFICATION.md (rev 2)  §3
+ *   docs/phase-2c/PHASE_2C_2B_2_0_SIGNATURE_SECURITY_AUDIT.md (§5–§12)
+ *   docs/phase-2c/PHASE_2C_2B_2_0_DIGEST_SPECIFICATION.md (§3)
+ *   docs/phase-2c/PHASE_2C_2B_0_PROTOCOL_SPECIFICATION.md (rev 2) §3
  *
- * ── SCOPE ───────────────────────────────────────────────────────────
- * Recovery only. This module does NOT sign, does NOT hold or request private
- * keys, does NOT broadcast, does NOT touch RPC, and does NOT serialize or hash
- * transactions. Digests come from `digests.ts`.
+ * Recovery only: no signing, private keys, broadcasting, RPC, or serialization.
+ * Digests come from `digests.ts`. `viem`'s `recoverAddress` is async, so every
+ * exported function here is async.
  *
- * ── ASYNC BY NECESSITY ──────────────────────────────────────────────
- * `viem`'s `recoverAddress` is `async`; it lazily imports `@noble/curves`
- * internally. `@noble/curves` is a TRANSITIVE dependency of `viem`, not a
- * declared project dependency, so importing it directly would be undeclared
- * and would require a manifest change. Every exported function here is
- * therefore `async`.
+ * RECOVERY IS NOT VALIDATION
+ * The protocol requires clients not to accept a signature merely because it
+ * recovers to an address. Two rules viem does not enforce are checked here
+ * before any recovery call, using the static validators in `validation.ts`:
+ *   1. `y_parity ∈ {0,1}` — viem silently coerces 27/28.
+ *   2. Low-s (`s <= n/2`) — viem accepts high-s signatures.
+ * Without these, a malleated `(r, n-s, 1-y_parity)` twin would produce a second
+ * valid transaction with a different hash for one intent.
  *
- * ── RECOVERY IS NOT VALIDATION ──────────────────────────────────────
- * The protocol is explicit: "clients MUST NOT accept a signature merely
- * because it recovers to an address." Two protocol rules are NOT enforced by
- * `viem`, verified empirically against viem@2.58.10:
+ * EOA ONLY — CONTRACT PAYERS ARE A DIFFERENT PATH
+ * `recoverPayer` applies only when the payer account has empty code. The path
+ * is decided by account code (contextual state unavailable here) and must not
+ * be inferred from `payerData` length. A contract payer authorizes through
+ * `ISponsor.willPay(PaymentContext)`; this module never interprets arbitrary
+ * contract `payerData` as an ECDSA signature.
  *
- *   1. `y_parity ∈ {0,1}` — viem's internal `toRecoveryBit` silently coerces
- *      27 → 0 and 28 → 1. A transaction carrying 28 would recover "fine".
- *   2. Low-s (`s <= n/2`) — viem accepts `s = n/2 + 1` and `s = n - 1`, and
- *      `verifyHash` returns `true` for a high-s signature.
- *
- * Both are enforced here, BEFORE any recovery call, using the B.1.1 validators.
- * A malleated `(r, n-s, 1-y_parity)` twin of a valid signature would otherwise
- * produce a second valid transaction with a different hash for one intent.
- *
- * ── EOA ONLY — CONTRACT PAYERS ARE A DIFFERENT PATH ─────────────────
- * `recoverPayer` applies ONLY when the payer account has EMPTY code.
- *
- * Which authorization path applies is decided by the payer's account code —
- * contextual state that is NOT available here. It MUST NOT be inferred from
- * `payerData` length: a contract payer may legitimately supply 65 bytes of
- * arbitrary contract-specific data that happens to be 65 bytes long. There is
- * also no payer public key to recover to for a contract, and no signature
- * format for contract payers is defined by the protocol.
- *
- * A contract payer authorizes through `ISponsor.willPay(PaymentContext)` — an
- * executed call with state, gas accounting, and a `SELFDESTRUCT` prohibition.
- * That is deliberately NOT implemented here, and this module must never
- * interpret arbitrary contract `payerData` as an ECDSA signature.
- *
- * ── WHAT A SUCCESSFUL RECOVERY PROVES ───────────────────────────────
- * That a signature is arithmetically consistent with a digest and an address.
- * It proves nothing about Atlantic Testnet acceptance, sponsor funding, nonce
- * availability, or whether the payer's account has code.
+ * Successful recovery proves only arithmetic consistency with a digest and an
+ * address — not network acceptance, sponsor funding, nonce availability, or
+ * whether the payer has code.
  */
 
 import { recoverAddress } from 'viem';
@@ -81,10 +59,6 @@ import {
 } from './validation.js';
 import { computePayerDigest, computeSenderDigest } from './digests.js';
 import { deepFreeze } from '../pharos-0x53/immutability.js';
-
-/* ────────────────────────────────────────────────────────────────────
- * Errors
- * ──────────────────────────────────────────────────────────────────── */
 
 /**
  * Stable, documented failure codes.
@@ -125,10 +99,6 @@ export class SignatureRecoveryError extends Error {
     this.name = 'SignatureRecoveryError';
   }
 }
-
-/* ────────────────────────────────────────────────────────────────────
- * Internal helpers
- * ──────────────────────────────────────────────────────────────────── */
 
 /** Summarise blocking validation findings into one deterministic string. */
 function summarize(findings: readonly ValidationError[]): string {
@@ -245,10 +215,6 @@ async function recoverAddressOrThrow(
   }
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * EOA payerData decoding
- * ──────────────────────────────────────────────────────────────────── */
-
 /** The decoded EOA payer authorization carried in `payerData`. */
 export interface EoaPayerSignature {
   /** `r`, exactly 32 bytes, `0 < r < n`. */
@@ -267,11 +233,10 @@ export interface EoaPayerSignature {
  * This is NOT `v ‖ r ‖ s` and NOT `r ‖ s ‖ v`. The trailing byte is a raw
  * `y_parity` byte, not a legacy `v`.
  *
- * ── WHY THIS EXISTS RATHER THAN REUSING `validatePayerData` ─────────
- * `validatePayerData` (B.1.1) deliberately emits WARNINGS, never errors, for a
+ * `validatePayerData` deliberately emits WARNINGS, never errors, for a
  * 65-byte blob failing signature constraints — because a contract payer's
  * `payerData` is opaque bytes and only the payer's account code decides the
- * path. That is correct for the STATIC pass and must not be changed.
+ * path. That is correct for the static pass and must not be changed.
  *
  * This function is the EOA-path gate: it is called only when the caller has
  * established (by account code) that the payer is an EOA, and it is
@@ -307,7 +272,7 @@ export function decodeEoaPayerSignature(
   const parityByte = body.slice(128, 130);
   const yParity = parseInt(parityByte, 16);
 
-  // Reuse the B.1.1 scalar rules with the payer field prefix, so findings name
+  // Reuse the shared scalar rules with the payer field prefix, so findings name
   // `payerData.r` / `payerData.s` rather than `senderSignature.*`.
   const scalarResult = validateSignatureScalars(r, s, 'payerData');
   if (!scalarResult.valid) {
@@ -319,7 +284,7 @@ export function decodeEoaPayerSignature(
     );
   }
 
-  // Reuse the B.1.1 y_parity rule. `validateYParity` hard-codes its field path
+  // Reuse the shared y_parity rule. `validateYParity` hard-codes its field path
   // to `senderSignature.yParity`, so the finding is re-pointed at `payerData`
   // rather than re-deriving the rule. Same code, correct path.
   if (!isYParity(yParity)) {
@@ -334,10 +299,6 @@ export function decodeEoaPayerSignature(
 
   return { r, s, yParity };
 }
-
-/* ────────────────────────────────────────────────────────────────────
- * Public API — recovery
- * ──────────────────────────────────────────────────────────────────── */
 
 /**
  * Recover the sender address from `(y_parity, r, s)` over `sender_digest`.
@@ -394,10 +355,6 @@ export async function recoverPayer(
 
   return recoverAddressOrThrow(digest, signatureHex, 'recoverPayer');
 }
-
-/* ────────────────────────────────────────────────────────────────────
- * Public API — verification
- * ──────────────────────────────────────────────────────────────────── */
 
 /**
  * Verify that `expectedSender` signed this transaction.
@@ -458,7 +415,7 @@ export async function verifyPayerSignature(
  * either one. Returns both recovered addresses so the caller can bind them
  * into a `PaymentContext` later without recomputing.
  *
- * ── THE RESULT IS EVIDENCE, NOT AUTHORIZATION (R13.5) ───────────────
+ * The result is EVIDENCE, not an authorization:
  * This function takes NO expected address and performs NO comparison. It
  * reports what the two signatures recover to; it does NOT assert that either
  * address is the one the caller intended, and it does NOT authorize payment.
@@ -470,8 +427,8 @@ export async function verifyPayerSignature(
  * sender digest only, and the `payer` value about the payer digest only. Neither
  * implies the other.
  *
- * The returned object is sealed by the shared immutability walker (R13.5), so a
- * caller cannot rewrite a result another caller already observed. A seal failure
+ * The returned object is sealed by the shared immutability walker, so a caller
+ * cannot rewrite a result another caller already observed. A seal failure
  * surfaces as `RECOVERY_FAILED` — never as a successful recovery.
  *
  * EOA PATH ONLY: this asserts nothing about a contract payer.
@@ -486,10 +443,10 @@ export async function recoverBoth(
   const payer = await recoverPayer(transaction, sender);
 
   /*
-   * R13.5: the result is recovery EVIDENCE, not an authorization claim — it is
-   * two recovered addresses, with no expected-address comparison here. It is
-   * still a returned value, so a caller mutating it must not change what a
-   * previous caller observed. Seal the outer object and both primitives.
+   * The result is recovery EVIDENCE, not an authorization claim — two recovered
+   * addresses with no expected-address comparison here. A caller mutating it
+   * must not change what a previous caller observed, so seal the outer object
+   * and both primitives.
    */
   const result = { sender, payer };
   try {
@@ -507,10 +464,8 @@ export async function recoverBoth(
   return result;
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * NOTE ON CONSTANTS
- * `SECP256K1_N` and `SECP256K1_HALF_N` are the authoritative bounds and are
- * exported from `protocol.ts`. They are NOT re-exported here: the module index
- * already exports them, and a second export path would create two names for
- * one constant.
- * ──────────────────────────────────────────────────────────────────── */
+/*
+ * `SECP256K1_N` and `SECP256K1_HALF_N` are the authoritative bounds exported
+ * from `protocol.ts`; they are not re-exported here to avoid duplicate export
+ * paths.
+ */

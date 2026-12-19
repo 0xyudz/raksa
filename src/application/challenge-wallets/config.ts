@@ -1,30 +1,19 @@
 /**
- * RAKSA — Challenge Wallet Configuration (Phase 2C.2C.1)
+ * RAKSA — Challenge Wallet Configuration
  *
- * Typed configuration layer for the three assigned challenge wallet roles.
+ * Typed configuration for the three assigned challenge wallet roles A / B / C:
+ * loading, validation, address derivation, and duplicate detection.
  *
- * SCOPE
- *   Loading, validation, address derivation, and duplicate detection for the
- *   challenge wallet roles A / B / C.
+ * SECURITY CONTRACT
+ *   1. Private keys are read from the supplied environment only — never from
+ *      disk, never returned, never placed in errors, never serialised.
+ *   2. The public configuration object contains only public addresses and role
+ *      metadata; it is safe to stringify, log, and embed in reports.
+ *   3. Errors carry the variable name and a reason code — never the value.
  *
- * HARD SECURITY CONTRACT
- *   1. Private keys are read from the process environment only. They are never
- *      read from disk by this module, never returned to callers, never placed in
- *      error messages, and never serialised.
- *   2. The public configuration object contains ONLY public addresses and role
- *      metadata. It is safe to JSON.stringify, log, and embed in reports.
- *   3. Errors carry the *variable name* and a *reason code* — never the value.
- *
- * KNOWN LIMITATION (stated honestly, not papered over)
- *   JavaScript strings are immutable and garbage-collected. This module drops
- *   its reference to each private key as soon as the address is derived, but it
- *   cannot guarantee memory zeroisation. Key material transiently exists in the
- *   process heap during derivation. This is inherent to the JS runtime and is
- *   not fixable at this layer.
- *
- * NO SIGNING
- *   `privateKeyToAccount` performs pure key-to-address derivation. It does not
- *   sign, and this module never calls a signing function.
+ * JavaScript strings cannot be zeroised, so key material transiently exists in
+ * the process heap during derivation. `privateKeyToAccount` is used purely for
+ * key-to-address derivation; this module never signs.
  */
 
 import { getAddress } from 'viem';
@@ -32,20 +21,14 @@ import { privateKeyToAccount } from 'viem/accounts';
 
 import { SECP256K1_N } from '../native-sponsored-transaction/protocol.js';
 
-// ============================================================================
-// ROLES
-// ============================================================================
-
 /** Canonical role ordering. Iteration order is stable and A/B/C. */
 export const CHALLENGE_WALLET_ROLES = ['A', 'B', 'C'] as const;
 
 export type ChallengeWalletRole = (typeof CHALLENGE_WALLET_ROLES)[number];
 
 /**
- * How the challenge defines each role's sponsorship quota.
- *
- * These are *role semantics supplied by the challenge brief*, not on-chain
- * facts. Nothing here proves a quota exists, is registered, or is spendable.
+ * Role quota semantics supplied by the challenge brief, not on-chain facts.
+ * Nothing here proves a quota exists, is registered, or is spendable.
  */
 export type QuotaSemantics =
   | 'authorized-fixed-quota'
@@ -88,10 +71,6 @@ export const CHALLENGE_WALLET_ROLE_META: Readonly<
   }),
 });
 
-// ============================================================================
-// ERRORS
-// ============================================================================
-
 export type ChallengeWalletConfigErrorCode =
   | 'MISSING_PRIVATE_KEY'
   | 'MALFORMED_PRIVATE_KEY'
@@ -125,10 +104,6 @@ export class ChallengeWalletConfigError extends Error {
   }
 }
 
-// ============================================================================
-// PUBLIC CONFIGURATION SHAPE
-// ============================================================================
-
 export type Address = `0x${string}`;
 
 export type WalletConfigMode = 'secret-derived' | 'public-only' | 'mixed';
@@ -157,10 +132,6 @@ export interface ChallengeWalletConfig {
   readonly wallets: readonly PublicChallengeWallet[];
   readonly byRole: Readonly<Record<ChallengeWalletRole, PublicChallengeWallet>>;
 }
-
-// ============================================================================
-// ENVIRONMENT ACCESS
-// ============================================================================
 
 /** Minimal read-only view of an environment. Structurally satisfied by process.env. */
 export interface EnvSource {
@@ -230,10 +201,6 @@ export function normalizeAddress(address: string): Address {
 export function isSameAddress(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase();
 }
-
-// ============================================================================
-// LOADERS
-// ============================================================================
 
 function buildConfig(wallets: PublicChallengeWallet[]): ChallengeWalletConfig {
   const byRole = {
@@ -407,10 +374,6 @@ export function loadChallengeWalletConfigFromAddresses(
   return buildConfig(wallets);
 }
 
-// ============================================================================
-// REDACTION / INTROSPECTION HELPERS
-// ============================================================================
-
 /** Fixed placeholder used wherever a secret would otherwise appear. */
 export const REDACTED = '[REDACTED]';
 
@@ -431,10 +394,8 @@ export interface EnvVarInspection {
 }
 
 /**
- * Describe env vars WITHOUT exposing values.
- *
- * This is how the wallet pack's actual format is documented safely: variable
- * names, presence, length, and prefix only.
+ * Describe env vars WITHOUT exposing values: variable names, presence, length,
+ * and prefix only.
  */
 export function inspectEnvShape(
   env: EnvSource,

@@ -1,58 +1,42 @@
 /**
- * RAKSA — R14.0 (C11): Target Execution Simulation
+ * Target Execution Simulation.
  *
- * ── THE DEFECT THIS CLOSES ───────────────────────────────────────────────────
- * Before R14.0 a preflight never simulated the target call. A transaction whose
- * `to`/`data` would revert on execution could be reported APPROVED, because the
- * only thing examined was the envelope's shape, the sender signature and the
- * sponsor's willingness to pay. None of those answer "does this call succeed?".
+ * Simulates the target call so a transaction whose `to`/`data` would revert is
+ * not reported APPROVED on envelope shape, signature and sponsor willingness
+ * alone.
  *
- * ── THE METHOD, AND WHY IT IS `eth_call` ─────────────────────────────────────
- * `eth_call` is the standard EVM JSON-RPC method for executing a call against a
- * state snapshot without persisting anything. Its semantics are authoritative
- * (Ethereum JSON-RPC specification) and Pharos is EVM-compatible; this codebase
- * already relies on `eth_call` for the sponsor `checkPayment` preview. Using it
- * here invents nothing Pharos-specific.
+ * Method: `eth_call` is the standard EVM JSON-RPC method for executing a call
+ * against a state snapshot without persisting anything. Pharos is EVM-compatible
+ * and this codebase already uses `eth_call` for the sponsor `checkPayment`
+ * preview. `eth_simulateV1` and `debug_traceCall` are not used because neither
+ * is verified to exist on Atlantic.
  *
- * `eth_simulateV1` and `debug_traceCall` are NOT used: neither is verified to
- * exist on Atlantic, and Workstream C11 forbids inventing protocol surface. If a
- * future session verifies one of them, it can be added behind this same result
- * contract without changing any caller.
+ * What a successful simulation is not: inclusion, execution, a signature check,
+ * or a gas guarantee. It says the call returned successfully at block N with
+ * these inputs. State moves, mempools reorder, and gas is assessed separately.
  *
- * ── WHAT A SUCCESSFUL SIMULATION IS NOT ──────────────────────────────────────
- * It is not inclusion, not execution, not a signature check, and not a gas
- * guarantee. It says: "at block N, a call with these from/to/value/data returned
- * successfully". State moves; mempools reorder; gas is assessed separately. The
- * result type and every field name below keep that boundary explicit.
+ * Binding: every result echoes the `transactionHash` it was run for, and
+ * `simulateTargetCall` refuses to produce a verdict if the supplied expected
+ * hash does not match. A mismatch is `NOT_BOUND`, never a pass.
  *
- * ── BINDING ──────────────────────────────────────────────────────────────────
- * A simulation that cannot be tied to the exact transaction is worthless: it
- * would let a caller simulate call A and approve transaction B. Every result
- * echoes the `transactionHash` it was run for, and `simulateTargetCall` refuses
- * to produce a verdict if the supplied expected hash does not match the hash it
- * was given. A mismatch is `NOT_BOUND`, never a pass.
+ * Understandable revert reasons: the node returns the ABI-encoded revert
+ * payload in `error.data` (on Atlantic a 4-byte custom-error selector, e.g.
+ * `0xaf458c07` for ReferenceApp's `ZeroInput()`). This module decodes standard
+ * Solidity encodings:
  *
- * ── R18.3: UNDERSTANDABLE REVERT REASONS ────────────────────────────────────
- * "The target call reverted" is not an explanation a developer can act on. The
- * node returns the ABI-encoded revert payload in `error.data` — on Atlantic it
- * is exactly the 4-byte custom-error selector (`0xaf458c07` for ReferenceApp's
- * `ZeroInput()`). This module decodes the standard Solidity encodings:
- *
- *   - `Error(string)`      selector `0x08c379a0` — a revert with a message;
- *   - `Panic(uint256)`     selector `0x4e487b71` — a Solidity panic code;
- *   - a known custom error selector, when one is supplied or recognised.
+ *   - `Error(string)`      selector `0x08c379a0` — revert with a message;
+ *   - `Panic(uint256)`     selector `0x4e487b71` — Solidity panic code;
+ *   - a known custom error selector, when recognised.
  *
  * Decoding is best-effort and honest: an unrecognised selector is reported as
- * `UNRECOGNISED_CUSTOM_ERROR` with the raw selector, never guessed at. A
- * decoded reason is attached to the result, and it NEVER upgrades a revert to a
- * success or a simulation to proof of execution.
+ * `UNRECOGNISED_CUSTOM_ERROR` with the raw selector, never guessed at. A decoded
+ * reason never upgrades a revert to a success or a simulation to proof of
+ * execution.
  */
 
 import { isReadOnlyRpcError, type EthCallRpc } from '../../read-only-rpc.js';
 
-/* ══════════════════════════════════════════════════════════════════════════════
- * Verdict vocabulary
- * ══════════════════════════════════════════════════════════════════════════════ */
+/* Verdict vocabulary. */
 
 /** The outcome of one target-execution simulation. Closed set. */
 export type SimulationVerdict =
@@ -147,15 +131,13 @@ export interface SimulationAssessment {
   /** Human-readable explanation, safe to log. Never contains secret material. */
   readonly explanation: string;
   /**
-   * R18.3: the revert reason decoded from the node's payload, when the call
-   * reverted. `null` when the call did not revert or no payload was available.
+   * The revert reason decoded from the node's payload when the call reverted.
+   * `null` when the call did not revert or no payload was available.
    */
   readonly revertReason: DecodedRevertReason | null;
 }
 
-/* ══════════════════════════════════════════════════════════════════════════════
- * Revert-reason decoding (R18.3)
- * ══════════════════════════════════════════════════════════════════════════════ */
+/* Revert-reason decoding. */
 
 /** Solidity panic codes, from the Solidity documentation. */
 const PANIC_CODES: Readonly<Record<string, string>> = Object.freeze({
@@ -285,9 +267,7 @@ export function decodeRevertReason(payload: string | null | undefined): DecodedR
   };
 }
 
-/* ══════════════════════════════════════════════════════════════════════════════
- * Simulation
- * ══════════════════════════════════════════════════════════════════════════════ */
+/* Simulation. */
 
 /** The exact transaction frame to simulate. All values are public. */
 export interface SimulationParameters {
@@ -322,7 +302,7 @@ export interface SimulationParameters {
 export async function simulateTargetCall(
   parameters: SimulationParameters,
 ): Promise<SimulationAssessment> {
-  /* ── Binding guard. Checked FIRST, before any network call. ─────────────── */
+  /* Binding guard: checked first, before any network call. */
   if (
     parameters.expectedTransactionHash !== undefined &&
     normalizeHash(parameters.expectedTransactionHash) !== normalizeHash(parameters.transactionHash)
@@ -369,7 +349,7 @@ export async function simulateTargetCall(
     };
   }
 
-  /* ── Execute. ───────────────────────────────────────────────────────────── */
+  /* Execute. */
   let result: string;
   try {
     result = await parameters.rpc.ethCall(
@@ -393,10 +373,10 @@ export async function simulateTargetCall(
     };
   }
 
-  /* ── Validate the response before trusting it. ────────────────────────────
-   * A successful `eth_call` returns hex data, which may legitimately be `0x`
-   * (a void function returns nothing). Anything that is not a hex string is a
-   * malformed response and must not be read as success.
+  /*
+   * Validate the response before trusting it. A successful `eth_call` returns
+   * hex data, which may legitimately be `0x` (a void function returns nothing).
+   * Anything else is a malformed response and must not be read as success.
    */
   if (typeof result !== 'string' || !/^0x[0-9a-fA-F]*$/.test(result)) {
     return {
@@ -424,9 +404,7 @@ export async function simulateTargetCall(
   };
 }
 
-/* ══════════════════════════════════════════════════════════════════════════════
- * Helpers
- * ══════════════════════════════════════════════════════════════════════════════ */
+/* Helpers. */
 
 /** Lower-case a hash for comparison, tolerating a missing `0x`. */
 function normalizeHash(value: string): string {
@@ -480,7 +458,7 @@ function classifySimulationFailure(error: unknown): {
       case 'RPC_ERROR': {
         if (looksLikeRevert(error.message, error.data)) {
           /*
-           * R18.3: decode the node's revert payload so the rejection carries an
+           * Decode the node's revert payload so the rejection carries an
            * understandable reason. `error.data` on Atlantic is the 4-byte
            * custom-error selector (e.g. `0xaf458c07` = ZeroInput()). Decoding
            * is best-effort and never changes the verdict: the call reverted.

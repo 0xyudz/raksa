@@ -1,17 +1,11 @@
 /**
- * RAKSA SDK Type Definitions
- * 
- * Type-safe interfaces for Pharos sponsored transactions
- * Based on Phase 1 technical baseline verification
+ * RAKSA SDK type definitions for Pharos sponsored transactions.
  */
 
 import type { Address, Hex, TransactionSerializable } from 'viem';
 
 /**
- * PaymentContext
- * 
- * Struct passed to sponsor contract willPay() function
- * Verified present and accessible in Phase 1 testing
+ * Payment context passed to the sponsor contract's willPay() function.
  */
 export interface PaymentContext {
   /** Sponsor contract or account paying for gas */
@@ -26,21 +20,18 @@ export interface PaymentContext {
   /** Gas limit submitted with transaction */
   gasLimit: bigint;
   
-  /** ETH/PHRS value to send in transaction (optional, assumed present per proposal) */
+  /** Value to send in the transaction */
   callValue?: bigint;
   
   /** Encoded call data (may be empty for contract creation) */
   callData: Hex;
   
-  /** Transaction nonce (assumed present, unverified) */
+  /** Transaction nonce (optional) */
   nonce?: bigint;
 }
 
 /**
- * Sponsored Transaction (Type 0x53)
- * 
- * Native Pharos sponsored transaction format
- * Verified on-chain in block 44,721
+ * Sponsored transaction (type 0x53) in its native Pharos format.
  */
 export interface SponsoredTransaction {
   /** Transaction type (0x53 for sponsored) */
@@ -76,18 +67,12 @@ export interface SponsoredTransaction {
   s: Hex;
 }
 
-/**
- * Serialized Sponsored Transaction
- * 
- * Hex-encoded transaction ready for submission
- */
+/** Hex-encoded transaction ready for submission. */
 export type SponsoredTransactionSerialized = Hex;
 
 /**
- * Transaction Receipt with Payer Attribution
- * 
- * Standard EIP receipt with payer field derived from transaction
- * Phase 1 verified: payer must be extracted from original tx, not receipt alone
+ * Transaction receipt with payer attribution. `payer` must be derived from the
+ * original transaction, not from the receipt alone.
  */
 export interface SponsoredTransactionReceipt {
   /** Transaction hash */
@@ -142,9 +127,7 @@ export interface SponsoredTransactionReceipt {
   timestamp: bigint;
 }
 
-/**
- * Transaction Log
- */
+/** Transaction log entry. */
 export interface TransactionLog {
   address: Address;
   topics: Hex[];
@@ -157,21 +140,13 @@ export interface TransactionLog {
   removed: boolean;
 }
 
-/**
- * Policy Enforcement Layer
- * 
- * Classifies where a policy is enforced
- */
+/** Where a policy is enforced. */
 export type PolicyEnforcementLayer = 
   | 'ONCHAIN'    // Enforced by sponsor contract willPay
   | 'OFFCHAIN'   // Enforced by RAKSA Guard preflight
   | 'ADVISORY';  // Advisory only, not enforced
 
-/**
- * Policy Rule Definition
- * 
- * Base interface for all RAKSA policy rules
- */
+/** Base policy rule definition. */
 export interface PolicyRule {
   /** Unique rule identifier */
   id: string;
@@ -189,67 +164,51 @@ export interface PolicyRule {
   violationMessage: string;
 }
 
-/**
- * Sender Allowlist Policy
- */
+/** Sender allowlist rule. */
 export interface SenderAllowlistRule extends PolicyRule {
   type: 'SENDER_ALLOWLIST';
   allowedSenders: Address[];
 }
 
-/**
- * Target Allowlist Policy
- */
+/** Target allowlist rule. */
 export interface TargetAllowlistRule extends PolicyRule {
   type: 'TARGET_ALLOWLIST';
   allowedTargets: Address[];
 }
 
-/**
- * Function Selector Allowlist Policy
- */
+/** Function selector allowlist rule. */
 export interface FunctionSelectorRule extends PolicyRule {
   type: 'FUNCTION_SELECTOR';
   allowedSelectors: Hex[];
 }
 
-/**
- * Gas Limit Ceiling Policy
- */
+/** Gas limit ceiling rule. */
 export interface GasLimitRule extends PolicyRule {
   type: 'GAS_LIMIT';
   maxGasLimit: bigint;
 }
 
-/**
- * Transaction Value Limit Policy
- */
+/** Transaction value limit rule. */
 export interface ValueLimitRule extends PolicyRule {
   type: 'VALUE_LIMIT';
   maxValue: bigint;
 }
 
-/**
- * Per-Wallet Quota Policy
- */
+/** Per-wallet quota rule. */
 export interface QuotaRule extends PolicyRule {
   type: 'QUOTA';
   maxSpendPerWallet: bigint;
   windowDuration?: number; // seconds, optional for rolling window
 }
 
-/**
- * Authorization Requirement Policy
- */
+/** Authorization requirement rule. */
 export interface AuthorizationRule extends PolicyRule {
   type: 'AUTHORIZATION';
   requireSignature: boolean;
   nonceBased?: boolean;
 }
 
-/**
- * Union of all policy rule types
- */
+/** Union of all policy rule types. */
 export type PolicyRuleType = 
   | SenderAllowlistRule
   | TargetAllowlistRule
@@ -259,11 +218,7 @@ export type PolicyRuleType =
   | QuotaRule
   | AuthorizationRule;
 
-/**
- * Policy Set
- * 
- * Collection of policy rules for a sponsorship
- */
+/** Collection of policy rules for a sponsorship. */
 export interface PolicySet {
   /** Unique policy set identifier */
   id: string;
@@ -285,26 +240,23 @@ export interface PolicySet {
 }
 
 /**
- * Policy Validation Result
- *
  * Result of evaluating a transaction against policy rules.
  *
- * R10 (security): `passed` is now a strictly-derived projection. It is `true`
- * ONLY when every mandatory rule conclusively PASSED. A rule that could not be
- * evaluated (INDETERMINATE) forces `passed: false` and `conclusive: false`.
- * Consumers must gate on `conclusive` as well as `passed`; see
- * `isPolicyConclusive` in `guard.ts`.
+ * `passed` is true only when every mandatory rule conclusively passed and no
+ * blocking violation exists (and, in ANY mode, at least one rule passed). An
+ * INDETERMINATE rule makes the result inconclusive: `conclusive: false` means
+ * "unknown — do not treat as approval". Consumers must gate on `conclusive`
+ * as well as `passed`; see `isPolicyConclusive` in `guard.ts`.
  */
 export interface PolicyValidationResult {
   /** Overall validation result. Never `true` while any mandatory rule is indeterminate. */
   passed: boolean;
 
   /**
-   * R10: true only when every mandatory rule was actually evaluated (PASS or
-   * FAIL). False when at least one mandatory rule is INDETERMINATE, i.e. the
-   * engine could not establish an answer. `passed: false` + `conclusive: true`
-   * means "definitely rejected"; `conclusive: false` means "unknown — do not
-   * treat as approval".
+   * True only when every mandatory rule was evaluated (PASS or FAIL). False
+   * when at least one mandatory rule is INDETERMINATE. `passed: false` with
+   * `conclusive: true` means "definitely rejected"; `conclusive: false` means
+   * "unknown — do not treat as approval".
    */
   conclusive: boolean;
 
@@ -317,15 +269,12 @@ export interface PolicyValidationResult {
   /** Advisory violations (warnings) */
   advisoryViolations: RuleValidationResult[];
 
-  /**
-   * R10: every rule that could not be evaluated, mandatory or not.
-   * Non-empty means at least one rule produced no answer.
-   */
+  /** Every rule that could not be evaluated, mandatory or not. */
   indeterminate: RuleValidationResult[];
 
   /**
-   * R10: indeterminate rules whose `isMandatory` is true. A non-empty array
-   * MUST block approval and MUST prevent submission.
+   * Indeterminate rules treated as mandatory. Non-empty MUST block approval
+   * and MUST prevent submission.
    */
   mandatoryIndeterminate: RuleValidationResult[];
 
@@ -334,38 +283,27 @@ export interface PolicyValidationResult {
 }
 
 /**
- * Tri-state rule evaluation status (R10).
- *
- * `passed` remains the boolean projection for backward compatibility, but it
- * carries less information: `passed: false` conflates FAIL with INDETERMINATE.
- * Always prefer `status` when the distinction matters.
+ * Tri-state rule evaluation status. `passed` is the boolean projection for
+ * backward compatibility; prefer `status` when distinguishing FAIL from
+ * INDETERMINATE.
  */
 export type RuleEvaluationStatus = 'PASS' | 'FAIL' | 'INDETERMINATE';
 
-/**
- * Individual Rule Validation Result
- */
+/** Individual rule validation result. */
 export interface RuleValidationResult {
   ruleId: string;
   ruleType: string;
-  /**
-   * Boolean projection. TRUE only when `status === 'PASS'`.
-   * Never true for an INDETERMINATE rule.
-   */
+  /** Boolean projection: true only when `status === 'PASS'`. */
   passed: boolean;
   enforcement: PolicyEnforcementLayer;
   message: string;
-  /** R10: explicit tri-state. `passed` is exactly `status === 'PASS'`. */
+  /** Explicit tri-state. `passed` is exactly `status === 'PASS'`. */
   status: RuleEvaluationStatus;
-  /** R10: convenience flag, exactly `status === 'INDETERMINATE'`. */
+  /** Convenience flag, exactly `status === 'INDETERMINATE'`. */
   indeterminate: boolean;
 }
 
-/**
- * Error Response from willPay
- * 
- * When sponsor.willPay() rejects a transaction
- */
+/** Rejection response from the sponsor's willPay(). */
 export interface SponsorRejection {
   /** Whether transaction was rejected */
   rejected: true;
@@ -377,11 +315,7 @@ export interface SponsorRejection {
   errorData?: Hex;
 }
 
-/**
- * Success Response from willPay
- * 
- * When sponsor.willPay() approves a transaction
- */
+/** Approval response from the sponsor's willPay(). */
 export interface SponsorApproval {
   /** Whether transaction was approved */
   rejected: false;
@@ -390,18 +324,10 @@ export interface SponsorApproval {
   data?: Hex;
 }
 
-/**
- * Sponsor Decision
- * 
- * Result from calling sponsor.willPay()
- */
+/** Result from calling the sponsor's willPay(). */
 export type SponsorDecision = SponsorApproval | SponsorRejection;
 
-/**
- * Preflight Validation Report
- * 
- * Complete preflight validation result
- */
+/** Complete preflight validation report. */
 export interface PreflightReport {
   /** Timestamp of validation */
   timestamp: number;
@@ -428,11 +354,7 @@ export interface PreflightReport {
   explanation: string;
 }
 
-/**
- * Transaction Analysis Report
- * 
- * Complete transaction analysis after submission and receipt
- */
+/** Complete transaction analysis after submission and receipt. */
 export interface TransactionAnalysisReport {
   /** Transaction hash */
   transactionHash: Hex;
@@ -474,11 +396,7 @@ export interface TransactionAnalysisReport {
   };
 }
 
-/**
- * Sponsor Information
- * 
- * Public information about a sponsor
- */
+/** Public information about a sponsor. */
 export interface SponsorInfo {
   /** Sponsor address */
   address: Address;
@@ -502,11 +420,7 @@ export interface SponsorInfo {
   lastActivityAt?: number;
 }
 
-/**
- * Intelligence Metric
- * 
- * Monitoring metric for a sponsor
- */
+/** Monitoring metric for a sponsor. */
 export interface IntelligenceMetric {
   /** Metric timestamp */
   timestamp: number;

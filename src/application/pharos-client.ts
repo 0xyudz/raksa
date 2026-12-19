@@ -65,11 +65,7 @@ export type PharosClientError =
 export class PharosClient {
   private readonly rpcUrl: string;
   private readonly expectedChainId: number;
-  /**
-   * R10: injectable transport, so the submission path can be exercised and
-   * observed in tests without any request leaving the process. Production
-   * callers omit it and get the platform `fetch`.
-   */
+  /** Injectable transport for offline tests; production uses the global `fetch`. */
   private readonly fetchImpl: typeof fetch;
 
   constructor(rpcUrl: string, expectedChainId: number, options: { fetchImpl?: typeof fetch } = {}) {
@@ -85,12 +81,9 @@ export class PharosClient {
     try {
       const response = await this.call('eth_chainId', []);
       /*
-       * R15.1: `parseInt(response, 16)` silently truncated a chain id above
-       * 2^53 and turned a malformed response into `NaN`, which then compared
-       * unequal and was reported as a CHAIN_MISMATCH with a fabricated
-       * `actualChainId`. The shared chain-id parser is exact and fail-closed:
-       * a value that is not a chain id is an INVALID_RESPONSE, and a value
-       * that is one is compared by VALUE against the configured expectation.
+       * Parse via the shared chain-id parser: malformed responses become an
+       * INVALID_RESPONSE and values are compared by value against the expected
+       * chain id, without precision loss.
        */
       const parsed = parseChainId(response);
       if (!parsed.ok) {
@@ -192,24 +185,13 @@ export class PharosClient {
   /**
    * Report whether a sponsor address has deployed contract code.
    *
-   * R7.8 FIX — this method previously discarded the `eth_getCode` result and
-   * returned `true` whenever the RPC call merely *succeeded*. That made an EOA
-   * (empty `0x`) indistinguishable from a deployed sponsor, so a typo'd or
-   * unfunded address looked available. It also conflated three distinct
-   * outcomes that callers must be able to tell apart:
+   * Distinguishes a deployed contract (`true`), an EOA or empty account
+   * (`false`), an RPC failure (throws), and a malformed response (throws
+   * `INVALID_RESPONSE`). An RPC failure is never reported as unavailable.
    *
-   *   - RPC failure            → throws a `PharosClientError` (never `false`)
-   *   - deployed contract      → `true`
-   *   - EOA / empty code       → `false`
-   *   - malformed RPC response → throws `INVALID_RESPONSE`
-   *
-   * An RPC failure must never be reported as "sponsor unavailable", because a
-   * transport error is not evidence about the sponsor at all. Callers that need
-   * a non-throwing verdict should catch and classify the error.
-   *
-   * This is a *presence* check only. Deployed code does NOT establish that the
+   * This is a presence check only: deployed code does not establish that the
    * contract is the expected implementation, is funded, is unpaused, or will
-   * pay anything. Use `sponsor-intelligence.ts` for policy-level questions.
+   * pay. Use `sponsor-intelligence.ts` for policy-level questions.
    */
   async isSponsorAvailable(sponsorAddress: string): Promise<boolean> {
     if (!sponsorAddress.startsWith('0x') || sponsorAddress.length !== 42) {

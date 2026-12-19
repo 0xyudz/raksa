@@ -1,106 +1,47 @@
 /**
- * RAKSA — R12.3b: Native transaction → legacy policy view adapter
+ * Native 0x53 transaction → legacy policy view adapter.
  *
- * ── WHAT THIS MODULE IS ─────────────────────────────────────────────────
- * A pure, deterministic, total-or-throwing projection from the official
- * 14-field `NativeSponsoredTransaction` model onto the legacy 11-field
- * `Partial<SponsoredTransaction>` shape that `validatePolicy` already accepts.
+ * Pure, deterministic projection from the 14-field NativeSponsoredTransaction
+ * model onto the Partial<SponsoredTransaction> shape validatePolicy accepts.
+ * It performs no recovery, verification, decoding, hashing or network access,
+ * and cannot produce or accept a verified sender.
  *
- * It exists so that R12.3c can feed a verified 0x53 transaction into the
- * existing policy engine **without changing `validatePolicy`'s signature** and
- * without evolving `SponsoredTransaction` (Option A in
- * `reports/R12.1/ARCHITECTURE_DECISION.md` §3.2).
+ * A field is mapped only when the legacy slot has the same meaning; otherwise
+ * it is projected conservatively or omitted, never invented. Departures from
+ * identity mapping are enumerated in LEGACY_PROJECTION_LIMITATIONS.
  *
- * ── WHAT THIS MODULE IS NOT ─────────────────────────────────────────────
- * It performs NO signature recovery, NO verification, NO decoding, NO hashing,
- * and NO network or chain access. It imports no recovery module and defines no
- * function that accepts a sender address. It therefore cannot produce, certify,
- * or launder a `verifiedSender`.
- *
- * ── THE SENDER TRUST INVARIANT ──────────────────────────────────────────
- * `verifiedSender` is NOT a field of `SponsoredTransaction` and is NOT produced
- * here. It is a separate parameter of `validatePolicy`
- * (`PolicyEvaluationOptions.verifiedSender`) whose only legitimate source is a
- * successful `verifySenderFromEnvelope()` over the exact raw envelope that will
- * be submitted. This module has no parameter, return field, or export that
- * carries an address as "verified".
- *
- * ── THE RULE THAT SHAPES EVERY DECISION BELOW ───────────────────────────
- * Map a field only when the legacy slot carries the SAME meaning. Where the
- * meanings differ, either project conservatively and say so, or omit and say
- * so. Never invent a value, never substitute a default, never narrow silently.
- * Every departure from a 1:1 identity mapping is enumerated in
- * `LEGACY_PROJECTION_LIMITATIONS`, which is exported so callers and audits can
- * read it without parsing comments.
- *
- * ── FROZEN-FILE POLICY ──────────────────────────────────────────────────
- * Reads types and `TX_TYPE` from frozen modules; edits nothing. This file is
- * not exported from `pharos-0x53/index.ts` and is not referenced by any
- * production submission path. Import it by direct path:
- *
- *     import { toLegacyPolicyView } from './application/pharos-0x53/policy-adapter.js';
- *
- * Specification baseline (unchanged from R12.2/R12.3a):
- *   PharosNetwork/pharos-proposal@64682a4 -> proposals/sponsored_transaction.md
+ * Spec: PharosNetwork/pharos-proposal@64682a4 -> proposals/sponsored_transaction.md
  */
 
 import type { SponsoredTransaction } from '../../types.js';
 import type { NativeSponsoredTransaction } from '../native-sponsored-transaction/protocol.js';
 import { TX_TYPE } from '../native-sponsored-transaction/protocol.js';
 
-/*
- * `Hex` and `Address` are NOT imported from `viem`.
- *
- * They are derived from the legacy model itself via indexed access types, so
- * this module's only imports are project types plus one project constant. That
- * keeps the adapter free of any direct third-party dependency: it cannot reach
- * a crypto, hashing, or encoding library even by accident, because it does not
- * name one. `S-6` in the test suite enforces this.
- */
+// Derived from the legacy model so this module needs no direct `viem` import.
 type LegacyHex = SponsoredTransaction['data'];
 type LegacyAddress = SponsoredTransaction['payer'];
 
-/* ════════════════════════════════════════════════════════════════════════
- * Result type
- * ════════════════════════════════════════════════════════════════════════ */
+/* Result type */
 
 /**
- * The legacy policy view.
- *
- * Deliberately aliased to the exact type `validatePolicy` accepts, so the
- * adapter cannot drift from the consumer. It is `Partial` because several
- * legacy fields are intentionally absent (see
- * `LEGACY_PROJECTION_LIMITATIONS`).
+ * The legacy policy view, aliased to the exact type validatePolicy accepts so
+ * the adapter cannot drift from its consumer. `Partial` because several
+ * legacy fields are intentionally absent (see LEGACY_PROJECTION_LIMITATIONS).
  */
 export type LegacyPolicyView = Partial<SponsoredTransaction>;
 
-/* ════════════════════════════════════════════════════════════════════════
- * Errors
- * ════════════════════════════════════════════════════════════════════════ */
+/* Errors */
 
-/**
- * Stable failure codes.
- *
- * Every code is a refusal, never a fallback. There is no code that means
- * "guessed" or "defaulted".
- */
+/** Stable failure codes. Every code is a refusal, never a fallback. */
 export type PolicyAdapterErrorCode =
   /**
-   * A `bigint` field cannot be represented exactly as a JavaScript `number`.
-   * The legacy model declares `chainId` and `nonce` as `number`; a uint64 above
-   * `Number.MAX_SAFE_INTEGER` (2^53 − 1) would be silently rounded by
-   * `Number(value)`. This adapter refuses rather than truncate.
+   * A `bigint` field cannot be represented exactly as a JavaScript `number`;
+   * refused rather than rounded.
    */
   | 'INTEGER_NOT_SAFE'
   /** A field that must be non-negative was negative. */
   | 'NEGATIVE_INTEGER'
-  /**
-   * The input does not structurally match `NativeSponsoredTransaction` — a
-   * required field is missing or of the wrong runtime type. Typically the
-   * result of passing a legacy `SponsoredTransaction` (which has no
-   * `maxFeePerGas`, no `payerData`, and no `senderSignature`) through a type
-   * assertion. Rejected rather than mapped into an object full of `undefined`.
-   */
+  /** The input does not structurally match `NativeSponsoredTransaction`. */
   | 'MALFORMED_INPUT';
 
 /** Raised when a native transaction cannot be faithfully projected. */
@@ -116,13 +57,7 @@ export class PolicyAdapterError extends Error {
   }
 }
 
-/* ════════════════════════════════════════════════════════════════════════
- * Documented projection limitations
- *
- * Every field that is not a 1:1 identity mapping is listed here. This is the
- * machine-readable counterpart to the prose in
- * `reports/R12.3b/POLICY_ADAPTER_IMPLEMENTATION.md` §3.
- * ════════════════════════════════════════════════════════════════════════ */
+/* Documented projection limitations: every non-identity mapping */
 
 /** How a native field relates to its legacy counterpart. */
 export type ProjectionKind =
@@ -144,11 +79,7 @@ export interface LegacyProjectionLimitation {
   readonly reason: string;
 }
 
-/**
- * The complete, exhaustive list of non-identity mappings.
- *
- * Frozen so a caller cannot mutate the record of what was lost.
- */
+/** Complete, exhaustive, frozen list of non-identity mappings. */
 export const LEGACY_PROJECTION_LIMITATIONS: readonly LegacyProjectionLimitation[] = Object.freeze([
   {
     nativeField: 'chainId',
@@ -244,15 +175,7 @@ export const LEGACY_PROJECTION_LIMITATIONS: readonly LegacyProjectionLimitation[
   },
 ]);
 
-/* ════════════════════════════════════════════════════════════════════════
- * Runtime structural guards
- *
- * These are refusals, not coercions. They exist because the legacy shape and the
- * native shape share several property names, so a type assertion (or an object
- * spread of the wrong model) would otherwise produce a view whose fields are
- * `undefined` and whose failure would surface later, in policy evaluation,
- * looking like a policy decision rather than a mapping error.
- * ════════════════════════════════════════════════════════════════════════ */
+/* Runtime structural guards: refusals, not coercions */
 
 function requireBigInt(value: unknown, field: string): bigint {
   if (typeof value !== 'bigint') {
@@ -287,9 +210,8 @@ function requireAddress(value: unknown, field: string): LegacyAddress {
 /**
  * Narrow a uint64 `bigint` to a JavaScript `number`, refusing to lose precision.
  *
- * `Number.MAX_SAFE_INTEGER` is 2^53 − 1; every integer in `[0, 2^53 − 1]` maps
- * to a distinct `number`. Above that, `Number(value)` rounds, and a rounded
- * chain id or nonce is a different transaction than the one that was verified.
+ * `Number.MAX_SAFE_INTEGER` is 2^53 − 1; above that `Number(value)` rounds, and
+ * a rounded chain id or nonce is a different transaction than the one verified.
  */
 function toLegacyNumber(value: bigint, field: string): number {
   if (value < 0n) {
@@ -309,31 +231,23 @@ function toLegacyNumber(value: bigint, field: string): number {
   return Number(value);
 }
 
-/* ════════════════════════════════════════════════════════════════════════
- * The mapping
- * ════════════════════════════════════════════════════════════════════════ */
+/* The mapping */
 
 /**
  * Project a verified native 0x53 transaction onto the legacy policy view.
  *
- * Pure and deterministic: the same input always yields a deep-equal output, the
- * input is never mutated, and the result is a fresh object containing only the
- * fields enumerated below. Properties present on the input that are not part of
- * `NativeSponsoredTransaction` — including a caller-injected `sender` or
- * `verifiedSender` — are not copied, because the output is constructed field by
- * field rather than spread from the input.
- *
- * **This function does not and cannot certify a sender.** It takes no sender
- * argument, returns no sender field, and calls no recovery routine.
+ * Pure and deterministic; the input is never mutated and unknown properties
+ * (including a caller-injected sender) are not copied. It takes no sender
+ * argument, returns no sender field, and cannot certify an identity.
  *
  * @param tx A decoded `NativeSponsoredTransaction`.
  * @returns The legacy view, safe to pass as the first argument of `validatePolicy`.
- * @throws {PolicyAdapterError} `MALFORMED_INPUT` if a required field is missing
- *   or of the wrong runtime type; `NEGATIVE_INTEGER` / `INTEGER_NOT_SAFE` if a
- *   uint64 cannot be represented exactly as a `number`.
+ * @throws {PolicyAdapterError} `MALFORMED_INPUT` for a missing or mistyped field;
+ *   `NEGATIVE_INTEGER` / `INTEGER_NOT_SAFE` if a uint64 cannot be represented
+ *   exactly as a `number`.
  */
 export function toLegacyPolicyView(tx: NativeSponsoredTransaction): LegacyPolicyView {
-  /* ── Structural guards first: refuse rather than emit undefined fields ── */
+  // Structural guards first: refuse rather than emit undefined fields.
   const chainId = requireBigInt(tx.chainId, 'chainId');
   const nonce = requireBigInt(tx.nonce, 'nonce');
   const maxFeePerGas = requireBigInt(tx.maxFeePerGas, 'maxFeePerGas');
@@ -342,14 +256,8 @@ export function toLegacyPolicyView(tx: NativeSponsoredTransaction): LegacyPolicy
   const data = requireHexString(tx.data, 'data');
   const payer = requireAddress(tx.payer, 'payer');
 
-  /*
-   * `to` must be an EXPLICIT `null` or a 20-byte address string.
-   *
-   * The native model declares `to: EthAddress | null` and states that
-   * "`undefined` is rejected: the intent must be explicit". Treating an absent
-   * property as contract creation would silently substitute an intent the
-   * caller never expressed, so `undefined` is refused here too.
-   */
+  // `to` must be an explicit `null` or a 20-byte address string; `undefined`
+  // is rejected rather than treated as contract creation.
   if (tx.to === null) {
     // Contract creation — handled below.
   } else if (tx.to === undefined) {
@@ -361,63 +269,41 @@ export function toLegacyPolicyView(tx: NativeSponsoredTransaction): LegacyPolicy
     requireAddress(tx.to, 'to');
   }
 
-  /* ── Exact mappings ──────────────────────────────────────────────────── */
+  // Exact mappings
   const view: LegacyPolicyView = {
-    // Constant discriminant. NativeSponsoredTransaction represents exactly one
-    // type; the decoder rejects any other type byte. Not fabricated.
+    // Constant discriminant; the decoder rejects any other type byte.
     type: TX_TYPE,
 
     // Narrowed, guarded: exact for every safe integer.
     chainId: toLegacyNumber(chainId, 'chainId'),
     nonce: toLegacyNumber(nonce, 'nonce'),
 
-    // Documented conservative projection (see LEGACY_PROJECTION_LIMITATIONS).
+    // Conservative projection (see LEGACY_PROJECTION_LIMITATIONS).
     gasPrice: maxFeePerGas,
 
-    // Identity mappings: same type, same meaning, same value.
     gasLimit,
     value,
     data,
     payer,
   };
 
-  /*
-   * `to`: native `null` means contract creation, which the legacy model
-   * represents as an ABSENT property. Omitting the key — rather than assigning
-   * `undefined` — keeps `'to' in view === false`, which is the strongest and
-   * least ambiguous statement that there is no target.
-   *
-   * The address string is copied verbatim. It is NOT re-checksummed: `getAddress`
-   * would change the casing of a lower-case input, which would be a silent
-   * mutation of a value the caller may be comparing byte-for-byte.
-   */
+  // Native `null` (contract creation) maps to an ABSENT legacy property.
+  // Address strings are copied verbatim and never re-checksummed.
   if (tx.to !== null) {
     view.to = tx.to;
   }
 
-  /*
-   * Deliberately NOT set: v, r, s. See LEGACY_PROJECTION_LIMITATIONS. Their
-   * TypeScript types are compatible with the native signature fields, which is
-   * precisely why they must be omitted explicitly rather than copied.
-   *
-   * Deliberately NOT set: sender, verifiedSender, from, accessList, payerData,
-   * maxFeePerGas, maxPriorityFeePerGas. None of these are legacy
-   * SponsoredTransaction properties, and inventing them would make an
-   * unsupported concept look supported.
-   */
+  // Deliberately NOT set: v, r, s (see LEGACY_PROJECTION_LIMITATIONS), nor
+  // sender, verifiedSender, from, accessList, payerData, maxFeePerGas,
+  // maxPriorityFeePerGas — none are legacy SponsoredTransaction properties.
 
   return view;
 }
 
-/* ════════════════════════════════════════════════════════════════════════
- * Introspection helpers (read-only, for tests and reporting)
- * ════════════════════════════════════════════════════════════════════════ */
+/* Introspection helpers (read-only, for tests and reporting) */
 
 /**
  * The legacy properties this adapter can populate.
- *
- * Exported so a test can assert the output key set is exactly this, and so a
- * future consumer can reason about coverage without reading the body.
  */
 export const MAPPED_LEGACY_FIELDS = Object.freeze([
   'type',

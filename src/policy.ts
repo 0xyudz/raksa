@@ -1,8 +1,6 @@
 /**
- * RAKSA Policy Abstraction
- * 
- * Policy framework for defining sponsorship rules and enforcements.
- * Clearly separates on-chain, off-chain, and advisory enforcement layers.
+ * Policy framework for defining sponsorship rules and enforcement layers
+ * (on-chain, off-chain, advisory).
  */
 
 import type { Address, Hex } from 'viem';
@@ -17,11 +15,7 @@ import {
   STANDARD_VALUE_CEILING_WEI,
 } from './gas-policy.js';
 
-/**
- * Policy Builder
- * 
- * Fluent API for constructing policy sets
- */
+/** Fluent builder for policy sets. */
 export class PolicyBuilder {
   private id: string;
   private name: string;
@@ -34,12 +28,7 @@ export class PolicyBuilder {
     this.name = name;
   }
 
-  /**
-   * Add sender allowlist rule
-   * 
-   * Enforcement: Can be on-chain (checked in sponsor.willPay)
-   * or off-chain (checked by RAKSA Guard preflight)
-   */
+  /** Add a sender allowlist rule. */
   addSenderAllowlist(
     senders: Address[],
     options?: {
@@ -59,11 +48,7 @@ export class PolicyBuilder {
     return this;
   }
 
-  /**
-   * Add target contract allowlist rule
-   * 
-   * Enforcement: Off-chain (requires parsing callData)
-   */
+  /** Add a target contract allowlist rule. */
   addTargetAllowlist(
     targets: Address[],
     options?: {
@@ -83,11 +68,7 @@ export class PolicyBuilder {
     return this;
   }
 
-  /**
-   * Add function selector allowlist rule
-   * 
-   * Enforcement: Off-chain (requires parsing callData selector)
-   */
+  /** Add a function selector allowlist rule. */
   addFunctionSelectorAllowlist(
     selectors: Hex[],
     options?: {
@@ -107,12 +88,7 @@ export class PolicyBuilder {
     return this;
   }
 
-  /**
-   * Add gas limit ceiling rule
-   * 
-   * Enforcement: On-chain (sponsor.willPay checks gasLimit from PaymentContext)
-   * Example: TargetedSponsor enforces max 1M gas on-chain
-   */
+  /** Add a gas limit ceiling rule. */
   addGasLimitCeiling(
     maxGas: bigint,
     options?: {
@@ -132,11 +108,7 @@ export class PolicyBuilder {
     return this;
   }
 
-  /**
-   * Add transaction value limit rule
-   * 
-   * Enforcement: On-chain (sponsor.willPay checks callValue from PaymentContext)
-   */
+  /** Add a transaction value limit rule. */
   addValueLimit(
     maxValue: bigint,
     options?: {
@@ -156,12 +128,7 @@ export class PolicyBuilder {
     return this;
   }
 
-  /**
-   * Add per-wallet quota rule
-   * 
-   * Enforcement: On-chain (sponsor contract tracks per-wallet state) or off-chain
-   * This is advisory until verified with real quota implementation
-   */
+  /** Add a per-wallet quota rule. */
   addPerWalletQuota(
     maxSpend: bigint,
     options?: {
@@ -185,11 +152,7 @@ export class PolicyBuilder {
     return this;
   }
 
-  /**
-   * Add authorization requirement rule
-   * 
-   * Enforcement: On-chain (sponsor contract verifies signature/nonce)
-   */
+  /** Add an authorization requirement rule. */
   addAuthorizationRequirement(
     options?: {
       requireSignature?: boolean;
@@ -213,25 +176,19 @@ export class PolicyBuilder {
     return this;
   }
 
-  /**
-   * Set evaluation mode (ALL rules must pass, or ANY rule can pass)
-   */
+  /** Set evaluation mode (ALL rules must pass, or ANY rule can pass). */
   setEvaluationMode(mode: 'ALL' | 'ANY'): this {
     this.evaluationMode = mode;
     return this;
   }
 
-  /**
-   * Set policy expiration time
-   */
+  /** Set policy expiration time. */
   setExpiresAt(timestamp: number): this {
     this.expiresAt = timestamp;
     return this;
   }
 
-  /**
-   * Build the policy set
-   */
+  /** Build the policy set. */
   build(): PolicySet {
     return {
       id: this.id,
@@ -242,9 +199,7 @@ export class PolicyBuilder {
     };
   }
 
-  /**
-   * Reset builder
-   */
+  /** Clear rules and restore defaults. */
   reset(): this {
     this.rules = [];
     this.evaluationMode = 'ALL';
@@ -253,39 +208,20 @@ export class PolicyBuilder {
   }
 }
 
-/**
- * Template Policies
- * 
- * Pre-built policy templates for common sponsorship scenarios
- */
+/** Pre-built policy templates for common sponsorship scenarios. */
 export const POLICY_TEMPLATES = {
   /**
-   * Permissive Policy
-   *
-   * Minimal restrictions. This template previously carried a 10,000,000 gas
-   * ceiling described as enforcing "protocol limits". Tracing that value
-   * (see src/gas-policy.ts) shows it was an internal placeholder with no
-   * official Pharos basis: official documentation specifies NO
-   * per-transaction protocol gas ceiling
-   * (NOT SPECIFIED BY OFFICIAL PHAROS DOCUMENTATION), and sponsor gas caps
-   * are per-sponsor contract constraints read live, not template constants.
-   * The unjustified ceiling has therefore been REMOVED rather than replaced
-   * with another arbitrary number. What remains is the value ceiling, which
-   * is independent of gas policy and preserved unchanged.
+   * Minimal restrictions: value ceiling only. No per-transaction protocol gas
+   * ceiling is applied; sponsor gas caps are live sponsor constraints.
    */
   permissive: (id: string): PolicySet => {
     return new PolicyBuilder(id, 'Permissive Policy')
-      .addValueLimit(STANDARD_VALUE_CEILING_WEI, { enforcementLayer: 'ONCHAIN' }) // 100 PHRS value ceiling (independent of gas policy)
+      .addValueLimit(STANDARD_VALUE_CEILING_WEI, { enforcementLayer: 'ONCHAIN' }) // 100 PHRS value ceiling
       .setEvaluationMode('ALL')
       .build();
   },
 
-  /**
-   * Restricted Policy
-   * 
-   * Strong restrictions, good for limited sponsorship budgets
-   * Requires allowlists for senders and targets
-   */
+  /** Allowlists for senders and targets, with gas and value ceilings. */
   restricted: (id: string, senders: Address[], targets: Address[]): PolicySet => {
     return new PolicyBuilder(id, 'Restricted Policy')
       .addSenderAllowlist(senders, { enforcementLayer: 'OFFCHAIN', isMandatory: true })
@@ -300,12 +236,7 @@ export const POLICY_TEMPLATES = {
       .build();
   },
 
-  /**
-   * Rate Limited Policy
-   * 
-   * Prevents abuse through rate limiting
-   * Good for protecting against quota exhaustion
-   */
+  /** Per-wallet quota and gas ceiling for rate limiting. */
   rateLimited: (id: string): PolicySet => {
     return new PolicyBuilder(id, 'Rate Limited Policy')
       .addPerWalletQuota(10n * 10n ** 15n, {
@@ -318,12 +249,7 @@ export const POLICY_TEMPLATES = {
       .build();
   },
 
-  /**
-   * DeFi Protocol Policy
-   * 
-   * Specific to DeFi interactions (swap, liquidity, etc.)
-   * Restricts to known function selectors
-   */
+  /** DeFi interaction template restricting targets and common selectors. */
   defiProtocol: (id: string, protocols: Address[]): PolicySet => {
     const commonSelectors: Hex[] = [
       '0xa9059cbb', // transfer(address,uint256)
@@ -344,9 +270,7 @@ export const POLICY_TEMPLATES = {
   },
 } as const;
 
-/**
- * Check if policy is expired
- */
+/** Whether the policy has an expiry timestamp in the past. */
 export function isPolicyExpired(policy: PolicySet, nowTimestamp?: number): boolean {
   if (!policy.expiresAt) {
     return false;
@@ -356,9 +280,7 @@ export function isPolicyExpired(policy: PolicySet, nowTimestamp?: number): boole
   return now > policy.expiresAt;
 }
 
-/**
- * Merge multiple policies (conservative: ALL rules from all policies)
- */
+/** Merge policies conservatively: all rules from every policy, mode ALL. */
 export function mergePolicies(
   policies: PolicySet[],
   mergedId: string,
@@ -378,9 +300,7 @@ export function mergePolicies(
   };
 }
 
-/**
- * Filter rules by enforcement layer
- */
+/** Filter rules by enforcement layer. */
 export function filterRulesByEnforcement(
   policy: PolicySet,
   layer: PolicyEnforcementLayer
@@ -388,23 +308,17 @@ export function filterRulesByEnforcement(
   return policy.rules.filter(rule => rule.enforcementLayer === layer);
 }
 
-/**
- * Get mandatory rules only
- */
+/** Return mandatory rules only. */
 export function getMandatoryRules(policy: PolicySet): PolicyRuleType[] {
   return policy.rules.filter(rule => rule.isMandatory);
 }
 
-/**
- * Get advisory rules only
- */
+/** Return advisory rules only. */
 export function getAdvisoryRules(policy: PolicySet): PolicyRuleType[] {
   return policy.rules.filter(rule => !rule.isMandatory);
 }
 
-/**
- * Export policy as JSON
- */
+/** Export a policy summary as JSON. */
 export function exportPolicyAsJSON(policy: PolicySet): string {
   return JSON.stringify(
     {

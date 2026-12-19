@@ -1,46 +1,21 @@
 /**
- * RAKSA — R18.0 (G-A1): the RPC submission transport
+ * RPC submission transport: the only production object that can express a
+ * chain write.
  *
- * ════════════════════════════════════════════════════════════════════════════
- * THE GAP THIS CLOSES
- * ════════════════════════════════════════════════════════════════════════════
- * `submission.ts` defines a `SubmissionTransport` seam and states plainly:
- *
- *     "W2 ships NO implementation of this interface. Callers inject one."
- *
- * That is correct as a security posture, but it means RAKSA could not, in
- * production code, reach the network to submit anything. Every submission test
- * injected a recorder; no adapter existed. The product could preflight and could
- * sign, but the last hop — `eth_sendRawTransaction` — had no implementation.
- *
- * This module is that implementation, and it is deliberately the ONLY place in
- * the codebase that can express a write.
- *
- * ════════════════════════════════════════════════════════════════════════════
- * WHY THIS DOES NOT WEAKEN THE READ-ONLY GUARANTEE
- * ════════════════════════════════════════════════════════════════════════════
- * `READ_ONLY_METHODS` in `read-only-rpc.ts` remains unchanged: it still contains
- * no write method, so `PharosReadOnlyRpc` still cannot broadcast. This transport
- * is a SEPARATE, single-purpose object that:
+ * `READ_ONLY_METHODS` in `read-only-rpc.ts` remains unchanged and contains no
+ * write method, so `PharosReadOnlyRpc` still cannot broadcast. This transport
+ * is a separate single-purpose object that:
  *
  *   - is constructed explicitly by a caller who intends to submit,
  *   - is never imported by the preflight pipeline, the dashboard, or the
  *     read-only CLI,
- *   - exposes exactly ONE method, `submit()`, whose body issues exactly ONE
- *     JSON-RPC method, `eth_sendRawTransaction`,
+ *   - exposes exactly one method, `submit()`, issuing exactly one JSON-RPC
+ *     method, `eth_sendRawTransaction`,
  *   - is not reachable through `raksa/preflight` (the read-only surface).
  *
- * A preflight cannot become a submission by accident, because the object that
- * can write is not in scope anywhere a preflight runs.
- *
- * ════════════════════════════════════════════════════════════════════════════
- * WHAT IT REFUSES TO DO
- * ════════════════════════════════════════════════════════════════════════════
- *   - No signing. It receives an already-signed payload and never sees a key.
- *   - No retry on an ambiguous outcome. A transport error after the request may
- *     have been accepted is reported as `accepted: false` with a diagnostic; it
- *     is NOT retried, because a retry could double-submit. The caller decides.
- *   - No fallback endpoint. One URL, exactly as configured.
+ * It never signs (it receives an already-signed payload), never retries an
+ * ambiguous outcome (a retry could double-submit), and never falls back to a
+ * second endpoint.
  */
 
 import type {
@@ -49,9 +24,7 @@ import type {
   TransportSubmission,
 } from '../submission.js';
 
-/* ════════════════════════════════════════════════════════════════════════════
- * Options
- * ════════════════════════════════════════════════════════════════════════════ */
+/* Options. */
 
 export interface RpcSubmissionTransportOptions {
   /** JSON-RPC endpoint. Must be `http:` or `https:`. */

@@ -1,12 +1,7 @@
 /**
- * RAKSA — R12.3j (W2): secure submission boundary
+ * Secure submission boundary for raw 0x53 envelopes.
  *
- * ── WHAT THIS MODULE IS ─────────────────────────────────────────────────
- * The one place where a raw 0x53 envelope can become a transport submission.
- * It closes the gap R12.3i left open on purpose: after W1 there was no way to
- * submit at all, and no safe way to add one.
- *
- * ── THE SEQUENCE, AND WHY EACH STEP IS WHERE IT IS ──────────────────────
+ * Pipeline:
  *
  *     raw envelope
  *       -> input validation              (this module; total, rejects extras)
@@ -16,45 +11,34 @@
  *       -> transaction hash              )
  *       -> pinned policy evaluation      )  PRODUCTION_COMPOSITION_HOOKS, no hooks
  *       -> approval gate                 (isCompositionApproved; not a parallel rule)
- *       -> canonical re-encode           (THIS module; the byte binding)
+ *       -> canonical re-encode           (this module; the byte binding)
  *       -> immutable submission attestation
  *       -> transport
  *
- * ── THE THREE PROPERTIES THIS MODULE EXISTS TO PROVE ────────────────────
+ * Three properties define the boundary:
  *
- * 1. NO CALLER-SUPPLIED TRUST. The input is exactly {envelope, policy, chainId}.
- *    There is no parameter for a sender, a hash, a verdict, an approval flag, an
- *    attestation, or a pre-verified transaction. Those are derived internally and
- *    cannot be injected. Extra keys are rejected at runtime, not merely ignored,
- *    so a caller cannot smuggle a "trusted" value past the type system.
+ * 1. No caller-supplied trust. The input is exactly {envelope, policy, chainId}.
+ *    Sender, hash, verdict, approval and attestation are derived internally and
+ *    cannot be injected. Unknown and explicitly forbidden keys are rejected at
+ *    runtime, so a "trusted" value cannot be smuggled past the type system.
  *
- * 2. BYTE BINDING. The payload handed to the transport is re-derived from the
- *    VERIFIED transaction object by the frozen encoder and re-hashed, then
- *    compared against the hash the verifier computed over the caller's own bytes.
- *    If they differ, nothing is submitted. This is what makes "the bytes sent are
- *    the bytes verified" a checked fact rather than an assumption.
+ * 2. Byte binding. The transport payload is re-encoded from the verified
+ *    transaction by the frozen encoder and re-hashed. It is compared byte-for-byte
+ *    with the caller's envelope and against the verifier's hash; any difference
+ *    means nothing is submitted. `VerifiedSender.serialized` is the caller's
+ *    original string and may echo non-canonical hex casing, so it is never used
+ *    as the payload.
  *
- *    The subtlety that makes this necessary: `VerifiedSender.serialized` is the
- *    caller's ORIGINAL string, so it echoes whatever hex casing was supplied
- *    (probe-confirmed: uppercase input yields uppercase `serialized`). Using it
- *    as the transport payload would ship a non-canonical wire encoding. It is
- *    therefore never used as the payload; the canonical form is re-encoded and
- *    re-hashed, and the two hashes must agree.
+ * 3. No forgeable attestation. The attestation is built only by a module-private
+ *    factory requiring a `unique symbol` capability that is not exported, and
+ *    clones are rejected by an identity check (`isGenuineAttestation`). Runtime
+ *    immutability is `Object.freeze` plus accessors returning fresh copies.
  *
- * 3. NO FORGEABLE ATTESTATION. The attestation can only be built by a module-
- *    private factory that demands a `unique symbol` capability. The token is not
- *    exported, so no caller can name it, and a structural clone of a genuine
- *    attestation is rejected by an identity check (see `isGenuineAttestation`).
- *    TypeScript `readonly` is a compile-time hint only; runtime immutability is
- *    `Object.freeze` plus accessor properties that hand out fresh copies.
+ * This module performs no RPC, network, broadcast, signing, key handling,
+ * `willPay`, or quota consumption. The transport is injected; none is shipped.
+ * Decoding, RLP, hashing and recovery are not duplicated here.
  *
- * ── WHAT THIS MODULE DELIBERATELY DOES NOT DO ───────────────────────────
- *   - No RPC, no network, no `eth_sendRawTransaction`, no broadcast.
- *   - No signing, no key handling, no `willPay`, no quota consumption.
- *   - No live transport. The transport is INJECTED and this module ships none.
- *   - No duplicate decoder, RLP codec, hash or recovery implementation.
- *
- * Specification baseline (unchanged from R12.2/R12.3a/R12.3b/R12.3i):
+ * Specification baseline:
  *   PharosNetwork/pharos-proposal@64682a4 -> proposals/sponsored_transaction.md
  */
 
@@ -73,9 +57,7 @@ import { encodeNativeSponsoredTransactionHex } from './transaction-encoder.js';
 import { computeTransactionHash } from './transaction-hash.js';
 import { MAX_ENVELOPE_BYTES } from './types.js';
 
-/* ════════════════════════════════════════════════════════════════════════
- * Constants
- * ════════════════════════════════════════════════════════════════════════ */
+/* Constants. */
 
 /** Stable protocol identifier bound into every attestation. */
 export const SUBMISSION_PROTOCOL = 'pharos-native-sponsored/0x53' as const;
@@ -84,17 +66,14 @@ export const SUBMISSION_PROTOCOL = 'pharos-native-sponsored/0x53' as const;
 export const SUBMISSION_TRANSACTION_TYPE = 0x53 as const;
 
 /**
- * R12.3h fixture chain (Pharos Atlantic).
+ * Pharos Atlantic chain id, exported for tests and callers.
  *
- * Exported for tests and callers, but NOT used as a default: `chainId` is a
- * required input member. A default would let a caller forget chain binding and
- * still succeed, which is precisely the class of mistake this boundary prevents.
+ * Not a default: `chainId` is a required input member, so a caller cannot omit
+ * chain binding and still succeed.
  */
 export const ATLANTIC_CHAIN_ID = 688689n;
 
-/* ════════════════════════════════════════════════════════════════════════
- * Input contract — three members, no trusted values
- * ════════════════════════════════════════════════════════════════════════ */
+/* Input contract: three members, no trusted values. */
 
 /**
  * The complete input to the boundary.
@@ -143,14 +122,9 @@ const FORBIDDEN_INPUT_KEYS: readonly string[] = Object.freeze([
   'adapt',
 ]);
 
-/* ════════════════════════════════════════════════════════════════════════
- * Result taxonomy
- *
- * `outcome` is the DECISION class; `code` (where present) is the precise
- * machine-readable reason. The two-level split exists so that no consumer can
- * confuse an infrastructure condition with a policy decline: they are different
- * `outcome` values, not different strings in one value.
- * ════════════════════════════════════════════════════════════════════════ */
+/* Result taxonomy. `outcome` is the decision class; `code` (where present) is
+ * the precise machine-readable reason, so an infrastructure condition is never
+ * confused with a policy decline. */
 
 export type SubmissionOutcome =
   /** The input object was not shaped as this API requires (incl. forged keys). */
@@ -190,48 +164,24 @@ export interface SubmissionNotSubmitted {
   readonly reason: string;
 }
 
-/* ════════════════════════════════════════════════════════════════════════
- * R13.1 — evidence carried on the result
+/* Evidence carried on the result. */
+
+/**
+ * Evidence for the identity and verdict that were approved.
  *
- * ── WHY THIS EXISTS ─────────────────────────────────────────────────────
- * Before R13.1 the one outcome that means "verified and approved"
- * (`SUBMISSION_DISABLED`) carried no evidence about WHICH sender, WHICH
- * transaction hash, or WHICH verdict it had approved. A consumer that wanted
- * that evidence had to run a SECOND, independent `verifySenderFromEnvelope`
- * call and hope it agreed — which is precisely the coupling this type removes.
+ * Every field is copied from the single `CompositionPolicyEvaluated` object
+ * returned by `evaluatePolicyForEnvelopePinned`, or from the attestation minted
+ * from it. Nothing is re-decoded, re-hashed, re-recovered, re-evaluated, or read
+ * from caller input, so the evidence and verdict are bound as data.
  *
- * ── WHERE THE VALUES COME FROM (the whole point) ────────────────────────
- * Every field is copied out of the single `CompositionPolicyEvaluated` object
- * returned by `evaluatePolicyForEnvelopePinned`, or out of the attestation
- * minted from it. Nothing here is re-decoded, re-hashed, re-recovered,
- * re-evaluated, or read from caller input. Because the evidence and the verdict
- * are taken from the SAME object, "this evidence belongs to this verdict" is a
- * property of the data rather than a convention at the call site.
+ * Deliberately absent: submission/execution flags (submission state lives in the
+ * result's own `submitted` field), an approval boolean (`policy.passed` and
+ * `policy.conclusive` are the engine's own), the caller's original `serialized`
+ * string, and any attestation.
  *
- * ── WHAT IS DELIBERATELY ABSENT ─────────────────────────────────────────
- *   - No `submitted` / `executed` / `broadcast` flag. Submission state belongs
- *     to the result's own literal `submitted: false` field, and conflating the
- *     two here would blur evaluation with execution.
- *   - No approval boolean. `policy.passed`/`policy.conclusive` are the engine's
- *     own, and `policyVerdict` says whether they are present at all. Adding an
- *     `approved` flag would create a second, weaker approval predicate.
- *   - No caller-original `serialized` string (it echoes caller hex casing).
- *   - No attestation. Attestations are minted only on the post-binding path and
- *     stay where they were; this type must not become a back door to one.
- *
- * ── FIELDS ARE READ-ONLY BY TYPE, AND IMMUTABLE AT RUNTIME ─────────────
- * The interface is entirely `readonly`, and the object is frozen at
- * construction, so a consumer cannot rewrite history after the fact.
- *
- * R13.2: `readonly` and a top-level `Object.freeze` were not enough. The
- * nested `transaction` is a separate object, and `Object.freeze` is SHALLOW,
- * so `evidence.transaction.chainId = 999n` (and `data` writes, and
- * `accessList.push`) all succeeded while `Object.isFrozen(evidence)` reported
- * `true`. The transaction and the policy verdict are therefore deep-frozen
- * before this object is built — see `sealEvidencePayloads`. The guarantee a
- * consumer may rely on is: NO value reachable from a returned evidence object
- * can be changed. Fields are primitives (hex strings and `bigint`), so there is
- * no byte buffer to alias.
+ * The interface is fully `readonly`, and the nested transaction and policy
+ * verdict are deep-frozen before construction (see `sealEvidencePayloads`), so
+ * no value reachable from a returned evidence object can be changed.
  */
 export interface SubmissionEvidence {
   /**
@@ -342,11 +292,11 @@ export interface SubmissionPolicyEvaluationError extends SubmissionNotSubmitted 
 export interface SubmissionDisabled extends SubmissionNotSubmitted {
   readonly outcome: 'SUBMISSION_DISABLED';
   /**
-   * R13.1: the evidence for the identity and verdict that were approved.
+   * Evidence for the identity and verdict that were approved.
    *
    * This outcome is reachable only after verification succeeded, the chain
    * matched, the approval gate passed, the byte binding held, and the
-   * attestation was minted. It therefore always carries evidence.
+   * attestation was minted. It always carries evidence.
    */
   readonly evidence: SubmissionEvidence;
 }
@@ -399,7 +349,7 @@ export interface SubmissionTransportSuccess {
   readonly transactionHash: Digest32;
   readonly sender: EthAddress;
   readonly chainId: bigint;
-  /** R13.1 evidence for the identity that was verified and approved. */
+  /** Evidence for the identity that was verified and approved. */
   readonly evidence: SubmissionEvidence;
   readonly transportDetail?: string;
 }
@@ -414,7 +364,7 @@ export interface SubmissionTransportFailure {
   readonly transactionHash: Digest32;
   readonly sender: EthAddress;
   readonly chainId: bigint;
-  /** R13.1 evidence for the identity that was verified and approved. */
+  /** Evidence for the identity that was verified and approved. */
   readonly evidence: SubmissionEvidence;
   readonly transportDetail?: string;
 }
@@ -433,17 +383,13 @@ export type SubmissionResult =
   | SubmissionTransportSuccess
   | SubmissionTransportFailure;
 
-/* ════════════════════════════════════════════════════════════════════════
- * Transport interface — injected, narrow, and never shipped by this module
- * ════════════════════════════════════════════════════════════════════════ */
+/* Transport interface: injected, narrow, never shipped by this module. */
 
 /**
  * What the transport receives.
  *
- * Note what is absent: no raw caller string, no mutable `Uint8Array`, no
- * independently supplied hash. `payloadHex` is an immutable primitive derived
- * from the attestation's own canonical bytes, so there is nothing here for a
- * transport to mutate and nothing for a caller to substitute.
+ * No raw caller string and no mutable `Uint8Array`: `payloadHex` is an immutable
+ * primitive derived from the attestation's canonical bytes.
  */
 export interface TransportSubmission {
   readonly attestation: SubmissionAttestation;
@@ -457,38 +403,29 @@ export interface TransportOutcome {
 }
 
 /**
- * The transport seam.
- *
- * W2 ships NO implementation of this interface. Callers inject one; the test
- * suite injects a recorder. There is no RPC transport in this build, and
+ * The transport seam. Callers inject one; this module ships none, and
  * supplying none yields `SUBMISSION_DISABLED`.
  */
 export interface SubmissionTransport {
   submit(submission: TransportSubmission): TransportOutcome | Promise<TransportOutcome>;
 }
 
-/* ════════════════════════════════════════════════════════════════════════
- * Attestation construction — module-private capability
- * ════════════════════════════════════════════════════════════════════════ */
+/* Attestation construction: module-private capability. */
 
 /**
- * The mint capability.
- *
- * A `unique symbol` cannot be forged: no other value is assignable to the type,
- * and this binding is never exported. `createAttestation` therefore cannot be
- * called from outside this module — not by a cast, because the parameter is
- * checked at runtime as well.
+ * The mint capability. A `unique symbol` cannot be forged and this binding is
+ * never exported, so `createAttestation` cannot be called from outside this
+ * module; the token is also checked at runtime.
  */
 const MINT_TOKEN: unique symbol = Symbol('raksa.submission.attestation.mint');
 
 /**
  * Identity registry for genuine attestations.
  *
- * A `structuredClone`, a spread (`{...att}`), or a JSON round-trip produces an
- * object that is structurally indistinguishable from a genuine one. Membership
- * in this WeakSet is not part of the object's data, so it cannot be copied.
- * `isGenuineAttestation` is the only way to test it, and the transport path uses
- * it as a defence-in-depth check before invoking the transport.
+ * A clone, spread or JSON round-trip is structurally indistinguishable from a
+ * genuine attestation, so membership in this WeakSet is the trusted check
+ * (`isGenuineAttestation`). The transport path uses it as a defence-in-depth
+ * check before invoking the transport.
  */
 const GENUINE_ATTESTATIONS = new WeakSet<object>();
 
@@ -503,43 +440,23 @@ interface AttestationFields {
 }
 
 /* ------------------------------------------------------------------------
- * R13.2/R13.3 - deep, defensive immutability for carried evidence
+ * Deep defensive immutability for carried evidence
  *
- * WHY THIS EXISTS
- * ---------------
- * R13.1 froze the OUTER evidence object. `Object.freeze` is SHALLOW, so the
- * nested `transaction` - and its `senderSignature`, `accessList`, the
- * per-entry objects and the `storageKeys` arrays - stayed fully mutable
- * through the returned evidence. Probe-confirmed before this change: a caller
- * could write `evidence.transaction.chainId`, rewrite `evidence.transaction.data`,
- * and `evidence.transaction.accessList.push(...)`; all three succeeded, while
- * `Object.isFrozen(evidence)` still reported `true`. The evidence then
- * described a transaction that was never verified.
+ * `Object.freeze` is shallow: the nested `transaction` and its `senderSignature`,
+ * `accessList` entries and `storageKeys` arrays must also be frozen, along with
+ * the policy verdict. The shared walk lives in `./immutability.ts` so the
+ * `VerifiedSender` boundary and this module use the same implementation.
  *
- * R13.3 moved the walk itself into `./immutability.ts` so that the
- * `VerifiedSender` boundary can share the SAME implementation instead of
- * growing a second one. See that module for the classification rules, the
- * fail-closed contract and why the transaction contains no byte arrays.
- *
- * The transaction is frozen IN PLACE, deliberately. It is freshly decoded per
- * verification call, nothing downstream writes to it (the encoder and the hash
- * function only read), and freezing preserves object identity - so the evidence
- * keeps the exact transaction content from the same composition instead of a
- * copy that could drift.
+ * The transaction is frozen in place because it is freshly decoded per call and
+ * nothing downstream mutates it; freezing preserves object identity so the
+ * evidence keeps the exact transaction from the same composition.
  * ------------------------------------------------------------------------ */
 
 /**
- * Freeze the engine verdict, recursively.
- *
- * The verdict object is produced fresh per evaluation, so freezing it cannot
- * affect the engine. Without this, a caller could mutate `attestation.policy`
- * after the fact and make an audit read a verdict that was never returned.
- *
- * Uses the shared walker rather than hand-listing the five array keys: the
- * hand-written version was correct for today's `PolicyValidationResult` (five
- * arrays of primitive-only `RuleValidationResult` objects), but only by
- * inspection - a future nested field would have been silently left mutable.
- * Idempotent, so `evidence.policy` and `result.policy` remain the SAME object.
+ * Freeze the engine verdict recursively. The verdict object is produced fresh
+ * per evaluation, so freezing cannot affect the engine; it prevents a caller
+ * from mutating `attestation.policy` after the fact. Idempotent, so
+ * `evidence.policy` and `result.policy` remain the same object.
  */
 function freezeVerdict(verdict: PolicyValidationResult): PolicyValidationResult {
   deepFreeze(verdict, 'policy');
@@ -547,17 +464,12 @@ function freezeVerdict(verdict: PolicyValidationResult): PolicyValidationResult 
 }
 
 /**
- * R13.2: seal every payload that will be carried by evidence, ONCE per submission.
+ * Seal every payload that evidence will carry, once per submission.
  *
  * Called immediately after the pinned composition returns, before any
- * evidence-bearing result is constructed. Sealing here rather than inside
- * `buildEvidence` is what keeps the boundary's "never throws" contract: a
- * `deepFreeze` rejection becomes a fail-closed result at the caller
- * instead of an exception escaping `submitVerifiedEnvelope`.
- *
- * Freezing is idempotent, so `buildEvidence` may be called any number of times
- * afterwards and the transaction/verdict stay the same objects with the same
- * content. Nothing is copied, re-verified or re-evaluated.
+ * evidence-bearing result is constructed, so a `deepFreeze` rejection becomes a
+ * fail-closed result at the caller instead of an exception escaping
+ * `submitVerifiedEnvelope`. Freezing is idempotent and copies nothing.
  *
  * @throws {ImmutabilityError} if a carried value cannot be protected.
  */
@@ -570,32 +482,16 @@ function sealEvidencePayloads(
 }
 
 /**
- * Build the R13.1 evidence record for a verified identity.
+ * Build the evidence record for a verified identity.
  *
- * ── THE ONE RULE ────────────────────────────────────────────────────────
- * This function performs NO verification, NO hashing, NO recovery and NO
- * policy evaluation. It copies fields out of the `VerifiedSender` that the
- * pinned composition already produced, and optionally attaches the verdict
- * object from the same composition result. That is the entire contract: the
- * evidence is a view of the evaluation, never a re-run of it.
+ * Performs no verification, hashing, recovery or policy evaluation. It copies
+ * fields from the `VerifiedSender` the pinned composition already produced and
+ * attaches the verdict object from the same result. `verification: 'VERIFIED'`
+ * is a literal because only a `VerifiedSender` can reach here.
  *
- * `verification: 'VERIFIED'` is a literal because `VerifiedSender.status` is
- * already the literal `'VERIFIED'`; a non-verified identity has no
- * `VerifiedSender` and therefore cannot reach here.
- *
- * ── R13.2: RUNTIME IMMUTABILITY IS DEEP, NOT JUST SHALLOW ───────────────
- * `Object.freeze(evidence)` alone froze only the outer record. The nested
- * `transaction` (and `senderSignature`, `accessList`, per-entry objects and
- * `storageKeys`) remained writable through the returned evidence, so a
- * consumer could make the evidence describe a transaction that was never
- * verified. Both nested payloads are now deep-frozen:
- *
- *   - `transaction` - the exact object from `verification.transaction`, frozen
- *     in place, so content AND identity are the composition's;
- *   - `policy` - the engine's own verdict object, frozen (idempotent).
- *
- * No second verification, no re-hash, no re-evaluation, no copy: freezing
- * changes neither semantics nor canonical encoding.
+ * Both nested payloads are deep-frozen: `transaction` in place (same identity
+ * and content as the composition's) and `policy` idempotently. No second
+ * verification, re-hash, re-evaluation or copy occurs.
  *
  * @param verification The exact object returned by the composition. Never rebuilt.
  * @param policy The engine's verdict, or `undefined` when none exists.
@@ -629,22 +525,17 @@ function buildEvidence(
 /**
  * The only construction site of `SubmissionAttestation`.
  *
- * @param fields Bound values. All are derived by the caller from verification and
- *   canonical re-encoding — never from input.
+ * @param fields Bound values derived by the caller from verification and
+ *   canonical re-encoding, never from input.
  * @param token The module-private mint capability.
  */
 function createAttestation(fields: AttestationFields, token: typeof MINT_TOKEN): SubmissionAttestation {
   if (token !== MINT_TOKEN) {
-    /*
-     * Unreachable through the public API. Present so that a future refactor that
-     * accidentally exports this function fails loudly at runtime rather than
-     * silently minting forgeable attestations.
-     */
+    /* Unreachable through the public API; fails loudly if ever exported. */
     throw new Error('submission attestation: invalid mint capability');
   }
 
-  // Private copy. The accessor below hands out fresh copies of THIS array, so a
-  // consumer can never reach the buffer that the attestation is bound to.
+  // Private copy: the accessor hands out fresh copies of this array.
   const canonicalBytes = hexToBytes(fields.payloadHex);
 
   if (canonicalBytes.length !== fields.payloadByteLength) {
@@ -675,23 +566,17 @@ function createAttestation(fields: AttestationFields, token: typeof MINT_TOKEN):
 
 /**
  * True only for an attestation produced by `createAttestation` in this module.
- *
  * Rejects hand-built objects, spread copies, `structuredClone`s and JSON
- * round-trips — all of which are structurally identical to a genuine attestation.
+ * round-trips, which are structurally identical to a genuine attestation.
  */
 export function isGenuineAttestation(candidate: unknown): candidate is SubmissionAttestation {
   return typeof candidate === 'object' && candidate !== null && GENUINE_ATTESTATIONS.has(candidate);
 }
 
 /**
- * Re-derive the binding of an attestation to a payload and report whether it holds.
- *
- * Checks the payload hash, the transaction hash and the byte length. Provided so
- * a consumer can independently confirm that a payload it holds is the one the
- * attestation covers — and so the reuse attacks in the test matrix are
- * expressible as ordinary checks rather than as trust.
- *
- * Never throws: a malformed payload is simply not a match.
+ * Re-derive the binding of an attestation to a payload and report whether it
+ * holds: payload hash, transaction hash and byte length. Never throws: a
+ * malformed payload is simply not a match.
  */
 export function verifyAttestationBinding(
   attestation: SubmissionAttestation,
@@ -710,9 +595,7 @@ export function verifyAttestationBinding(
   }
 }
 
-/* ════════════════════════════════════════════════════════════════════════
- * Input validation — total, and strict about extra members
- * ════════════════════════════════════════════════════════════════════════ */
+/* Input validation: total, and strict about extra members. */
 
 interface InputOk {
   readonly ok: true;
@@ -803,27 +686,21 @@ function validateInput(candidate: unknown): InputCheck {
   }
 }
 
-/* ════════════════════════════════════════════════════════════════════════
- * The boundary
- * ════════════════════════════════════════════════════════════════════════ */
+/* The boundary. */
 
 /**
  * Submit a raw native 0x53 envelope through the full verification and policy
- * pipeline, to an injected local transport.
+ * pipeline to an injected local transport.
  *
- * ── THE API, AND WHY IT TAKES WHAT IT TAKES ─────────────────────────────
  * `input` carries only what a caller legitimately knows: the bytes, the policy
- * configuration, and the chain they intend. Everything the boundary TRUSTS is
- * derived: sender from ECDSA recovery, hash from keccak over the canonical
- * bytes, verdict from the real engine, attestation from the module-private mint.
+ * configuration, and the intended chain. Everything trusted is derived: sender
+ * from ECDSA recovery, hash from keccak over the canonical bytes, verdict from
+ * the real engine, attestation from the module-private mint.
  *
- * ── WHY `transport` IS OPTIONAL ─────────────────────────────────────────
- * An absent transport is the DEFAULT and yields `SUBMISSION_DISABLED`. This
- * keeps W2's guarantee explicit: the boundary is fully wired, and it still does
- * not submit unless a caller deliberately injects a transport. There is no
- * default transport to accidentally reach, because this build ships none.
+ * An absent transport is the default and yields `SUBMISSION_DISABLED`; this
+ * module ships no transport, so submission requires deliberate injection.
  *
- * @param input The envelope, the policy configuration, and the intended chain.
+ * @param input The envelope, policy configuration, and intended chain.
  * @param transport An injected transport. Omit to keep submission disabled.
  * @returns A discriminated result. Never throws.
  */
@@ -831,12 +708,9 @@ export async function submitVerifiedEnvelope(
   input: SubmissionInput,
   transport?: SubmissionTransport,
 ): Promise<SubmissionResult> {
-  /* ── Step 1: input validation ─────────────────────────────────────────
-   *
-   * Runs before anything expensive, and before any cryptographic claim. Note
-   * that the check is on the RAW candidate: a caller passing a string, a
-   * transaction object, or an object with `verifiedSender` on it is refused
-   * here and never reaches verification.
+  /*
+   * Step 1: input validation, before any cryptographic work. The check is on the
+   * raw candidate, so forbidden keys are refused before verification.
    */
   const checked = validateInput(input);
   if (!checked.ok) {
@@ -849,12 +723,12 @@ export async function submitVerifiedEnvelope(
   }
   const { envelope, policy, chainId } = checked.value;
 
-  /* ── Step 2: verification + pinned policy evaluation ──────────────────
-   *
-   * Decoding, canonical RLP validation, sender recovery, transaction hashing and
-   * policy evaluation all happen inside the PINNED composition. It is called with
-   * exactly two arguments, so `PRODUCTION_COMPOSITION_HOOKS` is hard-coded and no
-   * caller-controlled evaluator can be substituted.
+  /*
+   * Step 2: verification and pinned policy evaluation. Decoding, canonical RLP
+   * validation, sender recovery, transaction hashing and policy evaluation all
+   * happen inside the pinned composition, called with exactly two arguments so
+   * `PRODUCTION_COMPOSITION_HOOKS` is hard-coded and no caller-controlled
+   * evaluator can be substituted.
    */
   let composed: PolicyEvaluationResult;
   try {
@@ -873,17 +747,11 @@ export async function submitVerifiedEnvelope(
     };
   }
 
-  /* ── Step 2.5: seal the payloads that evidence will carry ─────────────
-   *
-   * R13.2. Runs ONCE, on the objects the composition produced, before any
-   * evidence-bearing result exists. Freezing here means every return below
-   * shares one already-immutable transaction and verdict, and it keeps this
-   * function's "never throws" contract: a value the walker cannot protect is
-   * reported as a fail-closed result instead of escaping as an exception.
-   *
-   * Only reached after verification succeeded, so `composed.verification`
-   * exists. No verification, hashing, recovery or policy evaluation happens
-   * here - freezing is a property change, never a recomputation.
+  /*
+   * Step 2.5: seal the payloads that evidence will carry, once, before any
+   * evidence-bearing result exists. Keeps the "never throws" contract: a value
+   * the walker cannot protect is reported as a fail-closed result instead of
+   * escaping as an exception. No recomputation happens here.
    */
   if (
     composed.outcome === 'ADAPTER_REJECTED' ||
@@ -897,11 +765,9 @@ export async function submitVerifiedEnvelope(
       );
     } catch (error) {
       /*
-       * Unreachable for caller input (see `deepFreeze`): both payloads
-       * are produced by our own decoder and policy engine. If it ever is
-       * reached, emitting mutable evidence would be worse than refusing, so
-       * this fails closed. Reported as an infrastructure condition - never as
-       * a policy decline and never as an approval.
+       * Unreachable for caller input: both payloads are produced by our own
+       * decoder and policy engine. If ever reached, fail closed as an
+       * infrastructure condition, never as a policy decline or approval.
        */
       return {
         outcome: 'POLICY_EVALUATION_ERROR',
@@ -916,12 +782,10 @@ export async function submitVerifiedEnvelope(
     }
   }
 
-  /* ── Step 3: map verification failures ────────────────────────────────
-   *
-   * `INVALID` (malformed / non-canonical / bad signature) and `INDETERMINATE`
-   * (a type this build does not implement) are distinct outcomes, mirroring the
-   * adapter's own three-state design. Collapsing them would misreport
-   * "I do not understand this" as "this is invalid".
+  /*
+   * Step 3: map verification failures. `INVALID` (malformed, non-canonical, bad
+   * signature) and `INDETERMINATE` (unsupported transaction type) are distinct
+   * outcomes mirroring the adapter's three-state design.
    */
   if (composed.outcome === 'VERIFICATION_FAILED') {
     if (composed.status === 'INDETERMINATE') {
@@ -972,10 +836,10 @@ export async function submitVerifiedEnvelope(
     };
   }
 
-  /* ── Step 4: chain binding ────────────────────────────────────────────
-   *
-   * The chain comes from the DECODED envelope, not from `input.chainId`, so a
-   * caller cannot make a 1337 transaction pass as Atlantic by asserting 688689.
+  /*
+   * Step 4: chain binding. The chain comes from the decoded envelope, not from
+   * `input.chainId`, so a caller cannot make another chain's transaction pass by
+   * asserting a different requested chain.
    */
   const actualChainId = composed.verification.transaction.chainId;
   if (actualChainId !== chainId) {
@@ -989,14 +853,11 @@ export async function submitVerifiedEnvelope(
     };
   }
 
-  /* ── Step 5: approval gate ────────────────────────────────────────────
-   *
-   * `isCompositionApproved` is the R12.3i predicate — evaluation completion AND
-   * `isPolicyConclusive`. It is reused rather than re-derived, so a weaker
-   * parallel rule cannot drift into existence here.
-   *
-   * When it says no, the verdict itself decides which of the three refusals this
-   * is. A DENY and an INDETERMINATE are different facts and are reported as such.
+  /*
+   * Step 5: approval gate. `isCompositionApproved` is the existing predicate
+   * (evaluation completion and `isPolicyConclusive`), reused rather than
+   * re-derived. A DENY and an INDETERMINATE are different facts and are reported
+   * as such.
    */
   if (!isCompositionApproved(composed)) {
     const verdict = composed.policy;
@@ -1009,10 +870,8 @@ export async function submitVerifiedEnvelope(
         policy: verdict,
         reason: `policy denied: ${verdict.explanation}`,
         /*
-         * Same `composed` object as the verdict above, so the sender/hash in
-         * this evidence are provably the ones the engine judged. `freezeVerdict`
-         * is idempotent, so the evidence shares the frozen verdict rather than
-         * holding a divergent copy.
+         * Same `composed` object as the verdict, so the sender and hash in this
+         * evidence are the ones the engine judged; `freezeVerdict` is idempotent.
          */
         evidence: buildEvidence(composed.verification, verdict),
       };
@@ -1030,27 +889,18 @@ export async function submitVerifiedEnvelope(
     };
   }
 
-  /* ── Step 6: canonicalise and bind the exact bytes ────────────────────
+  /*
+   * Step 6: canonicalise and bind the exact bytes.
    *
-   * THE CORE OF W2-C.
+   * The payload is re-encoded from the verified transaction object with the
+   * frozen encoder, not from `verification.serialized` (which is the caller's
+   * original string and may echo non-canonical hex casing). Two bindings are
+   * checked:
    *
-   * The payload is re-encoded from the VERIFIED transaction object with the
-   * frozen encoder. It is NOT `verification.serialized`, because that field is
-   * the caller's original string and therefore echoes the caller's hex casing —
-   * shipping it would put a non-canonical encoding on the wire.
-   *
-   * Two independent bindings are then checked, and they check DIFFERENT things:
-   *
-   *   - BYTE IDENTITY: the canonical payload bytes must be byte-for-byte equal
-   *     to the bytes of the envelope the caller handed in. This is the direct
-   *     statement of W2-C — "the bytes reaching the transport are the bytes that
-   *     were verified" — and it is a comparison of bytes, not of strings, so hex
-   *     casing and any string-level equality quirk cannot mask a difference.
-   *
-   *   - HASH BINDING: keccak256(canonical payload) must equal the transaction
-   *     hash the verifier computed. This catches a divergence that byte identity
-   *     would miss if the verifier had hashed something other than what it
-   *     returned, and it binds the payload to the identity used for policy.
+   *   - byte identity: canonical payload bytes equal the verified envelope
+   *     bytes, compared byte-for-byte so hex casing cannot mask a difference;
+   *   - hash binding: keccak256(canonical payload) equals the transaction hash
+   *     the verifier computed, binding the payload to the policy-verified identity.
    *
    * Any disagreement is a hard stop, not a repair.
    */
@@ -1059,12 +909,9 @@ export async function submitVerifiedEnvelope(
   let payloadHash: Digest32;
 
   /*
-   * R13.1: the approved-path evidence, built ONCE from the same `composed`
-   * object that produced the verdict. Every return below this point is either
-   * an approval (SUBMISSION_DISABLED), a post-approval binding failure
-   * (ATTESTATION_FAILURE), or a transport outcome — all of which describe the
-   * same verified identity and the same verdict. Sharing one frozen object
-   * makes that identity structural rather than repeated.
+   * Approved-path evidence built once from the same `composed` object that
+   * produced the verdict. Every return below this point shares this frozen
+   * object, so the identity and verdict are structurally the same.
    */
   const approvedEvidence = buildEvidence(composed.verification, composed.policy);
 
@@ -1074,10 +921,8 @@ export async function submitVerifiedEnvelope(
 
     /*
      * Byte identity against the caller's input. `hexToBytes` is case-insensitive,
-     * so an uppercase input still compares equal here — which is correct: the
-     * caller's BYTES are what was verified, and casing is not part of the bytes.
-     *
-     * Length is compared first so the offset in any diagnostic is meaningful.
+     * so an uppercase input compares equal; casing is not part of the bytes.
+     * Length is checked first so the byte-offset diagnostic is meaningful.
      */
     const inputBytes = hexToBytes(envelope);
     if (inputBytes.length !== payloadBytes.length) {
@@ -1149,10 +994,9 @@ export async function submitVerifiedEnvelope(
     };
   }
 
-  /* ── Step 7: attestation ──────────────────────────────────────────────
-   *
-   * Built only now: after verification, after the approval gate, and after the
-   * byte binding held. Every field comes from a verified or recomputed value.
+  /*
+   * Step 7: attestation. Built only after verification, the approval gate and a
+   * held byte binding. Every field comes from a verified or recomputed value.
    */
   let attestation: SubmissionAttestation;
   try {
@@ -1179,10 +1023,9 @@ export async function submitVerifiedEnvelope(
     };
   }
 
-  /* ── Step 8: transport ────────────────────────────────────────────────
-   *
-   * No transport means submission is disabled. This is the default state of the
-   * build, and it is reported as such — not as a rejection and not as a decline.
+  /*
+   * Step 8: transport. No transport means submission is disabled; this is the
+   * default state and is reported as such, not as a rejection or a decline.
    */
   if (transport === undefined || transport === null) {
     return {
@@ -1193,16 +1036,9 @@ export async function submitVerifiedEnvelope(
         'submission is disabled: no transport was injected. The envelope verified and the ' +
         'policy approved, but nothing was submitted.',
       /*
-       * R13.1: THE APPROVAL EVIDENCE.
-       *
-       * This is the outcome that means "verified and approved". Before R13.1 it
-       * returned no sender, no hash and no verdict, forcing a consumer to run a
-       * second verification pass to find out what had been approved. The
-       * evidence is built from `composed` — the same object whose `policy` the
-       * approval gate just read — so it cannot describe a different envelope.
-       *
-       * `policyVerdict` is `'CARRIED'` here: the engine's verdict, including the
-       * per-rule breakdown, is genuinely available on this path.
+       * Evidence for the approved path, built from `composed` — the same object
+       * the approval gate read — so it cannot describe a different envelope.
+       * `policyVerdict` is `'CARRIED'`: the engine's verdict is available here.
        */
       evidence: approvedEvidence,
     };
@@ -1210,8 +1046,8 @@ export async function submitVerifiedEnvelope(
 
   /*
    * Defence in depth: the object about to be handed out must be one this module
-   * minted. A tampered or cloned attestation cannot get this far, but the check
-   * is cheap and makes the invariant explicit at the boundary.
+   * minted. A tampered or cloned attestation cannot reach here, but the check is
+   * cheap and makes the invariant explicit at the boundary.
    */
   if (!isGenuineAttestation(attestation)) {
     return {
@@ -1229,8 +1065,7 @@ export async function submitVerifiedEnvelope(
     transportOutcome = await transport.submit({ attestation, payloadHex });
   } catch (error) {
     /*
-     * A transport throw is an INFRASTRUCTURE failure. It is reported as such and
-     * is deliberately not classified as a policy decline.
+     * A transport throw is an infrastructure failure, not a policy decline.
      */
     return {
       outcome: 'LOCAL_TRANSPORT_FAILURE',
@@ -1266,8 +1101,8 @@ export async function submitVerifiedEnvelope(
   }
 
   /*
-   * LOCAL success. Not on-chain success: this only proves the boundary handed a
-   * correct payload to a local transport that accepted it.
+   * Local success only. This proves the boundary handed a correct payload to a
+   * local transport that accepted it, not on-chain success.
    */
   return {
     outcome: 'LOCAL_TRANSPORT_SUCCESS',
@@ -1286,9 +1121,7 @@ export async function submitVerifiedEnvelope(
   };
 }
 
-/* ════════════════════════════════════════════════════════════════════════
- * Narrowing helpers
- * ════════════════════════════════════════════════════════════════════════ */
+/* Narrowing helpers. */
 
 /** True only for a local transport success. Never an on-chain claim. */
 export function isLocalTransportSuccess(result: SubmissionResult): result is SubmissionTransportSuccess {

@@ -12,54 +12,26 @@
  *                     ]) )
  *
  * Specification baseline:
- *   docs/phase-2c/PHASE_2C_2B_2_0_DIGEST_SPECIFICATION.md  (§1, §2)
- *   docs/phase-2c/PHASE_2C_2B_2_0_SIGNATURE_SECURITY_AUDIT.md  (§4, §9)
- *   docs/phase-2c/PHASE_2C_2B_0_PROTOCOL_SPECIFICATION.md (rev 2)  §2
+ *   docs/phase-2c/PHASE_2C_2B_2_0_DIGEST_SPECIFICATION.md (§1, §2)
+ *   docs/phase-2c/PHASE_2C_2B_2_0_SIGNATURE_SECURITY_AUDIT.md (§4, §9)
+ *   docs/phase-2c/PHASE_2C_2B_0_PROTOCOL_SPECIFICATION.md (rev 2) §2
  *
- * ── SCOPE ───────────────────────────────────────────────────────────
- * Pure, synchronous, deterministic functions of their arguments. This module
- * hashes and does nothing else:
+ * Pure, synchronous, deterministic hashing only — no recovery, verification,
+ * signing, serialization, transaction hash, or I/O. Recovery lives in
+ * `recovery.ts`.
  *
- *   - it does NOT recover, verify, sign, or compare addresses;
- *   - it does NOT serialize a transaction envelope;
- *   - it does NOT produce a transaction hash;
- *   - it performs no I/O and has no hidden network activity.
+ * The sender digest reuses `encodeUnsignedFields` so the 11-field RLP list has
+ * exactly one definition. The payer digest uses a positional six-field list
+ * because `PaymentContext` has a different ABI field order.
  *
- * Recovery lives in `recovery.ts`. The split is deliberate: digest
- * construction is synchronous, while `viem`'s `recoverAddress` is `async`.
- * Keeping them apart stops the async dependency from leaking into the pure
- * hashing layer.
- *
- * ── NO DUPLICATE ENCODING ───────────────────────────────────────────
- * The sender digest reuses `encodeUnsignedFields` (Phase 2C.2B.1.3) verbatim.
- * The 11-field RLP list is defined in exactly one place. If that function and
- * the sender digest ever disagree, the sender digest is wrong by definition.
- *
- * The payer digest uses a SIX-field list that has no counterpart in the
- * envelope: the envelope has no `sender` field, so the 6-field list cannot be
- * a slice of the 11-field list. It is built here, positionally, from a single
- * literal array. It is NOT derived from `PaymentContext`, whose ABI field
- * order differs (see `protocol.ts` §PaymentContext).
- *
- * ── ORDERING IS NON-COMMUTATIVE ─────────────────────────────────────
  * `payer_digest` binds the recovered sender address, which is not a payload
- * field. Therefore `computePayerDigest` takes `sender` as an EXPLICIT
- * parameter and cannot be called before sender recovery:
+ * field, so recovery must come first:
  *
  *     computeSenderDigest(tx) → recover sender → computePayerDigest(tx, sender)
  *
- * ── EOA ONLY ────────────────────────────────────────────────────────
- * `computePayerDigest` is the EOA payer digest. A contract payer does not use
- * it: a contract authorizes through `ISponsor.willPay(PaymentContext)`, an
- * executed call with state, not through an ECDSA digest. Which path applies is
- * decided by the payer account code — contextual state that is NOT available
- * here and MUST NOT be inferred from `payerData`.
- *
- * ── WHAT A MATCHING DIGEST PROVES ───────────────────────────────────
- * Nothing about authenticity. Reproducing the published fixture proves the
- * digest FORMULA and the encoding are right. It does not prove that Atlantic
- * Testnet accepts type 0x53, that the deployed registry settles, or that any
- * signature is genuine for any account.
+ * `computePayerDigest` is EOA-only: a contract payer authorizes through
+ * `ISponsor.willPay(PaymentContext)`, not an ECDSA digest. Digest correctness
+ * proves the formula and encoding, not authenticity or network acceptance.
  */
 
 import { keccak256 } from 'viem';
@@ -76,12 +48,8 @@ import { isEthAddress, validateUnsigned } from './validation.js';
 import { encodeBytes, encodeInteger, encodeList } from './encoding/rlp-primitives.js';
 import { encodeUnsignedFields } from './encoding/envelope.js';
 
-/* ────────────────────────────────────────────────────────────────────
- * Domain separation constants
- * ──────────────────────────────────────────────────────────────────── */
-
 /**
- * Domain-separation byte used ONLY in the EOA payer digest preimage.
+ * Domain-separation byte used only in the EOA payer digest preimage.
  *
  * It is never a payload field and never appears in `payerData`. Its purpose is
  * structural: the sender preimage is `0x53 ‖ <RLP list>`, whose third byte is
@@ -96,10 +64,6 @@ const TYPE_BYTE_HEX = TX_TYPE.toString(16).padStart(2, '0');
 
 /** The magic byte as a hex fragment, derived from the constant above. */
 const MAGIC_HEX = PAYER_AUTHORIZATION_MAGIC.toString(16).padStart(2, '0');
-
-/* ────────────────────────────────────────────────────────────────────
- * Internal helpers
- * ──────────────────────────────────────────────────────────────────── */
 
 /**
  * Reject a transaction whose static validation produced any `error` finding.
@@ -154,10 +118,6 @@ function normalizeSender(sender: unknown, operation: string): EthAddress {
 function keccakOfPreimage(prefixHex: string, bodyHex: string): Digest32 {
   return keccak256(`0x${prefixHex}${bodyHex}` as RawBytes);
 }
-
-/* ────────────────────────────────────────────────────────────────────
- * Public API
- * ──────────────────────────────────────────────────────────────────── */
 
 /**
  * Compute `sender_digest`.

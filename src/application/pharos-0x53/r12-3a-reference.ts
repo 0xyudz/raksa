@@ -1,43 +1,23 @@
 /**
- * RAKSA — R12.3a INDEPENDENT REFERENCE IMPLEMENTATION (validation-only)
- *
- * ── WHAT THIS FILE IS ───────────────────────────────────────────────────
- * A second, independently written implementation of the Pharos 0x53
- * serialization, hashing, and sender-recovery rules, used ONLY as an oracle by
+ * Independent reference implementation of the Pharos 0x53 serialization,
+ * hashing, and sender-recovery rules. Used only as an oracle by
  * `r12-3a-differential.test.ts`.
  *
- * It exists so that RAKSA's output can be compared against something that is
- * not RAKSA. Every rule below was written from the specification text
- * (`PharosNetwork/pharos-proposal@64682a4`, `proposals/sponsored_transaction.md`)
- * and the RLP specification — NOT by reading RAKSA's implementation and
- * restating it.
+ * It imports no RAKSA module; its only imports are `@noble/hashes` and
+ * `@noble/curves`. It has its own RLP encoder/decoder, digest construction,
+ * and ECDSA recovery, written from the specification text
+ * (`PharosNetwork/pharos-proposal@64682a4`,
+ * `proposals/sponsored_transaction.md`) and the RLP specification.
  *
- * ── INDEPENDENCE CONSTRAINTS (enforced, not asserted) ───────────────────
- *  1. This file imports NO RAKSA module. Its only imports are `@noble/hashes`
- *     and `@noble/curves` — a different cryptographic stack from RAKSA, which
- *     uses `viem`. `r12-3a-differential.test.ts` reads this file's own source
- *     and asserts that no `pharos-0x53` or `native-sponsored-transaction`
- *     import exists, so the claim is mechanically checked rather than trusted.
- *  2. It has its OWN RLP encoder and OWN RLP decoder. It does not call RAKSA's
- *     decoder, nor the frozen encoder.
- *  3. It has its OWN digest construction and its OWN ECDSA recovery.
- *
- * ── SCOPE / STATUS ──────────────────────────────────────────────────────
- * VALIDATION-ONLY ARTIFACT. It is NOT exported from `pharos-0x53/index.ts`, is
- * not imported by any production module, and is not a protocol capability of
- * RAKSA. It is compiled only because `tsconfig.json` includes every file under
- * `src` and `tsconfig.json` is frozen. It must not be treated as a production
- * surface.
- *
- * No network, no keys, no signing, no chain access.
+ * Validation-only artifact: not exported from `pharos-0x53/index.ts`, not
+ * imported by production code, and not a protocol capability. No network, no
+ * keys, no signing, no chain access.
  */
 
 import { keccak_256 } from '@noble/hashes/sha3';
 import { secp256k1 } from '@noble/curves/secp256k1';
 
-/* ════════════════════════════════════════════════════════════════════════
- * Byte / hex helpers
- * ════════════════════════════════════════════════════════════════════════ */
+/* Byte / hex helpers. */
 
 /** Concatenate byte arrays. */
 export function cat(parts: readonly Uint8Array[]): Uint8Array {
@@ -285,7 +265,7 @@ export function refSenderDigest(tx: RefTransaction): Uint8Array {
  * `payer_digest = keccak256(TX_TYPE ‖ 0x00 ‖ rlp([chain_id, sender, nonce,
  * max_priority_fee_per_gas, max_fee_per_gas, gas_limit]))`
  * — SPEC §Payer authorization. Included so the two signing domains can be
- * shown to be distinct; R12.3a does not validate payer authorization itself.
+ * shown to be distinct; this reference does not validate payer authorization.
  */
 export function refPayerDigest(tx: RefTransaction, sender: string): Uint8Array {
   const payload = rlpEncode([

@@ -1,37 +1,21 @@
 /**
- * RAKSA — R12.2 Dedicated Pharos 0x53 Adapter: canonical RLP decoder
+ * Strict canonical RLP decoder for the 0x53 envelope.
  *
- * A strict, self-contained RLP decoder for the 0x53 envelope. It produces a
- * neutral `RlpItem` tree and enforces every canonicality rule the RLP
- * specification requires, so that a later stage can interpret fields without
- * having to re-check framing.
+ * Produces a neutral `RlpItem` tree and enforces every canonicality rule the
+ * RLP specification requires, so a later stage can interpret fields without
+ * re-checking framing. A permissive decoder would accept bytes that a node
+ * rejects, letting RAKSA verify a sender for a transaction that cannot exist
+ * on-chain. Enforced rules:
  *
- * ── WHY A NEW DECODER RATHER THAN `viem` ────────────────────────────────
- * R12.1 established that the frozen module has an encoder but NO decoder, so
- * nothing in RAKSA could ingest an envelope from the wire. `viem` exposes no
- * public RLP *decoder*, and `ethers` is not a declared dependency (adding one
- * would require editing the frozen `package.json`). A local decoder is
- * therefore the only option that respects the frozen-file policy.
+ *   1. A single byte below 0x80 is its own encoding.
+ *   2. Strings of 1..55 bytes use a one-byte header.
+ *   3. Long-form lengths are minimally encoded (no leading zero).
+ *   4. A list payload is consumed exactly.
+ *   5. No bytes remain after the top-level item.
  *
- * ── CANONICALITY IS THE POINT ───────────────────────────────────────────
- * A permissive decoder is worse than none: it would accept a byte string that
- * a node rejects, letting RAKSA verify a sender for a transaction that cannot
- * exist on-chain. Every rule below is a MUST from the RLP specification:
- *
- *   1. A single byte below 0x80 is its own encoding. `0x81 0x05` is invalid.
- *   2. A string of 1..55 bytes uses a one-byte header. A long-form header
- *      carrying a length <= 55 is invalid.
- *   3. A long-form length must be minimally encoded — no leading zero byte.
- *   4. A list payload must be consumed exactly; a child may not overrun it.
- *   5. No bytes may remain after the top-level item.
- *
- * The decoder additionally enforces local resource bounds (input size, nesting
- * depth, total item count) because it consumes attacker-controlled bytes.
- *
- * ── WHAT THIS MODULE DOES NOT DO ────────────────────────────────────────
- * It does not know what a transaction is. It never interprets a field, never
- * converts to `bigint`, and never touches signatures. Field semantics live in
- * `transaction-decoder.ts`.
+ * Local resource bounds (input size, nesting depth, item count) apply because
+ * the input is attacker-controlled. This module never interprets fields,
+ * converts integers, or touches signatures.
  */
 
 import {
@@ -41,9 +25,7 @@ import {
 } from './types.js';
 import type { AdapterErrorCode, RlpItem } from './types.js';
 
-/* ────────────────────────────────────────────────────────────────────
- * RLP header ranges (from the RLP specification)
- * ──────────────────────────────────────────────────────────────────── */
+/* RLP header ranges (from the RLP specification). */
 
 const SINGLE_BYTE_MAX = 0x7f;
 const SHORT_STRING_OFFSET = 0x80;
@@ -57,9 +39,7 @@ const LONG_LIST_OFFSET = 0xf7;
 /** Shortest payload that legitimately requires long-form framing. */
 const LONG_FORM_MIN_PAYLOAD = 56;
 
-/* ────────────────────────────────────────────────────────────────────
- * Error
- * ──────────────────────────────────────────────────────────────────── */
+/* Error. */
 
 /** Raised on any non-canonical or malformed RLP input. */
 export class RlpDecodeError extends Error {
@@ -76,9 +56,7 @@ export class RlpDecodeError extends Error {
   }
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Hex helpers
- * ──────────────────────────────────────────────────────────────────── */
+/* Hex helpers. */
 
 const HEX_BODY = /^[0-9a-fA-F]*$/;
 

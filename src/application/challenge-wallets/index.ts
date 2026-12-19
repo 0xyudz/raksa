@@ -1,26 +1,18 @@
 /**
- * RAKSA — Challenge Wallets Module (Phase 2C.2C.1)
+ * RAKSA — Challenge Wallets Module
  *
- * Public surface for challenge wallet preparation and read-only verification.
+ * Public surface for challenge wallet preparation and read-only verification:
+ * typed configuration for roles A/B/C, address derivation, duplicate
+ * detection, secret redaction, and read-only network/balance/code verification.
  *
- * SCOPE
- *   Typed configuration for challenge wallet roles A/B/C, address derivation,
- *   duplicate detection, secret redaction, and read-only network/balance/code
- *   verification.
- *
- * EXPLICITLY NOT IN THIS MODULE
- *   - Transaction signing                 (no signing capability exists here)
- *   - Transaction broadcasting            (no write RPC method is reachable)
- *   - Sponsored transaction execution
- *   - Sponsor quota consumption
- *   - Account activation or funding
- *   - Sponsor registration or configuration changes
+ * NOT IN THIS MODULE
+ *   - Transaction signing or broadcasting
+ *   - Sponsored transaction execution or sponsor quota consumption
+ *   - Account activation, funding, or sponsor registration changes
  *   - Contract deployment
  *
- * NOTE ON `src/index.ts`
- *   `src/index.ts` is a frozen, integrity-pinned file for Phase 2C.2C.1 and is
- *   therefore NOT modified to re-export this module. Import by path:
- *     import { ... } from './application/challenge-wallets/index.js'
+ * Import by path (module is not re-exported from `src/index.ts`):
+ *   import { ... } from './application/challenge-wallets/index.js'
  */
 
 /* Configuration, derivation, redaction */

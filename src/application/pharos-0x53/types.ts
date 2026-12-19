@@ -1,20 +1,9 @@
 /**
- * RAKSA — R12.2 Dedicated Pharos 0x53 Adapter: shared types, limits, results
+ * Dedicated Pharos 0x53 adapter: shared types, limits, and results.
  *
- * This module is the *new* isolated 0x53 boundary introduced by R12.2 (Option A
- * from `reports/R12.1/ARCHITECTURE_DECISION.md`). It adds an inbound decoder, a
- * transaction-hash function, and a verified-sender result — none of which exist
- * in the frozen native module.
- *
- * ── WHAT THIS MODULE IS NOT ─────────────────────────────────────────────
- * It is NOT a second implementation of the protocol. It contains no RLP
- * *encoder*, no digest construction, and no ECDSA recovery of its own. Those
- * live in the frozen `native-sponsored-transaction/` modules and are imported
- * read-only. This module only *orchestrates* them and adds a decoder in front.
- *
- * ── FROZEN-FILE POLICY ──────────────────────────────────────────────────
- * Every symbol imported from `../native-sponsored-transaction/**` is imported,
- * never modified. No frozen file is edited by R12.2.
+ * Adds inbound decoding, transaction hashing, and a verified-sender result
+ * around the frozen native 0x53 modules. It contains no RLP encoder, digest
+ * construction, or ECDSA recovery of its own; those are imported read-only.
  *
  * Specification baseline:
  *   PharosNetwork/pharos-proposal@64682a4 -> proposals/sponsored_transaction.md

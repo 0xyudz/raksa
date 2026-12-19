@@ -1,55 +1,16 @@
 /**
  * RAKSA — receipt inspection summary.
  *
- * ─────────────────────────────────────────────────────────────────────────────
- * WHAT THIS MODULE SEPARATES (three different questions, three answers)
- * ─────────────────────────────────────────────────────────────────────────────
- * 1. Did the transaction EXECUTE?        receipt `status` (1 success / 0 failed).
- * 2. Did a SPONSOR pay?                  only verifiable sponsorship evidence.
- * 3. Was sponsor QUOTA consumed?         only the decoded `QuotaReserved`
- *                                        reservation, when such a log exists.
+ * Separates three distinct questions: whether the transaction executed
+ * (receipt `status`), whether a sponsor paid (decoded evidence only), and
+ * whether sponsor quota was consumed (decoded `QuotaReserved` log only).
  *
- * A failed receipt alone proves NONE of the payment facts: on Pharos a
- * sponsor decline is still included with status 0x0 and the sender pays,
- * while an approved-then-reverted call also has status 0x0 but the sponsor
- * HAS reserved quota. Status therefore never appears below as payment
- * evidence.
- *
- * ─────────────────────────────────────────────────────────────────────────────
- * R18.3 CORRECTION — A RECEIPT `payer` FIELD IS NOT PROOF OF SPONSORSHIP
- * ─────────────────────────────────────────────────────────────────────────────
- * R18.0/R18.1 treated a node-reported `payer` as sponsorship evidence in its
- * own right (`SPONSOR_PAYER_REPORTED`). The recorded on-chain evidence proves
- * that reading wrong:
- *
- *   tx C  (0xb3b00898…, block 34421140, status 0x0) carries
- *         `payer = 0xfa219f…` on its receipt, yet the sender's balance fell by
- *         exactly the gas fee (28,612 × 1 gwei) and the sponsor budget did not
- *         move. The sender paid. The receipt still echoed the declared payer.
- *
- * So on this chain the receipt `payer` field echoes the payer the transaction
- * DECLARED, whether or not that payer actually paid. It is a statement about
- * the envelope, not about the money.
- *
- * What actually settles who paid, per the official kit's forensics rules
- * (`pharos-challenge-kit/lib/forensics.mjs`), is the SENDER BALANCE DELTA
- * across the receipt's block:
- *
- *   delta === 0            → the sender was not charged
- *   delta === -(gasUsed × effectiveGasPrice) → the sender paid the fee
- *   anything else          → mixed or unexplained
- *
- * This module therefore:
- *   - never upgrades a bare `payer` field to sponsorship evidence;
- *   - uses a decoded ChallengeSponsor `QuotaReserved` log as the only proof
- *     that the sponsor APPROVED and reserved quota;
- *   - uses the sender balance delta, when the caller could read it, to decide
- *     who actually bore the fee; and
- *   - reports CONFLICTING_EVIDENCE rather than choosing when the two disagree.
- *
- * Pure and read-only: it classifies an already-fetched receipt object
- * (parsed by `receipt-parser.ts`) plus an already-read balance observation and
- * performs no I/O of its own.
+ * A receipt's `payer` field echoes the payer the transaction declared and is
+ * NOT proof of sponsorship. A decoded ChallengeSponsor `QuotaReserved` log is
+ * the only receipt evidence that the sponsor approved and reserved quota. Who
+ * bore the fee is determined from the sender balance delta when available, and
+ * conflicting evidence is reported as `CONFLICTING_EVIDENCE` rather than
+ * resolved by preference. Pure and read-only.
  */
 
 import { keccak256, toHex } from 'viem';
@@ -73,11 +34,9 @@ export type ExecutionOutcome = 'SUCCEEDED' | 'FAILED';
 /**
  * What the evidence establishes about SPONSOR PAYMENT.
  *
- * Closed set. Every value is either something a decoded on-chain artefact
- * proves, or an explicit statement that nothing was proved.
- *
- * Note what is absent: there is no value meaning "the receipt named a payer,
- * so the sponsor paid". That inference was the R18.0 defect.
+ * Closed set. Every value states either what a decoded on-chain artefact
+ * proves or that nothing was proved. There is deliberately no value asserting
+ * that a sponsor paid merely because the receipt named a payer.
  */
 export type SponsorPaymentEvidence =
   /**
@@ -88,9 +47,8 @@ export type SponsorPaymentEvidence =
   | 'SPONSOR_QUOTA_RESERVED'
   /**
    * The receipt names a payer other than the sender, but NO `QuotaReserved`
-   * log was decoded. The field is a statement about the declared payer, and
-   * the recorded tx C proves the sender can pay while the field still names the
-   * sponsor. NOT proof of sponsorship on its own.
+   * log was decoded. The field describes the declared payer and is not proof
+   * of sponsorship on its own.
    */
   | 'SPONSOR_PAYER_REPORTED_UNCONFIRMED'
   /**
@@ -273,7 +231,7 @@ export function summarizeReceipt(
   const observation = evidence.senderBalance ?? null;
   const delta = classifyDelta(observation, feeWei);
 
-  /* ── Who actually paid? ─────────────────────────────────────────────────── */
+  /* ── Who actually paid? ── */
   let feeBearer: FeeBearer;
   let feeBearerDetail: string;
   switch (delta.kind) {
@@ -315,7 +273,6 @@ export function summarizeReceipt(
       break;
   }
 
-  /* ── What does the SPONSOR evidence establish? ──────────────────────────── */
   let sponsorPayment: SponsorPaymentEvidence;
   let sponsorPaymentDetail: string;
 
@@ -323,10 +280,8 @@ export function summarizeReceipt(
 
   if (quotaReservations.length > 0 && delta.kind === 'PAID_FEE') {
     /*
-     * The two pieces of evidence contradict each other. RAKSA reports the
-     * conflict and does not pick a winner: either the log belongs to a
-     * different accounting path or the balance read spans something else, and
-     * neither possibility is established here.
+     * The two facts contradict each other; report the conflict and do not pick
+     * a winner.
      */
     sponsorPayment = 'CONFLICTING_EVIDENCE';
     sponsorPaymentDetail =

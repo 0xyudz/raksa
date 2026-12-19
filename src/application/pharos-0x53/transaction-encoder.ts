@@ -1,28 +1,10 @@
 /**
- * RAKSA — R12.2 Dedicated Pharos 0x53 Adapter: canonical round-trip verifier
+ * Canonical round-trip verification.
  *
- * This module does NOT implement a second RLP encoder. It delegates to the
- * frozen `serializeNativeSponsoredTransaction`, whose output is already proven
- * byte-exact against the official fixture (R12.1, 6/6).
- *
- * ── WHY A ROUND-TRIP CHECK EXISTS AT ALL ────────────────────────────────
- * The decoder has to widen minimal `r`/`s` scalars to 32 bytes so the frozen
- * recovery module can consume them. That widening is lossless in principle,
- * but "in principle" is not a security argument. The check here makes it
- * mechanical:
- *
- *     re_serialize(decode(bytes)) == bytes
- *
- * If that holds, the decoded structure is *exactly* the transaction the bytes
- * describe, and every non-canonical encoding class is rejected at once — a
- * leading-zero integer, a padded scalar, a redundant long-form header, an
- * over-long access list key. The frozen encoder is used as the canonicality
- * oracle, so there is one definition of the wire format, not two.
- *
- * ── WHY REJECT RATHER THAN NORMALISE ────────────────────────────────────
- * A normalising decoder would accept a byte string that a node rejects. RAKSA
- * would then verify a sender for a transaction that can never be included.
- * Every mismatch is therefore a hard failure, never a silent repair.
+ * Delegates encoding to the frozen `serializeNativeSponsoredTransaction` and
+ * requires `re_serialize(decode(bytes)) == bytes`. Any mismatch is a hard
+ * failure rather than a silent repair, so a non-canonical encoding that a node
+ * would reject can never be verified as a transaction.
  */
 
 import type { NativeSponsoredTransaction, RlpEncodedBytes } from '../native-sponsored-transaction/protocol.js';

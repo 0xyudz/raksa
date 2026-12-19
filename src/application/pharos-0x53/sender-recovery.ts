@@ -1,8 +1,7 @@
 /**
- * RAKSA — R12.2 Dedicated Pharos 0x53 Adapter: verified-sender boundary
+ * Verified-sender boundary.
  *
- * This is the security boundary of the adapter. It exposes exactly one way to
- * obtain a verified sender, and that way is a full pipeline:
+ * The only way to obtain a verified sender is the full pipeline:
  *
  *     envelope bytes
  *       -> canonical RLP decode            (rlp-decoder.ts)
@@ -14,32 +13,15 @@
  *       -> transaction hash                (transaction-hash.ts)
  *       -> VerifiedSender
  *
- * ── WHAT IS DELIBERATELY ABSENT ─────────────────────────────────────────
- * There is NO parameter named `sender`, `expectedSender`, or `verifiedSender`
- * anywhere in this module's public surface. A caller therefore has no way to
- * assert an identity. This is the structural guarantee that the adapter cannot
- * be used to launder a caller-supplied address into a "verified" one — the
- * mistake `guard.ts` L204-214 documents and refuses to make.
+ * No public parameter accepts a caller-supplied sender, so a caller cannot
+ * assert an identity. Every failure path returns a `VerificationFailure`; the
+ * only `VerifiedSender` construction site is the single literal at the end of
+ * `verifySenderFromEnvelope`. The result and its nested transaction are
+ * deep-frozen before being returned.
  *
- * ── FAIL-CLOSED BY CONSTRUCTION ─────────────────────────────────────────
- * Every failure path returns a `VerificationFailure`. The only place a
- * `VerifiedSender` is constructed is the single literal at the end of
- * `verifySenderFromEnvelope`, after all stages have succeeded. No catch block
- * returns a success value, and no default initialises one.
- *
- * ── R13.3: THE VERIFIED RESULT IS IMMUTABLE AT RUNTIME ──────────────────
- * That literal is deep-frozen in place before it is returned, so neither the
- * result nor its nested transaction, signature or access list can be altered
- * by a caller. `verifySenderFromTransaction` delegates here, so one seal covers
- * both entry points. If the seal itself fails the result is reported as an
- * `INVALID` failure — a mutable object is never handed out as verified. See
- * `./immutability.ts` for the walk and its classification rules.
- *
- * ── PAYER AUTHORIZATION IS NOT HERE ─────────────────────────────────────
- * This module never calls `recoverPayer`, never parses `payerData` as a
- * signature, and never builds a `PaymentContext`. Sender identity and payer
- * authorization are separate questions; conflating them is what the
- * specification's two distinct digests exist to prevent.
+ * Payer authorization is deliberately separate: this module never calls
+ * `recoverPayer`, never parses `payerData` as a signature, and never builds a
+ * `PaymentContext`.
  */
 
 import type {
@@ -69,17 +51,11 @@ import {
 import { computeTransactionHash } from './transaction-hash.js';
 import { deepFreeze } from './immutability.js';
 
-/* ────────────────────────────────────────────────────────────────────
- * Failure construction
- * ──────────────────────────────────────────────────────────────────── */
+/* Failure construction. */
 
 /**
- * Map a thrown error to a `VerificationFailure`.
- *
- * Centralised so every stage reports failures in one shape and so a novel
- * error can never escape as an exception that a caller might mistake for
- * success. Anything unrecognised becomes `UNEXPECTED_FAILURE` — still a
- * failure.
+ * Map a thrown error to a `VerificationFailure`. Anything unrecognised becomes
+ * `UNEXPECTED_FAILURE` — still a failure, never an escaping exception.
  */
 function toFailure(error: unknown, stage: VerificationStage): SenderVerificationResult {
   if (error instanceof RlpDecodeError) {
@@ -117,9 +93,7 @@ function toFailure(error: unknown, stage: VerificationStage): SenderVerification
   };
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * Public API
- * ──────────────────────────────────────────────────────────────────── */
+/* Public API. */
 
 /**
  * Verify the sender of a raw 0x53 envelope.
@@ -134,7 +108,7 @@ function toFailure(error: unknown, stage: VerificationStage): SenderVerification
 export async function verifySenderFromEnvelope(
   envelope: string,
 ): Promise<SenderVerificationResult> {
-  /* ── Stage 0: cheap framing check, before allocating anything ──────── */
+  /* Stage 0: cheap framing check, before allocating anything. */
   let bytes: Uint8Array;
   try {
     bytes = hexToBytes(envelope);
@@ -168,7 +142,7 @@ export async function verifySenderFromEnvelope(
     };
   }
 
-  /* ── Stage 1: canonical RLP decode + 14-field structural decode ────── */
+  /* Stage 1: canonical RLP decode + 14-field structural decode. */
   let transaction: NativeSponsoredTransaction;
   try {
     transaction = decodeNativeSponsoredTransaction(envelope);
@@ -176,7 +150,7 @@ export async function verifySenderFromEnvelope(
     return toFailure(error, 'STRUCTURE');
   }
 
-  /* ── Stage 2: frozen static validation (ranges, payer non-zero, …) ─── */
+  /* Stage 2: frozen static validation (ranges, payer non-zero, …). */
   const validation = validateNativeSponsoredTransaction(transaction);
   if (!validation.valid) {
     const blocking = validation.errors.filter((finding) => finding.severity === 'error');
@@ -191,14 +165,14 @@ export async function verifySenderFromEnvelope(
     };
   }
 
-  /* ── Stage 3: canonical round-trip — the input IS its own encoding ─── */
+  /* Stage 3: canonical round-trip — the input IS its own encoding. */
   try {
     assertCanonicalRoundTrip(envelope, transaction);
   } catch (error) {
     return toFailure(error, 'STRUCTURE');
   }
 
-  /* ── Stage 4: sender digest over the 11-field unsigned payload ─────── */
+  /* Stage 4: sender digest over the 11-field unsigned payload. */
   let senderDigest: Digest32;
   try {
     senderDigest = computeSenderDigest(transaction);
@@ -206,7 +180,7 @@ export async function verifySenderFromEnvelope(
     return toFailure(error, 'DIGEST');
   }
 
-  /* ── Stage 5: ECDSA recovery, via the frozen pre-gated primitive ───── */
+  /* Stage 5: ECDSA recovery, via the frozen pre-gated primitive. */
   let sender: EthAddress;
   try {
     sender = await recoverSender(transaction);
@@ -214,7 +188,7 @@ export async function verifySenderFromEnvelope(
     return toFailure(error, 'RECOVERY');
   }
 
-  /* ── Stage 6: transaction hash over the complete verified envelope ─── */
+  /* Stage 6: transaction hash over the complete verified envelope. */
   let transactionHash: Digest32;
   try {
     transactionHash = computeTransactionHash(envelope);
@@ -223,32 +197,11 @@ export async function verifySenderFromEnvelope(
   }
 
   /*
-   * The single construction site of `VerifiedSender`. Reached only when every
-   * stage above returned normally.
-   *
-   * ── R13.3: SEAL THE RESULT BEFORE RETURNING IT ────────────────────────
-   * This is the ONLY place a `VerifiedSender` is built, and
-   * `verifySenderFromTransaction` routes through this function, so sealing here
-   * covers BOTH public verification entry points with one change.
-   *
-   * Before R13.3 the returned object - and, critically, its nested
-   * `transaction` - was fully mutable: a caller could rewrite
-   * `result.transaction.chainId` or `result.sender` and then hand the object on
-   * as "verified". Probe-confirmed. The seal closes that: the result and the
-   * whole transaction subtree are frozen in place, preserving every value and
-   * the object identity the composition relies on.
-   *
-   * Sealing is idempotent and touches no value, so canonical encoding is
-   * unchanged; the caller's own `envelope` string is unaffected.
-   *
-   * ── FAIL CLOSED ───────────────────────────────────────────────────────
-   * A value this build cannot protect must NOT be reported as a successful
-   * verification. The throw is converted into a typed `INVALID` failure below -
-   * the same shape every other stage uses - rather than escaping as an
-   * exception or (far worse) returning a mutable VERIFIED result. No new result
-   * variant is introduced: `SenderVerificationResult` stays a two-state
-   * discriminated union with no `default`, so every existing consumer and
-   * exhaustive switch keeps working unchanged.
+   * The single construction site of `VerifiedSender`, reached only when every
+   * stage above succeeded. It is deep-frozen in place before being returned:
+   * the result and its whole transaction subtree must not be mutable by a
+   * caller. If sealing fails, the result is reported as an `INVALID` failure —
+   * a mutable object is never handed out as verified.
    */
   const verified: VerifiedSender = {
     status: 'VERIFIED',
@@ -263,15 +216,10 @@ export async function verifySenderFromEnvelope(
     deepFreeze(verified, 'verifiedSender');
   } catch (error) {
     /*
-     * Unreachable for caller input: every field above is produced by our own
-     * decoder/digest/recovery/hash code (hex strings, bigints, arrays of plain
-     * objects). If it is ever reached, reporting INVALID is the only safe
-     * answer - a mutable or partially sealed "verified" object is exactly the
-     * defect R13.3 exists to remove.
-     *
-     * `UNEXPECTED_FAILURE` is the established fail-closed code for "something
-     * unforeseen went wrong"; it is already a member of `AdapterErrorCode`, so
-     * no consumer needs to learn a new value.
+     * Unreachable for caller input: every field is produced by this module's
+     * own decoder/digest/recovery/hash code. If reached, reporting INVALID is
+     * the only safe answer; a mutable or partially sealed verified object is
+     * never acceptable.
      */
     return toFailure(
       error instanceof Error
@@ -285,20 +233,10 @@ export async function verifySenderFromEnvelope(
 }
 
 /**
- * Verify the sender of an already-decoded transaction struct.
- *
- * The struct is re-serialized with the frozen encoder and then verified through
- * the same byte-level path as `verifySenderFromEnvelope`. Routing through bytes
- * rather than trusting the struct directly means there is exactly one
- * verification implementation, and a caller cannot pass a struct whose fields
- * do not correspond to any encodable envelope.
- *
- * R13.3: because this delegates, the returned `VerifiedSender` is sealed by
- * `verifySenderFromEnvelope`'s single construction site. There is deliberately
- * NO second sealing call here - one construction site, one seal, both APIs
- * covered. Note that the caller's INPUT struct is not frozen (it is not a
- * returned value and may legitimately be reused); the verified result holds a
- * freshly decoded transaction, not the caller's object.
+ * Verify the sender of an already-decoded transaction struct. The struct is
+ * re-serialized and verified through the same byte-level path, so there is one
+ * verification implementation and the result is sealed by the single
+ * construction site. The caller's input struct is not frozen.
  *
  * @param transaction A signed 0x53 transaction struct.
  */
@@ -316,10 +254,7 @@ export async function verifySenderFromTransaction(
 }
 
 /**
- * Type guard: narrow a result to the verified branch.
- *
- * Provided so callers can branch without repeating the discriminant check, and
- * so a `false` branch provably has no `sender` property.
+ * Type guard narrowing a result to the verified branch.
  */
 export function isVerified(
   result: SenderVerificationResult,
@@ -328,7 +263,7 @@ export function isVerified(
 }
 
 /**
- * The adapter's stable failure codes, re-exported for callers that branch on
- * `code` without importing the internal error classes.
+ * Stable failure codes, re-exported for callers that branch on `code` without
+ * importing the internal error classes.
  */
 export type { AdapterErrorCode } from './types.js';

@@ -1,10 +1,10 @@
 /**
- * RAKSA — Read-Only RPC Adapter (Phase 2C.2C.1)
+ * RAKSA — Read-Only RPC Adapter
  *
- * A minimal JSON-RPC transport that can issue ONLY the five read methods the
- * readiness verifier needs. The method list is a hard allowlist enforced at
- * runtime, so this adapter cannot be used to submit, sign, or estimate a
- * transaction even if a future caller passes a different method name.
+ * Minimal JSON-RPC transport that can issue only the read methods the readiness
+ * verifier needs. The method list is a hard runtime allowlist, so this adapter
+ * cannot submit, sign, or estimate a transaction even if a caller passes a
+ * different method name.
  *
  * This adapter does not read, hold, or transmit any private key. Requests carry
  * only public addresses and block tags.
@@ -14,24 +14,15 @@ import type { ReadOnlyRpc, RpcBlockHeader } from './readiness.js';
 import { READ_ONLY_METHODS } from '../read-only-rpc.js';
 
 /**
- * The methods THIS adapter will ever issue.
+ * The methods this adapter will ever issue.
  *
- * ── R14.0 (C13): DERIVED, NOT DUPLICATED ────────────────────────────────────
- * This list used to be an independent literal. That is how the two read-only
- * transports drifted: the preflight transport could not read a balance or a
- * nonce while this one could, so the path that needed them most was blind.
+ * Derived from the authoritative `READ_ONLY_METHODS` policy and restricted to
+ * the subset this adapter's callers use. `eth_call` and `eth_estimateGas` are
+ * deliberately excluded: the readiness verifier only reads account state, so
+ * its adapter exposes a narrower surface than the shared policy.
  *
- * The list is now the reviewed intersection of the single authoritative policy
- * (`READ_ONLY_METHODS`) with the capability set this adapter's callers actually
- * use. It is computed at module load from that one source, and the runtime
- * assertion below makes a future divergence a loud failure rather than a silent
- * capability gap.
- *
- * Note what is deliberately still EXCLUDED here: `eth_call` and `eth_estimateGas`.
- * The readiness verifier never executes contract code — it only reads account
- * state — so it does not need them, and omitting them keeps this adapter's
- * surface smaller than the transport it shares a policy with. A narrower
- * adapter over a shared allowlist is defence in depth, not drift.
+ * The runtime assertion below makes any future divergence between this list
+ * and `READ_ONLY_METHODS` a loud failure.
  */
 export const ALLOWED_READ_METHODS = Object.freeze(
   [

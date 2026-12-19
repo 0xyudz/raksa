@@ -1,28 +1,25 @@
 /**
- * RAKSA — Challenge Wallet Readiness Verification (Phase 2C.2C.1)
+ * RAKSA — Challenge Wallet Readiness Verification
  *
- * STRICTLY READ-ONLY.
- *
- * The only RPC methods this module is permitted to issue are the four declared
- * on `ReadOnlyRpc`:
+ * STRICTLY READ-ONLY. The only RPC methods permitted are those declared on
+ * `ReadOnlyRpc`:
  *
  *   eth_chainId            — network identity
  *   eth_blockNumber        — head height
  *   eth_getBlockByNumber   — head timestamp (block freshness)
  *   eth_getBalance         — per-wallet native balance
  *   eth_getCode            — contract code presence
+ *   eth_getTransactionCount — account nonce
  *
- * There is no `eth_sendRawTransaction`, no `eth_sendTransaction`, no `eth_call`
- * with value, no `eth_estimateGas`, and no signing capability anywhere in this
- * module. The narrow interface is the enforcement mechanism: a caller cannot
- * reach a write method through this module even by mistake.
+ * No write method, no `eth_call`, no `eth_estimateGas`, and no signing
+ * capability exists in this module. The narrow interface is the enforcement
+ * mechanism.
  *
- * WHAT THIS MODULE DOES **NOT** PROVE
- *   - A nonzero balance does NOT prove sponsorship eligibility.
- *   - Contract bytecode presence does NOT prove TargetedSponsor readiness.
- *   - SponsorRegistry registration is NOT assumed to be required.
+ * WHAT THIS MODULE DOES NOT PROVE
+ *   - A nonzero balance does not prove sponsorship eligibility.
+ *   - Contract bytecode presence does not prove TargetedSponsor readiness.
+ *   - SponsorRegistry registration is not assumed to be required.
  *   - Nothing here proves the sponsor `willPay` predicate is satisfiable.
- *     That remains blocked (P-1).
  */
 
 import {
@@ -39,16 +36,9 @@ import { PHAROS_ATLANTIC_CONFIG } from '../../network.js';
 import { parseChainId } from '../../chain-id.js';
 import { parseQuantity } from '../read-only-rpc.js';
 
-// ============================================================================
-// EXPECTED NETWORK
-// ============================================================================
-
 /**
- * Pharos Atlantic Testnet chain ID, per official configuration.
- *
- * R15.1: derived from `PHAROS_ATLANTIC_CONFIG.chainId` (the single chain-id
- * declaration in this repository) rather than restated as an independent
- * literal. The exported NAME is unchanged; the VALUE is now the one authority.
+ * Pharos Atlantic Testnet chain ID, derived from `PHAROS_ATLANTIC_CONFIG` —
+ * the single chain-id declaration in this repository.
  */
 export const EXPECTED_CHAIN_ID = PHAROS_ATLANTIC_CONFIG.chainId;
 
@@ -60,10 +50,6 @@ export const EXPECTED_NATIVE_TOKEN = PHAROS_ATLANTIC_CONFIG.nativeToken;
 
 /** Head older than this is reported as stale (Atlantic produces ~1 block/2s). */
 export const BLOCK_STALENESS_THRESHOLD_SECONDS = 120n;
-
-// ============================================================================
-// READ-ONLY RPC SURFACE
-// ============================================================================
 
 export interface RpcBlockHeader {
   number: string;
@@ -86,10 +72,6 @@ export interface ReadOnlyRpc {
   getCode(address: string): Promise<string>;
   getTransactionCount(address: string): Promise<string>;
 }
-
-// ============================================================================
-// RESULT TYPES
-// ============================================================================
 
 export type CheckStatus = 'PASS' | 'FAIL' | 'UNKNOWN';
 
@@ -184,10 +166,6 @@ export interface WalletReadinessReport {
   readonly limitations: readonly string[];
 }
 
-// ============================================================================
-// HELPERS
-// ============================================================================
-
 function hexBodyByteLength(code: string): number {
   if (typeof code !== 'string' || !code.startsWith('0x')) return 0;
   return (code.length - 2) / 2;
@@ -214,9 +192,8 @@ function delay(ms: number): Promise<void> {
 /**
  * Retry a read-only probe a bounded number of times.
  *
- * Read-only calls are safe to repeat (they cannot consume quota, change state,
- * or broadcast). This exists purely to absorb transient transport failures such
- * as a cold TLS handshake, which were observed against the live endpoint.
+ * Read-only calls are safe to repeat: they cannot consume quota, change state,
+ * or broadcast. Retries absorb transient transport failures.
  */
 export async function retryRead<T>(
   operation: () => Promise<T>,
@@ -235,20 +212,14 @@ export async function retryRead<T>(
   throw lastError;
 }
 
-// ============================================================================
-// INDIVIDUAL CHECKS
-// ============================================================================
-
 /** Verify the node reports the expected chain ID. Fail-closed on mismatch. */
 export async function verifyChainId(rpc: ReadOnlyRpc): Promise<ChainVerification> {
   try {
     const raw = await rpc.getChainId();
-    /*
-     * R15.1: the node's `eth_chainId` is a hex quantity, so `parseQuantity`
-     * stays strict about its FORM; the COMPARISON is by value against the one
-     * configured chain id, and a malformed or unreadable value becomes a FAIL
-     * with no observed chain — never a substitute for the expected chain.
-     */
+    /* `eth_chainId` is a hex quantity: `parseQuantity` validates its form;
+     * comparison is by value against the configured chain id. A malformed or
+     * unreadable value becomes a FAIL with no observed chain — never a
+     * substitute for the expected chain. */
     const observed = parseQuantity(raw, 'eth_chainId');
     const expected = parseChainId(EXPECTED_CHAIN_ID);
     const verified = expected.ok && observed === expected.value;
@@ -394,10 +365,6 @@ export async function checkContractCode(
     status: hasCode ? 'PASS' : 'FAIL',
   };
 }
-
-// ============================================================================
-// ORCHESTRATION
-// ============================================================================
 
 export interface VerifyOptions {
   readonly rpc: ReadOnlyRpc;
@@ -572,10 +539,6 @@ export function findDuplicateAddresses(
   }
   return [...duplicates];
 }
-
-// ============================================================================
-// SERIALISATION
-// ============================================================================
 
 /**
  * Build a JSON-safe view of a readiness report.

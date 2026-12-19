@@ -1,35 +1,13 @@
 /**
  * RAKSA — native PHRS transfer drafts (Simple Mode).
  *
- * ─────────────────────────────────────────────────────────────────────────────
- * THE DISTINCTION THIS MODULE PROTECTS
- * ─────────────────────────────────────────────────────────────────────────────
- * A draft built in the browser is an UNSIGNED statement of intent:
- * "from A, send X PHRS to B". It is not a signed 0x53 transaction envelope.
- * The authoritative preflight pipeline verifies a signature, recovers the
- * sender, binds the chain, and applies server-owned policy to exact signed
- * bytes. A draft has none of those properties, so this module is built so
- * that it CANNOT claim otherwise:
+ * A draft is an unsigned statement of intent, not a signed 0x53 envelope, so
+ * it can never be approved: `approved` and `signedEnvelopeVerified` are
+ * literally `false`, and checks requiring a signature or chain read are
+ * `DELEGATED` or `UNAVAILABLE`, never `PASS`.
  *
- *  - the result type carries `approved: false` and
- *    `signedEnvelopeVerified: false` as literal types;
- *  - its classification vocabulary (`DRAFT_READY_FOR_WALLET_FLOW` /
- *    `DRAFT_NOT_READY` / `DRAFT_UNVERIFIABLE`) contains no APPROVED;
- *  - checks that need a signed envelope are `DELEGATED`, checks that need a
- *    chain read that did not happen are `UNAVAILABLE`, and neither is ever
- *    reported as `PASS`;
- *  - a successful estimate or simulation is never promoted to an approval.
- *
- * Only the existing unified preflight pipeline (`runUnifiedPreflight`, used
- * by Developer Mode's signed-envelope path) may produce APPROVED.
- *
- * ─────────────────────────────────────────────────────────────────────────────
- * AMOUNT PARSING
- * ─────────────────────────────────────────────────────────────────────────────
- * Amounts arrive as decimal PHRS strings and are converted to wei with pure
- * bigint string arithmetic. No `Number`, no floating point, no exponent
- * notation, no thousands separators: `0.29` PHRS is exactly
- * 290000000000000000 wei, and `1e-3` is refused rather than reinterpreted.
+ * Amounts are decimal PHRS strings parsed and formatted with exact bigint
+ * arithmetic: no `Number`, floating point, exponent notation, or separators.
  */
 
 import { isAddress } from 'viem';
@@ -47,18 +25,12 @@ import { chainIdsEqual, normalizeChainId } from '../chain-id.js';
  * The Atlantic chain id a native-transfer draft is bound to, in canonical
  * decimal form.
  *
- * R15.1: derived from `PHAROS_ATLANTIC_CONFIG.chainId`, which is the single
- * chain-id declaration in this repository. The exported NAME is kept because
- * existing consumers import it; the VALUE is no longer an independent literal.
+ * Derived from `PHAROS_ATLANTIC_CONFIG.chainId`, the single chain-id declaration.
  */
 export const ATLANTIC_CHAIN_ID_DECIMAL = String(PHAROS_ATLANTIC_CONFIG.chainId);
 
 /** Wei per PHRS (18 decimals, consistent with the repository's value ceiling). */
 export const WEI_PER_PHRS = 10n ** 18n;
-
-/* ════════════════════════════════════════════════════════════════════════
- * Amount parsing / formatting (integer-safe)
- * ════════════════════════════════════════════════════════════════════════ */
 
 export type ParseAmountResult =
   | { readonly ok: true; readonly wei: bigint }
@@ -109,10 +81,6 @@ export function formatWeiAsPhars(wei: bigint): string {
   const fractionText = fraction.toString().padStart(18, '0').replace(/0+$/, '');
   return `${sign}${whole.toString()}.${fractionText}`;
 }
-
-/* ════════════════════════════════════════════════════════════════════════
- * Draft assessment
- * ════════════════════════════════════════════════════════════════════════ */
 
 export type DraftCheckStatus = 'PASS' | 'FAIL' | 'UNAVAILABLE' | 'DELEGATED';
 
@@ -196,7 +164,6 @@ export function assessNativeTransferDraft(
 ): DraftAssessment {
   const checks: DraftCheck[] = [];
 
-  /* ── Addresses ─────────────────────────────────────────────────────── */
   const fromValid = isAddress(input.from);
   checks.push(
     fromValid
@@ -233,7 +200,6 @@ export function assessNativeTransferDraft(
     );
   }
 
-  /* ── Amount ────────────────────────────────────────────────────────── */
   const parsed = parsePharsToWei(input.amountPhars);
   let valueWei: bigint | null = null;
   if (!parsed.ok) {
@@ -252,7 +218,6 @@ export function assessNativeTransferDraft(
     );
   }
 
-  /* ── Value ceiling (independent of gas; preserved RAKSA policy) ────── */
   if (valueWei !== null) {
     checks.push(
       valueWei <= STANDARD_VALUE_CEILING_WEI
@@ -271,12 +236,10 @@ export function assessNativeTransferDraft(
     );
   }
 
-  /* ── Network ───────────────────────────────────────────────────────── */
   /*
-   * R15.1: chain ids are compared BY VALUE, never by spelling. The draft may
-   * declare `688689` or `0xa8231`; both denote Pharos Atlantic. A draft value
-   * that is not a chain id at all is a definite failure, never a pass and never
-   * silently replaced with the configured chain.
+   * Chain ids are compared by value, never by spelling: the draft may declare
+   * `688689` or `0xa8231`. An invalid chain id is a definite failure, never a
+   * pass and never silently replaced with the configured chain.
    */
   const expectedChainId = ATLANTIC_CHAIN_ID_DECIMAL;
   const draftChainIdValid = normalizeChainId(input.chainId) !== null;
@@ -336,7 +299,6 @@ export function assessNativeTransferDraft(
     );
   }
 
-  /* ── Balance (live read; excludes gas on purpose) ──────────────────── */
   if (!facts.liveAvailable) {
     checks.push(
       check(
@@ -375,7 +337,6 @@ export function assessNativeTransferDraft(
     );
   }
 
-  /* ── Gas estimate ──────────────────────────────────────────────────── */
   let estimatedGas: bigint | null = null;
   if (!facts.liveAvailable) {
     checks.push(
@@ -410,7 +371,6 @@ export function assessNativeTransferDraft(
     );
   }
 
-  /* ── Delegated checks: honestly unavailable for an unsigned draft ──── */
   checks.push(
     check(
       'sponsor-eligibility',
@@ -441,7 +401,6 @@ export function assessNativeTransferDraft(
     ),
   );
 
-  /* ── Classification ────────────────────────────────────────────────── */
   const hasFail = checks.some((c) => c.status === 'FAIL');
   const hasUnavailable = checks.some((c) => c.status === 'UNAVAILABLE');
   const classification: DraftClassification = hasFail
@@ -480,10 +439,8 @@ export function assessNativeTransferDraft(
       valueWei: valueWei === null ? '0' : valueWei.toString(),
       amountPhars: valueWei === null ? input.amountPhars : formatWeiAsPhars(valueWei),
       /*
-       * R15.1: reported in canonical decimal form when the declared chain id
-       * parses (so `0xa8231` is reported as `688689`), and echoed verbatim
-       * otherwise — an unparseable declaration is never rewritten into a
-       * plausible-looking chain id.
+       * Reported in canonical decimal form when the declared chain id parses
+       * (so `0xa8231` is reported as `688689`), and echoed verbatim otherwise.
        */
       chainId: normalizeChainId(input.chainId) ?? input.chainId,
       transactionClass,

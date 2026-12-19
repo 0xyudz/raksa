@@ -1,14 +1,9 @@
 /**
- * RAKSA Lens — Transaction Analysis
- * 
- * Analyzes sponsored transactions and receipts to extract:
- * - Payer attribution (from original transaction)
- * - Gas usage and fees
- * - Execution result and revert reasons
- * - Event logs and analysis
- * 
- * Note: Payer information must be extracted from original transaction,
- * not from receipt alone. This is verified in Phase 1 testing.
+ * Transaction analysis: payer attribution, gas usage and fees, execution
+ * result, and event decoding.
+ *
+ * Payer information comes from the original type 0x53 transaction, not from the
+ * receipt alone.
  */
 
 import type { Address, Hex } from 'viem';
@@ -20,27 +15,19 @@ import type {
   TransactionLog,
 } from './types.js';
 
-/**
- * Parse transaction receipt status
- */
+/** Parse receipt status. */
 function parseReceiptStatus(status: 1 | 0 | undefined): 'SUCCESS' | 'REVERTED' {
   return status === 1 ? 'SUCCESS' : 'REVERTED';
 }
 
-/**
- * Calculate actual fee from receipt
- */
+/** Calculate actual fee from a receipt. */
 export function calculateActualFee(receipt: SponsoredTransactionReceipt): bigint {
   return receipt.gasUsed * receipt.gasPrice;
 }
 
 /**
- * Attribute payer from sponsored transaction
- * 
- * CRITICAL: The payer is stored in the type 0x53 transaction structure,
- * NOT in the standard receipt. Must extract from original transaction.
- * 
- * This is a key verification finding from Phase 1 testing.
+ * Attribute the payer from the original sponsored transaction. The payer is
+ * stored in the type 0x53 transaction, not in the standard receipt.
  */
 export function attributePayer(
   tx: SponsoredTransaction
@@ -56,9 +43,7 @@ export function attributePayer(
   }
 }
 
-/**
- * Analyze transaction execution result
- */
+/** Analyze execution result from a receipt. */
 function analyzeExecutionResult(
   receipt: SponsoredTransactionReceipt
 ): 'SUCCESS' | 'REVERTED' | 'OUT_OF_GAS' | 'REJECTED' {
@@ -66,8 +51,7 @@ function analyzeExecutionResult(
     return 'SUCCESS';
   }
 
-  // Heuristic: if gasUsed equals gasLimit, likely out of gas
-  // This is not reliable, but helpful for analysis
+  // Heuristic: gasUsed equal to gasLimit suggests out of gas; not reliable.
   if (receipt.gasUsed === receipt.gasLimit) {
     return 'OUT_OF_GAS';
   }
@@ -75,11 +59,7 @@ function analyzeExecutionResult(
   return 'REVERTED';
 }
 
-/**
- * Analyze transaction receipt
- * 
- * Extracts all relevant information from receipt and transaction
- */
+/** Analyze a transaction and its receipt into a report. */
 export function analyzeTransaction(
   tx: SponsoredTransaction,
   receipt: SponsoredTransactionReceipt
@@ -128,51 +108,37 @@ export function analyzeTransaction(
   return report;
 }
 
-/**
- * Calculate effective gas price used
- */
+/** Effective gas price used. */
 export function getEffectiveGasPrice(receipt: SponsoredTransactionReceipt): bigint {
   return receipt.gasPrice;
 }
 
 /**
- * Calculate gas refund (if any)
- * 
- * Note: Refund behavior on reverted calls is unverified in Phase 1.
- * Assume full fee charged until verified otherwise.
+ * Gas refund: conservative 0 until refund behavior is verified; the full fee
+ * is assumed charged.
  */
 export function getGasRefund(
   receipt: SponsoredTransactionReceipt
 ): bigint {
-  // Phase 1 finding: Refund behavior unknown
-  // Conservative approach: assume no refund
   return 0n;
 }
 
-/**
- * Check if transaction was successfully executed
- */
+/** Whether the transaction executed successfully. */
 export function wasSuccessful(receipt: SponsoredTransactionReceipt): boolean {
   return receipt.status === 1;
 }
 
-/**
- * Check if transaction reverted
- */
+/** Whether the transaction reverted. */
 export function didRevert(receipt: SponsoredTransactionReceipt): boolean {
   return receipt.status === 0;
 }
 
-/**
- * Check if transaction likely ran out of gas
- */
+/** Whether the transaction likely ran out of gas. */
 export function ranOutOfGas(receipt: SponsoredTransactionReceipt): boolean {
   return receipt.gasUsed === receipt.gasLimit && receipt.status === 0;
 }
 
-/**
- * Find logs from specific contract
- */
+/** Find logs emitted by a contract. */
 export function findLogsFromContract(
   logs: TransactionLog[],
   contractAddress: Address
@@ -181,9 +147,7 @@ export function findLogsFromContract(
   return logs.filter(log => getAddress(log.address) === normalized);
 }
 
-/**
- * Find logs with specific topic
- */
+/** Find logs containing a topic. */
 export function findLogsWithTopic(
   logs: TransactionLog[],
   topic: Hex
@@ -192,13 +156,9 @@ export function findLogsWithTopic(
 }
 
 /**
- * Decode transfer event
- * 
- * Standard ERC20/ERC721 Transfer event:
- * signature: Transfer(address indexed from, address indexed to, uint256 value)
- * topic[0]: keccak256("Transfer(address,address,uint256)")
- * topic[1]: from (indexed)
- * topic[2]: to (indexed)
+ * Decode an ERC20/ERC721 Transfer event:
+ * topic[0] = keccak256("Transfer(address,address,uint256)"), topic[1] = from,
+ * topic[2] = to, data = amount.
  */
 export interface DecodedTransferEvent {
   from: Address;
@@ -212,7 +172,7 @@ export function decodeTransferEvent(log: TransactionLog): DecodedTransferEvent |
   }
 
   try {
-    // Extract addresses from topics (remove 0x prefix and pad to 20 bytes)
+    // Topics are 32-byte padded; the address is the last 20 bytes.
     const from = `0x${log.topics[1].slice(-40)}` as Address;
     const to = `0x${log.topics[2].slice(-40)}` as Address;
 
@@ -225,9 +185,7 @@ export function decodeTransferEvent(log: TransactionLog): DecodedTransferEvent |
   }
 }
 
-/**
- * Find all transfer events in transaction
- */
+/** Find all transfer events in the logs. */
 export function findTransferEvents(logs: TransactionLog[]): DecodedTransferEvent[] {
   const transfers: DecodedTransferEvent[] = [];
 
@@ -241,11 +199,7 @@ export function findTransferEvents(logs: TransactionLog[]): DecodedTransferEvent
   return transfers;
 }
 
-/**
- * Calculate gas efficiency
- * 
- * Returns: cost per byte of call data + returned data
- */
+/** Gas used per byte of call data. */
 export function calculateGasEfficiency(
   report: TransactionAnalysisReport
 ): {
@@ -260,9 +214,7 @@ export function calculateGasEfficiency(
   return { callDataBytes, gasPerByte };
 }
 
-/**
- * Compare two transactions by fee
- */
+/** Compare two reports by total fee. */
 export function compareFees(
   report1: TransactionAnalysisReport,
   report2: TransactionAnalysisReport
@@ -288,9 +240,7 @@ export function compareFees(
   };
 }
 
-/**
- * Export transaction analysis as JSON
- */
+/** Export a transaction analysis report as JSON. */
 export function exportAnalysisAsJSON(report: TransactionAnalysisReport): string {
   return JSON.stringify(
     {
@@ -312,9 +262,7 @@ export function exportAnalysisAsJSON(report: TransactionAnalysisReport): string 
   );
 }
 
-/**
- * Export transaction analysis as human-readable text
- */
+/** Export a transaction analysis report as human-readable text. */
 export function exportAnalysisAsText(report: TransactionAnalysisReport): string {
   const lines: string[] = [
     '=== RAKSA Transaction Analysis ===',

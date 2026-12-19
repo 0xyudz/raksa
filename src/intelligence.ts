@@ -1,19 +1,14 @@
 /**
- * RAKSA Intelligence Foundation
- * 
- * Monitoring and analytics for sponsored transactions.
- * Tracks observed on-chain activity without claiming access to unavailable data.
- * 
- * Key distinction: Does not fabricate quota data. Shows UNKNOWN when data unavailable.
+ * Monitoring and analytics for sponsored transactions. Tracks observed
+ * activity without fabricating unavailable data; unknown values report as
+ * `UNKNOWN`.
  */
 
 import type { Address, Hex } from 'viem';
 import type { IntelligenceMetric, SponsoredTransactionReceipt } from './types.js';
 import { getAddress } from 'viem';
 
-/**
- * Sponsor Activity Log Entry
- */
+/** Sponsor activity log entry. */
 export interface SponsorActivityEntry {
   timestamp: number;
   transactionHash: Hex;
@@ -25,9 +20,7 @@ export interface SponsorActivityEntry {
   status: 'SUCCESS' | 'REVERTED';
 }
 
-/**
- * Sponsor Monitoring State
- */
+/** Tracks observed activity for one sponsor. */
 export class SponsorMonitor {
   private sponsor: Address;
   private activityLog: SponsorActivityEntry[] = [];
@@ -38,9 +31,7 @@ export class SponsorMonitor {
     this.sponsor = getAddress(sponsorAddress);
   }
 
-  /**
-   * Record sponsored transaction activity
-   */
+  /** Record sponsored transaction activity. */
   recordActivity(entry: Omit<SponsorActivityEntry, 'timestamp'>): void {
     this.activityLog.push({
       ...entry,
@@ -49,72 +40,52 @@ export class SponsorMonitor {
     this.lastUpdateTime = Math.floor(Date.now() / 1000);
   }
 
-  /**
-   * Update observed sponsor balance
-   * 
-   * Note: This is the OBSERVED on-chain balance, not locked collateral or quota
-   */
+  /** Update the observed on-chain sponsor balance (not collateral or quota). */
   updateObservedBalance(balance: bigint): void {
     this.observedBalance = balance;
     this.lastUpdateTime = Math.floor(Date.now() / 1000);
   }
 
-  /**
-   * Get observed balance (or UNKNOWN if never observed)
-   */
+  /** Observed balance, or `UNKNOWN` if never observed. */
   getObservedBalance(): bigint | 'UNKNOWN' {
     return this.observedBalance ?? 'UNKNOWN';
   }
 
-  /**
-   * Get total fees paid by sponsor
-   */
+  /** Total fees paid by sponsor. */
   getTotalFeesPaid(): bigint {
     return this.activityLog.reduce((sum, entry) => sum + entry.totalFee, 0n);
   }
 
-  /**
-   * Get number of transactions
-   */
+  /** Number of recorded transactions. */
   getTransactionCount(): number {
     return this.activityLog.length;
   }
 
-  /**
-   * Get successful transactions
-   */
+  /** Number of successful transactions. */
   getSuccessfulTransactions(): number {
     return this.activityLog.filter(entry => entry.status === 'SUCCESS').length;
   }
 
-  /**
-   * Get failed/reverted transactions
-   */
+  /** Number of failed/reverted transactions. */
   getFailedTransactions(): number {
     return this.activityLog.filter(entry => entry.status === 'REVERTED').length;
   }
 
-  /**
-   * Get success rate
-   */
+  /** Success rate as a percentage. */
   getSuccessRate(): number {
     const total = this.getTransactionCount();
     if (total === 0) return 0;
     return (this.getSuccessfulTransactions() / total) * 100;
   }
 
-  /**
-   * Get average fee per transaction
-   */
+  /** Average fee per transaction, or `UNKNOWN` when empty. */
   getAverageFee(): bigint | 'UNKNOWN' {
     const total = this.getTransactionCount();
     if (total === 0) return 'UNKNOWN';
     return this.getTotalFeesPaid() / BigInt(total);
   }
 
-  /**
-   * Get fees in time window
-   */
+  /** Fees within the trailing window, in seconds. */
   getFeesInWindow(seconds: number): bigint {
     const cutoff = Math.floor(Date.now() / 1000) - seconds;
     return this.activityLog
@@ -122,19 +93,15 @@ export class SponsorMonitor {
       .reduce((sum, entry) => sum + entry.totalFee, 0n);
   }
 
-  /**
-   * Get transactions in time window
-   */
+  /** Transactions within the trailing window, in seconds. */
   getTransactionsInWindow(seconds: number): SponsorActivityEntry[] {
     const cutoff = Math.floor(Date.now() / 1000) - seconds;
     return this.activityLog.filter(entry => entry.timestamp > cutoff);
   }
 
   /**
-   * Estimate remaining budget (if initial budget known)
-   * 
-   * Note: This is ESTIMATED based on observed fees, not on-chain quota.
-   * Returns UNKNOWN if no initial budget set.
+   * Estimate remaining budget from observed fees (not on-chain quota).
+   * Returns `UNKNOWN` without an initial budget.
    */
   estimateRemainingBudget(initialBudget?: bigint): bigint | 'UNKNOWN' {
     if (!initialBudget) return 'UNKNOWN';
@@ -143,9 +110,7 @@ export class SponsorMonitor {
     return initialBudget - spent;
   }
 
-  /**
-   * Check if sponsor is running low on budget (advisory)
-   */
+  /** Advisory check for low observed balance. */
   isRunningLow(
     threshold: number = 0.2 // 20% remaining
   ): boolean {
@@ -160,9 +125,7 @@ export class SponsorMonitor {
     return estimatedCost > balance * BigInt(Math.round(threshold * 100)) / 100n;
   }
 
-  /**
-   * Generate activity metric snapshot
-   */
+  /** Generate an activity metric snapshot. */
   generateMetric(): IntelligenceMetric {
     return {
       timestamp: Math.floor(Date.now() / 1000),
@@ -176,31 +139,23 @@ export class SponsorMonitor {
     };
   }
 
-  /**
-   * Export activity log
-   */
+  /** Export a copy of the activity log. */
   exportActivityLog(): SponsorActivityEntry[] {
     return [...this.activityLog];
   }
 
-  /**
-   * Clear activity log
-   */
+  /** Clear the activity log. */
   clearActivityLog(): void {
     this.activityLog = [];
   }
 
-  /**
-   * Get last update time
-   */
+  /** Last update timestamp. */
   getLastUpdateTime(): number {
     return this.lastUpdateTime;
   }
 }
 
-/**
- * Multi-Sponsor Intelligence System
- */
+/** Multi-sponsor intelligence system. */
 export class IntelligenceSystem {
   private monitors: Map<Address, SponsorMonitor> = new Map();
   private globalMetrics = {
@@ -210,9 +165,7 @@ export class IntelligenceSystem {
     failureCount: 0,
   };
 
-  /**
-   * Get or create monitor for sponsor
-   */
+  /** Get or create the monitor for a sponsor. */
   getMonitor(sponsor: Address): SponsorMonitor {
     const normalized = getAddress(sponsor);
     
@@ -223,9 +176,7 @@ export class IntelligenceSystem {
     return this.monitors.get(normalized)!;
   }
 
-  /**
-   * Record transaction across system
-   */
+  /** Record a transaction across a sponsor and global metrics. */
   recordTransaction(
     sponsor: Address,
     entry: Omit<SponsorActivityEntry, 'timestamp'>
@@ -243,16 +194,12 @@ export class IntelligenceSystem {
     }
   }
 
-  /**
-   * Get all monitored sponsors
-   */
+  /** All monitored sponsor addresses. */
   getMonitoredSponsors(): Address[] {
     return Array.from(this.monitors.keys());
   }
 
-  /**
-   * Get system-wide metrics
-   */
+  /** System-wide metrics. */
   getGlobalMetrics(): {
     totalTransactions: number;
     totalFeesPaid: bigint;
@@ -281,9 +228,7 @@ export class IntelligenceSystem {
     };
   }
 
-  /**
-   * Find sponsor with highest fees
-   */
+  /** Sponsor with the highest recorded fees, or `null`. */
   getHighestSpender(): {
     sponsor: Address;
     totalFees: bigint;
@@ -300,9 +245,7 @@ export class IntelligenceSystem {
     return highest;
   }
 
-  /**
-   * Find sponsor with best success rate
-   */
+  /** Sponsor with the best success rate, or `null`. */
   getMostReliableSponsor(): {
     sponsor: Address;
     successRate: number;
@@ -319,9 +262,7 @@ export class IntelligenceSystem {
     return best;
   }
 
-  /**
-   * Generate system report
-   */
+  /** Generate a human-readable system report. */
   generateReport(): string {
     const metrics = this.getGlobalMetrics();
     const highest = this.getHighestSpender();
@@ -365,9 +306,7 @@ export class IntelligenceSystem {
   }
 }
 
-/**
- * Budget Alert
- */
+/** Budget alert record. */
 export interface BudgetAlert {
   sponsor: Address;
   alertType: 'LOW_BALANCE' | 'HIGH_BURN_RATE' | 'APPROACHING_LIMIT';
@@ -376,9 +315,7 @@ export interface BudgetAlert {
   timestamp: number;
 }
 
-/**
- * Alert Manager
- */
+/** Collects advisory sponsor alerts. */
 export class AlertManager {
   private alerts: BudgetAlert[] = [];
   private thresholds = {
@@ -387,9 +324,7 @@ export class AlertManager {
     limitApproachPercent: 0.8, // 80%
   };
 
-  /**
-   * Check sponsor and generate alerts
-   */
+  /** Check monitors and generate alerts. */
   checkSponsors(monitors: Map<Address, SponsorMonitor>): BudgetAlert[] {
     const newAlerts: BudgetAlert[] = [];
 
@@ -410,23 +345,17 @@ export class AlertManager {
     return newAlerts;
   }
 
-  /**
-   * Get all alerts
-   */
+  /** All alerts. */
   getAllAlerts(): BudgetAlert[] {
     return [...this.alerts];
   }
 
-  /**
-   * Get alerts by severity
-   */
+  /** Alerts filtered by severity. */
   getAlertsBySeverity(severity: 'INFO' | 'WARNING' | 'CRITICAL'): BudgetAlert[] {
     return this.alerts.filter(alert => alert.severity === severity);
   }
 
-  /**
-   * Clear old alerts
-   */
+  /** Remove alerts older than the given age in seconds. */
   clearOldAlerts(olderThanSeconds: number = 86400): void {
     const cutoff = Math.floor(Date.now() / 1000) - olderThanSeconds;
     this.alerts = this.alerts.filter(alert => alert.timestamp > cutoff);

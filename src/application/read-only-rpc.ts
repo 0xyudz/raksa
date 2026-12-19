@@ -1,93 +1,22 @@
 /**
- * RAKSA Read-Only RPC Transport (R7.9)
+ * RAKSA read-only RPC transport.
  *
- * ─────────────────────────────────────────────────────────────────────────────
- * WHY THIS EXISTS
- * ─────────────────────────────────────────────────────────────────────────────
- * `PharosClient.call` is a private method with no request timeout. Two
- * consequences made it unsuitable for sponsor inspection:
- *
- *   1. A hung socket blocks forever. There is no way for a caller to bound the
- *      wait, so "the sponsor did not answer" cannot be distinguished from
- *      "we are still waiting".
- *   2. It is a general-purpose transport that can carry `eth_sendRawTransaction`.
- *      Read-only sponsor inspection must not sit on top of a channel that can
- *      broadcast.
- *
- * This module provides a narrow, auditable transport for read paths.
- *
- * ─────────────────────────────────────────────────────────────────────────────
- * READ-ONLY BY CONSTRUCTION
- * ─────────────────────────────────────────────────────────────────────────────
- * {@link READ_ONLY_METHODS} is an allowlist, checked before any request is
- * built. A method outside it throws `FORBIDDEN_METHOD` and never reaches the
- * network. There is no signing method, no `eth_sendRawTransaction`, no
- * `eth_sendTransaction` and no account-unlock method in the allowlist — so this
- * transport *cannot* broadcast or sign, regardless of what a caller passes.
- *
- * This is a structural guarantee, not a convention: the check happens on the
- * method string itself, and there is no bypass parameter.
- *
- * ─────────────────────────────────────────────────────────────────────────────
- * RETRY POLICY (bounded and documented)
- * ─────────────────────────────────────────────────────────────────────────────
- * Retries exist only to survive transient transport faults. They are bounded:
- *
- *   - default 2 attempts total (1 retry), configurable but never unbounded
- *   - linear backoff: `retryDelayMs * attempt` (default 250ms, 1000ms for rate
- *     limits so a rate-limited endpoint is backed off, not hammered)
- *   - NEVER retried: `FORBIDDEN_METHOD`, `MALFORMED`, and any decoded contract
- *     decision. A contract that answers is not a transport failure, and
- *     retrying it would manufacture a second, possibly different, answer.
- *
- * There is deliberately no jittered storm and no parallel fan-out: a single
- * request at a time, in sequence. No concurrent boundary sweeps.
- *
- * ─────────────────────────────────────────────────────────────────────────────
- * ERROR CLASSIFICATION
- * ─────────────────────────────────────────────────────────────────────────────
- * Every failure carries a `kind` discriminant so callers never have to
- * string-match a message to tell a timeout from a revert from a rate limit:
- *
- *   TIMEOUT         the request did not complete within `timeoutMs`
- *   RATE_LIMITED    the endpoint refused for capacity reasons (429 / quota)
- *   RPC_ERROR       the node answered with a JSON-RPC error object
- *   MALFORMED       the response shape was not valid JSON-RPC
- *   TRANSPORT       the connection itself failed (DNS, reset, refused)
- *   FORBIDDEN_METHOD the method is not on the read-only allowlist
- *
- * A rate limit is NEVER reported as an RPC_ERROR-as-decline, and a timeout is
- * never reported as an empty result. Callers must handle `null` distinctly from
- * zero at every layer above this one.
+ * A narrow JSON-RPC transport whose method allowlist is checked before any
+ * request is built. There is no signing or broadcast method in the allowlist,
+ * so this transport cannot sign or broadcast. Retries, timeouts, concurrency,
+ * and response size are bounded; every failure carries a `kind` discriminant so
+ * timeouts, rate limits, node errors, malformed responses, and transport faults
+ * are never confused with one another or with a contract decision.
  */
-
-/* ────────────────────────────────────────────────────────────────────
- * Read-only method allowlist
- * ──────────────────────────────────────────────────────────────────── */
 
 /**
  * The only JSON-RPC methods this transport will ever send.
  *
- * All are pure reads. `eth_call` is included because it executes a call in a
- * throwaway context and discards state — it cannot persist a write. Note there
- * is intentionally no `eth_sendRawTransaction`, `eth_sendTransaction`,
- * `eth_sign`, `eth_signTransaction` or `eth_accounts`.
- *
- * ── R14.0 (C13): ONE AUTHORITATIVE METHOD POLICY ────────────────────────────
- * R14.0 Phase 0 found TWO read-only transports with DIVERGENT allowlists: this
- * one, and `application/challenge-wallets/rpc-adapter.ts`. The adapter permitted
- * `eth_getBalance` and `eth_getTransactionCount`; this one did not. So the
- * preflight/sponsor path — the path that needs sender activation and nonce
- * context — structurally could not read either.
- *
- * The reconciliation is additive and deliberately minimal. Each method below is
- * present because an IMPLEMENTED capability requires it, and each is annotated
- * with the capability that owns it. Nothing was added "for completeness", and
- * no write method was added at any point.
- *
- * Both transports now derive from this single list, so the allowlists cannot
- * drift apart again. The adapter keeps its own narrower historical export for
- * backward compatibility, but asserts at load time that it is a subset.
+ * All are pure reads. `eth_call` executes in a throwaway context and discards
+ * state. There is intentionally no `eth_sendRawTransaction`,
+ * `eth_sendTransaction`, `eth_sign`, `eth_signTransaction`, or `eth_accounts`.
+ * Both read-only transports derive from this single list so the allowlists
+ * cannot diverge.
  */
 export const READ_ONLY_METHODS: ReadonlySet<string> = new Set([
   'eth_chainId',
@@ -95,29 +24,19 @@ export const READ_ONLY_METHODS: ReadonlySet<string> = new Set([
   'eth_getBlockByNumber',
   'eth_getCode',
   'eth_call',
-  // R14.0 C8/C10: account nonce, for gas/nonce context. Read-only.
+  // Account nonce, for gas/nonce context. Read-only.
   'eth_getTransactionCount',
-  // R14.0 C8: account existence/balance context. Read-only. Never used as an
-  // activation signal (see `readSenderActivation`).
+  // Account existence/balance context. Read-only. Never used as an activation
+  // signal (see `readSenderActivation`).
   'eth_getBalance',
-  // R14.0 C10: gas estimation. `eth_estimateGas` executes the call in a
-  // throwaway context against a state snapshot and returns a gas figure; it
-  // cannot persist state and cannot submit. It is a READ for our purposes.
+  // Gas estimation executes in a throwaway context against a state snapshot and
+  // cannot persist state or submit.
   'eth_estimateGas',
-  // R18.0 (P3): transaction receipt lookup. PURE READ. It returns the receipt of
-  // an ALREADY-INCLUDED transaction; it cannot submit, sign, mutate or consume
-  // quota, and it cannot cause inclusion. It is the only way to observe the
-  // effect of a transaction after broadcast, which is why it is worth adding:
-  // without it, "verify the on-chain effect" has no implementation.
-  //
-  // NOTE: this method being allowlisted does NOT make submission reachable.
-  // `eth_sendRawTransaction` remains absent, so no code path here can send.
+  // Transaction receipt lookup. Pure read of an already-included transaction;
+  // cannot submit, sign, mutate, or consume quota. Allowlisting it does not make
+  // submission reachable because `eth_sendRawTransaction` remains absent.
   'eth_getTransactionReceipt',
 ]);
-
-/* ────────────────────────────────────────────────────────────────────
- * Errors
- * ──────────────────────────────────────────────────────────────────── */
 
 /** Why a read-only RPC request failed. */
 export type ReadOnlyRpcFailureKind =
@@ -184,11 +103,8 @@ export function isReadOnlyRpcError(error: unknown): error is ReadOnlyRpcError {
  * Decide whether a JSON-RPC error is a capacity refusal rather than a semantic
  * error.
  *
- * Rate limiting is separated out because it is the failure mode that previously
- * produced non-monotonic, contradictory sponsor results: the same question asked
- * twice returned different answers, not because the sponsor changed its mind but
- * because the endpoint was shedding load. Treating that as a decision would be a
- * correctness bug.
+ * A rate limit means the sponsor was never asked and is never a decision or
+ * evidence about the sponsor.
  */
 export function isRateLimitSignal(code: number | null, message: string): boolean {
   if (code === 429) return true;
@@ -209,22 +125,19 @@ export interface ReadOnlyRpcTransportOptions {
   /** Base backoff between attempts. Default 250ms. */
   readonly retryDelayMs?: number;
   /**
-   * Maximum number of requests this transport will have in flight at once.
-   * Default 1 (strictly sequential). Clamped to 1..8.
+   * Maximum requests in flight at once. Default 1 (strictly sequential).
+   * Clamped to 1..8.
    *
-   * R14.0 (C13): the transport was already sequential; this makes the bound
-   * explicit and configurable rather than an accident of implementation, and
-   * guarantees a caller cannot turn one transport into a request amplifier
-   * against a public endpoint by issuing concurrent reads.
+   * Makes the concurrency bound explicit so a caller cannot turn one transport
+   * into a request amplifier against a public endpoint.
    */
   readonly maxConcurrent?: number;
   /**
    * Maximum accepted response body size, in bytes. Default 8 MiB. Clamped to
    * 1 KiB..64 MiB.
    *
-   * R14.0 (C13): without this, a hostile or malfunctioning endpoint could stream
-   * an unbounded body and exhaust memory before `JSON.parse` ever ran. The cap is
-   * enforced while reading, not after buffering.
+   * Enforced while reading, not after buffering, so an unbounded body cannot
+   * exhaust memory.
    */
   readonly maxResponseBytes?: number;
   /**
@@ -254,17 +167,10 @@ const DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 /**
  * A conservative, read-only JSON-RPC transport.
  *
- * Bounded on every axis that a caller can influence:
- *
- *   - METHODS    a hard allowlist, checked before serialization;
- *   - TIME       a per-attempt timeout and a bounded retry count;
- *   - DEPTH      a bounded in-flight count (default 1: strictly sequential);
- *   - SIZE       a bounded response body, enforced while streaming.
- *
- * R14.0 (C13): the concurrency and response-size bounds are new. They exist
- * because a preflight issues several reads in sequence, and a caller that fanned
- * those out — or an endpoint that answered with an unbounded body — could
- * otherwise turn a local tool into a resource exhaustion vector.
+ * Bounded on every axis a caller can influence: methods (allowlist checked
+ * before serialization), time (per-attempt timeout and bounded retries), depth
+ * (bounded in-flight count, default 1), and size (bounded response body enforced
+ * while streaming).
  */
 export class ReadOnlyRpcTransport {
   private readonly rpcUrl: string;
@@ -429,10 +335,9 @@ export class ReadOnlyRpcTransport {
 
     // Read the body once; HTTP-level failures still carry useful JSON-RPC error
     // bodies (rate limiters commonly answer 429 with a JSON error object).
-    //
-    // R14.0 (C13): the body is bounded WHILE reading. A `Content-Length` header is
-    // not trusted (it can be absent, wrong, or chunked), so the cap is applied to
-    // the accumulated byte count and reading stops the moment it is exceeded.
+    // The body is bounded while reading: `Content-Length` is not trusted, so the
+    // cap is applied to the accumulated byte count and reading stops once
+    // exceeded.
     let bodyText: string;
     try {
       bodyText = await readBoundedBody(response, this.maxResponseBytes, method, controller);
@@ -512,10 +417,9 @@ function describeUnknown(error: unknown): string {
 /**
  * Read a response body, refusing to buffer more than `maxBytes`.
  *
- * R14.0 (C13). Prefers the streaming reader so the cap is enforced incrementally;
- * falls back to `text()` for fetch implementations (including the fakes used in
- * tests) that expose no `body`. The fallback still checks the length afterwards,
- * so the bound is never silently skipped — only its enforcement point differs.
+ * Prefers the streaming reader so the cap is enforced incrementally; falls back
+ * to `text()` for fetch implementations that expose no `body` and still checks
+ * the length afterwards.
  *
  * @throws {ReadOnlyRpcError} `MALFORMED` when the body exceeds the cap.
  */
@@ -569,10 +473,6 @@ async function readBoundedBody(
   return Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))).toString('utf8');
 }
 
-/* ────────────────────────────────────────────────────────────────────
- * eth_call / block-read surface
- * ──────────────────────────────────────────────────────────────────── */
-
 /** A pinned block, so every read in a group shares one consistent snapshot. */
 export interface BlockContext {
   /** The tag used for the reads (`0x…` hex block number). */
@@ -598,20 +498,16 @@ export interface EthCallRpc {
   getBlockByNumber(tag: string): Promise<{ number: string; hash: string; timestamp: string } | null>;
   getBlockNumber(): Promise<string>;
   /**
-   * R8 (optional, additive): `eth_chainId`.
-   *
-   * Lets a caller attribute a read to a chain ID the NODE reported rather than
-   * to a locally configured constant. Optional so that every R7.9 fake and
-   * implementer keeps compiling; when absent, callers fall back to configuration
-   * and must say so.
+   * `eth_chainId` (optional). Lets a caller attribute a read to a chain ID the
+   * node reported rather than a configured constant; when absent, callers fall
+   * back to configuration and must say so.
    */
   getChainId?(): Promise<string>;
 
-  /* ── R14.0 (C13): additive read surface ────────────────────────────────────
-   * Optional, for the same backward-compatibility reason as `getChainId`: every
-   * existing fake and implementer keeps compiling. A capability that needs one
-   * of these MUST treat its absence as "unavailable" and fail closed — it may
-   * never substitute a local guess.
+  /*
+   * Optional additive read surface. A capability that needs one of these MUST
+   * treat its absence as unavailable and fail closed, never substitute a local
+   * guess.
    */
 
   /**
@@ -627,14 +523,11 @@ export interface EthCallRpc {
   getBalance?(address: string, blockTag: string): Promise<string>;
 
   /**
-   * R18.0 (P3): `eth_getTransactionReceipt`.
-   *
-   * Optional, for the same backward-compatibility reason as everything in this
-   * block: existing fakes keep compiling, and a caller that needs a receipt MUST
+   * `eth_getTransactionReceipt` (optional). A caller that needs a receipt MUST
    * treat the method's absence as "cannot read" rather than inventing one.
    *
-   * Returns `null` when the node does not know the hash — pending, or never
-   * sent. `null` is a normal answer and must not be reported as failure.
+   * Returns `null` when the node does not know the hash (pending or never
+   * sent). `null` is a normal answer and must not be reported as failure.
    */
   getTransactionReceipt?(transactionHash: string): Promise<Record<string, unknown> | null>;
 
@@ -730,18 +623,14 @@ export class PharosReadOnlyRpc implements EthCallRpc {
   }
 
   /**
-   * R18.0 (P3): read a transaction receipt.
+   * Read a transaction receipt.
    *
-   * Returns `null` when the node does not know the hash — which is the normal,
-   * expected answer for a transaction that is still pending, or that was never
-   * sent. `null` is NOT an error and must never be reported as failure.
+   * Returns `null` when the node does not know the hash (pending or never sent).
+   * `null` is not an error and must never be reported as failure.
    *
-   * This method only reads. `eth_getTransactionReceipt` is a pure lookup of an
-   * already-included transaction; it cannot submit, sign, or consume quota.
-   *
-   * The returned object is returned VERBATIM (a shallow copy), not re-shaped:
-   * RAKSA does not know the node's full receipt schema, and inventing fields
-   * would be fabrication. Interpretation is left to the caller (see `lens.ts`).
+   * Pure lookup of an already-included transaction; it cannot submit, sign, or
+   * consume quota. The returned object is a shallow copy returned verbatim, not
+   * re-shaped: interpretation is left to the caller (see `lens.ts`).
    */
   async getTransactionReceipt(transactionHash: string): Promise<Record<string, unknown> | null> {
     if (typeof transactionHash !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(transactionHash)) {
@@ -773,10 +662,11 @@ export class PharosReadOnlyRpc implements EthCallRpc {
     return result;
   }
 
-  /* ── R14.0 (C13): the additive read surface ────────────────────────────────
-   * Each method validates the response shape here, so the layer above never sees
-   * a `number` where it expected a hex string, and never sees a silently coerced
-   * value. Every one of these is a pure read on the single allowlist above.
+  /*
+   * Additive read surface. Each method validates the response shape here, so
+   * the layer above never sees a `number` where it expected a hex string, and
+   * never sees a silently coerced value. Every one is a pure read on the single
+   * allowlist above.
    */
 
   /** `eth_getCode` pinned to `blockTag`. */

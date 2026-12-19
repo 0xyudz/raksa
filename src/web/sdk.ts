@@ -1,42 +1,18 @@
 /**
- * RAKSA — R13.0 Web Application: SDK integration layer
+ * Web application SDK integration layer.
  *
- * ─────────────────────────────────────────────────────────────────────────────
- * RESPONSIBILITY
- * ─────────────────────────────────────────────────────────────────────────────
- * This module is the ONLY place in the web application that imports RAKSA SDK
- * code. It calls exactly one SDK function — `submitVerifiedEnvelope`, the
- * published, transport-less submission boundary — and translates its result into
- * the web application's own display vocabulary.
+ * The only place in the web application that imports RAKSA SDK code. It calls
+ * one SDK function for offline evaluation (`submitVerifiedEnvelope`, the
+ * published transport-less submission boundary) and one for live evaluation
+ * (`runUnifiedPreflight`, with an injected read-only transport), then maps the
+ * result into display vocabulary.
  *
- * It performs no cryptography, no policy logic, and no decision-making of its
- * own. Every verdict and every piece of evidence it reports was produced by the
- * SDK.
- *
- * ─────────────────────────────────────────────────────────────────────────────
- * R13.1 — ONE EVALUATION, ONE SOURCE OF TRUTH
- * ─────────────────────────────────────────────────────────────────────────────
- * R13.0 called `verifySenderFromEnvelope` a SECOND time to obtain display
- * evidence, because `SubmissionResult` exposed `sender` / `transactionHash` only
- * on the `LOCAL_TRANSPORT_*` outcomes — which this build never reaches, since it
- * injects no transport.
- *
- * R13.1 added `SubmissionEvidence`, carried on the result itself and built from
- * the same `CompositionPolicyEvaluated` object that produced the verdict. The
- * second call is therefore gone. Consequences:
- *
- *   - The sender, the transaction hash and the verdict now come from ONE
- *     evaluation of ONE envelope. They cannot describe different inputs, because
- *     they are fields of the same object.
- *   - The evidence is bound to the verdict by construction, not by the
- *     coincidence that two pure calls over the same bytes agree.
- *   - `verification.state` is derived from whether the SDK actually attached
- *     evidence, so an address can never be displayed for a result that did not
- *     verify.
- *
- * The web layer's only remaining judgement is PRESENTATION: which of the eight
- * display labels to show, and whether the evidence fields are worth rendering.
- * It never decides whether an envelope is approved, denied or indeterminate.
+ * It performs no cryptography, policy logic, or decision-making of its own.
+ * Every verdict and piece of evidence was produced by the SDK. Display evidence
+ * comes from the submission result's own evidence, built from the same
+ * evaluation that produced the verdict; there is no second verification call,
+ * so the sender, hash and verdict cannot describe different inputs. The web
+ * layer only chooses display labels and presents evidence fields.
  */
 
 import {
@@ -52,15 +28,8 @@ import type {
 import type { PolicySet, PolicyValidationResult, RuleValidationResult } from '../types.js';
 import type { ChainProfile, PolicyPreset } from './config.js';
 
-/* ════════════════════════════════════════════════════════════════════════
- * Display vocabulary
- * ════════════════════════════════════════════════════════════════════════
- *
- * The task requires eight display states. They are NOT a flattening of the
- * SDK's twelve outcomes: each SDK outcome maps to exactly one display state,
- * and the original outcome string is always carried through so the UI can show
- * the precise SDK fact alongside the display label.
- */
+/* Display vocabulary. Each SDK outcome maps to exactly one display state, and
+ * the original outcome string is carried through alongside the display label. */
 
 export type VerificationState =
   | 'VERIFIED'
@@ -141,19 +110,14 @@ export interface PolicyEvidence {
   readonly blockingRuleIds?: readonly string[];
   readonly mandatoryIndeterminateRuleIds?: readonly string[];
   /**
-   * Where `passed` / `conclusive` came from. This distinction is load-bearing:
+   * Where `passed` / `conclusive` came from:
    *
-   *  - `SDK_RESULT`                  the verdict object was carried on the
-   *                                  submission result's evidence and is
-   *                                  reported verbatim. As of R13.1 this
-   *                                  includes the APPROVAL path, because
-   *                                  `SUBMISSION_DISABLED` now carries the real
-   *                                  engine verdict.
-   *  - `IMPLIED_BY_APPROVAL_GATE`    the verdict object was NOT carried, but the
-   *                                  outcome is only reachable after the SDK's
-   *                                  own approval gate passed. Defensive only:
-   *                                  unreachable with the R13.1 contract.
-   *  - `NONE`                        no verdict exists.
+   *  - `SDK_RESULT`: the verdict object was carried on the submission result's
+   *    evidence and is reported verbatim. This includes the approval path.
+   *  - `IMPLIED_BY_APPROVAL_GATE`: no verdict object was carried, but the
+   *    outcome is reachable only after the SDK's approval gate passed.
+   *    Defensive fallback; unreachable with the current evidence contract.
+   *  - `NONE`: no verdict exists.
    */
   readonly verdictSource: 'SDK_RESULT' | 'IMPLIED_BY_APPROVAL_GATE' | 'NONE';
   /**
@@ -203,14 +167,9 @@ export interface PreflightEvaluation {
   readonly interpretation: string;
 }
 
-/* ════════════════════════════════════════════════════════════════════════
- * Mapping: SDK outcome -> display state
- * ════════════════════════════════════════════════════════════════════════
- *
- * Every one of the twelve `SubmissionResult` variants is listed. There is no
- * default branch: adding a variant to the SDK must break compilation here rather
- * than silently fall into a generic bucket.
- */
+/* Mapping: SDK outcome -> display state. Every `SubmissionResult` variant is
+ * listed; there is no default branch, so adding a variant breaks compilation
+ * rather than silently falling into a generic bucket. */
 
 interface OutcomeMapping {
   readonly displayState: DisplayState;
@@ -218,12 +177,9 @@ interface OutcomeMapping {
   readonly policyState: PolicyState;
   /**
    * Whether the SDK result for this outcome is expected to carry
-   * `SubmissionEvidence`.
-   *
-   * This is a statement about which SDK outcomes ATTACH evidence, not a
-   * permission to display an address. Display is gated on the evidence actually
-   * being present (`readEvidence`), so a mismatch between this table and the SDK
-   * can only ever withhold an address, never invent one.
+   * `SubmissionEvidence`. Display is gated on the evidence actually being
+   * present (`readEvidence`), so a mismatch can withhold an address, never
+   * invent one.
    */
   readonly carriesEvidence: boolean;
 }
@@ -337,8 +293,9 @@ function mapOutcome(outcome: SubmissionResult['outcome']): OutcomeMapping {
       /*
        * Unreachable in this build: no transport is injected, so the SDK returns
        * SUBMISSION_DISABLED before these. Mapped for exhaustiveness; if one ever
-       * appeared it would mean a transport had been wired in, which this phase
-       * forbids — so it is reported as an internal error, never as a success.
+       * appeared it would mean a transport had been wired in, which this build
+       * does not support — so it is reported as an internal error, never as a
+       * success.
        */
       return {
         displayState: 'INTERNAL_ERROR',
@@ -349,9 +306,7 @@ function mapOutcome(outcome: SubmissionResult['outcome']): OutcomeMapping {
   }
 }
 
-/* ════════════════════════════════════════════════════════════════════════
- * Flattening helpers
- * ════════════════════════════════════════════════════════════════════════ */
+/* Flattening helpers. */
 
 function flattenRule(rule: RuleValidationResult): RuleEvidence {
   return {
@@ -380,14 +335,12 @@ function flattenPolicy(verdict: PolicyValidationResult): PolicyEvidence {
 }
 
 /**
- * Read the SDK's evidence off a submission result, if it attached any.
+ * Read the SDK's evidence off a submission result, if attached.
  *
- * ── WHY THIS IS A TYPE GUARD, NOT A TRUST ASSUMPTION ────────────────────
- * `SubmissionEvidence` is only ever attached by the boundary on paths where
- * sender verification actually succeeded, so the presence of the field IS the
- * verification result. Checking it here means the web layer cannot display a
- * sender for an outcome that did not verify, even if `mapOutcome` were wrong:
- * the address is read from the object, never reconstructed.
+ * `SubmissionEvidence` is attached only on paths where sender verification
+ * succeeded, so its presence is the verification result. Re-checking the
+ * discriminant here means the web layer cannot display a sender for an outcome
+ * that did not verify; the address is read from the object, never reconstructed.
  */
 function readEvidence(submission: SubmissionResult): SubmissionEvidence | undefined {
   const candidate = (submission as { readonly evidence?: SubmissionEvidence }).evidence;
@@ -502,9 +455,7 @@ function interpret(evaluation: {
   }
 }
 
-/* ════════════════════════════════════════════════════════════════════════
- * Public entry point
- * ════════════════════════════════════════════════════════════════════════ */
+/* Public entry point. */
 
 export interface EvaluateOptions {
   /** Raw `0x`-prefixed 0x53 envelope. Already validated at the API boundary. */
@@ -519,18 +470,16 @@ export interface EvaluateOptions {
  * Run a full local preflight evaluation.
  *
  * Contractually non-throwing: the SDK boundary is non-throwing, and this
- * function contains no other fallible step. There is now exactly ONE SDK call,
- * so there is no second failure mode to swallow.
+ * function contains no other fallible step. Exactly one SDK call is made.
  */
 export async function evaluateEnvelope(options: EvaluateOptions): Promise<PreflightEvaluation> {
   const { envelope, chainProfile, policyPreset } = options;
 
   /*
-   * THE single authoritative evaluation.
-   *
-   * It decodes, validates canonically, recovers the sender, hashes the
-   * transaction, binds the chain and runs the PINNED production composition. No
-   * transport is passed, which is why approval surfaces as `SUBMISSION_DISABLED`.
+   * The single authoritative evaluation: decodes, validates canonically,
+   * recovers the sender, hashes the transaction, binds the chain and runs the
+   * pinned production composition. No transport is passed, so approval surfaces
+   * as `SUBMISSION_DISABLED`.
    */
   const submission: SubmissionResult = await submitVerifiedEnvelope({
     envelope,
@@ -541,20 +490,16 @@ export async function evaluateEnvelope(options: EvaluateOptions): Promise<Prefli
   const mapping = mapOutcome(submission.outcome);
 
   /*
-   * Evidence comes from the result itself. If the SDK attached evidence, the
-   * sender really was verified — and it is the sender for THIS envelope, since
-   * the evidence was built inside the same evaluation that produced the verdict.
-   *
-   * If the outcome says evidence should be present but it is not, we do NOT fall
-   * back to a second verification call or to anything derived from the browser
-   * input: we report the mapped failure state. Failing closed here is deliberate.
+   * Evidence comes from the result itself and was built in the same evaluation
+   * that produced the verdict. If the outcome expects evidence but none is
+   * present, fail closed to the mapped failure state rather than issuing a
+   * second verification call or deriving anything from browser input.
    */
   const evidence = mapping.carriesEvidence ? readEvidence(submission) : undefined;
 
   /*
-   * Failure diagnostics also come from the result, never from a second call.
-   * `ENVELOPE_INVALID` and `ENVELOPE_INDETERMINATE` carry `code`/`stage` on the
-   * result itself, so the precise SDK reason survives without re-verification.
+   * Failure diagnostics come from the result itself; `ENVELOPE_INVALID` and
+   * `ENVELOPE_INDETERMINATE` carry `code`/`stage` on the result.
    */
   const failure = submission as { readonly code?: string; readonly stage?: string };
 
@@ -568,24 +513,19 @@ export async function evaluateEnvelope(options: EvaluateOptions): Promise<Prefli
     : toVerificationEvidence(evidence);
 
   /*
-   * The policy verdict is read from the SDK, never derived here.
-   *
-   * `evidence.policy` is present exactly when the SDK carried a verdict
-   * (`policyVerdict === 'CARRIED'`). On the approval path this is now the real
-   * engine verdict including the per-rule breakdown — the R13.0
-   * `IMPLIED_BY_APPROVAL_GATE` derivation is gone, because the verdict is
-   * genuinely available.
+   * The policy verdict is read from the SDK, never derived here. `evidence.policy`
+   * is present exactly when the SDK carried a verdict (`policyVerdict ===
+   * 'CARRIED'`), including on the approval path.
    */
   let policy: PolicyEvidence = { state: mapping.policyState, verdictSource: 'NONE' };
   if (evidence !== undefined && evidence.policy !== undefined) {
     policy = { ...flattenPolicy(evidence.policy), state: mapping.policyState };
   } else if (mapping.policyState === 'POLICY_APPROVED') {
     /*
-     * Defensive fallback only. With R13.1's contract the approval path carries a
-     * verdict, so this branch should be unreachable. It is retained so that a
-     * future SDK change which stopped carrying the verdict on approval would
-     * still produce an HONESTLY LABELLED result rather than a silent claim of
-     * rule-level evidence that does not exist.
+     * Defensive fallback only: the approval path carries a verdict, so this is
+     * unreachable unless a future SDK change stopped carrying it. It produces an
+     * honestly labelled result rather than claiming rule-level evidence that does
+     * not exist.
      */
     policy = {
       state: 'POLICY_APPROVED',
@@ -632,26 +572,15 @@ export async function evaluateEnvelope(options: EvaluateOptions): Promise<Prefli
   };
 }
 
-/* ════════════════════════════════════════════════════════════════════════
- * R18.0 — the LIVE path: the same authoritative engine the CLI uses
- * ════════════════════════════════════════════════════════════════════════
+/*
+ * Live path: the same authoritative engine the CLI uses.
  *
- * THE GAP THIS CLOSES
- * `evaluateEnvelope` above calls `submitVerifiedEnvelope`, which decodes,
- * verifies and runs the pinned policy engine but performs NO RPC. So the
- * dashboard's verdict was a POLICY verdict only: it never read sponsor state,
- * never estimated gas, never simulated the target and never previewed the
- * sponsor's decision. The CLI, meanwhile, used a THIRD engine. Three surfaces,
- * three different answers to "would this be sponsored?".
+ * `evaluateEnvelopeLive` calls `runUnifiedPreflight`, the one pipeline that can
+ * produce APPROVED, with an injected read-only transport. The offline
+ * `evaluateEnvelope` is retained for policy-only evaluation.
  *
- * `evaluateEnvelopeLive` closes that by calling `runUnifiedPreflight` — the one
- * pipeline that can produce APPROVED — with an injected read-only transport.
- * The policy-only function is retained because it is genuinely useful offline
- * and its contract is still true; it is simply not the live path.
- *
- * READ-ONLY. The transport supplied here is the read-only allowlist, which has
- * no write method at all. This path cannot sign and cannot broadcast, by
- * construction rather than by convention.
+ * READ-ONLY: the transport is the read-only allowlist, which has no write
+ * method. This path cannot sign and cannot broadcast, by construction.
  */
 
 import { runUnifiedPreflight } from '../application/preflight/unified.js';
@@ -671,22 +600,13 @@ export interface LiveCheck {
 }
 
 /**
- * One sponsor value the pipeline ACTUALLY read at the pinned block.
+ * One sponsor value the pipeline actually read at the pinned block.
  *
- * ── WHY THIS TYPE EXISTS ────────────────────────────────────────────────────
- * `runUnifiedPreflight` already returns these as `sponsorObservations`, but the
- * live evaluation used to drop them and keep only the prose `detail` strings.
- * The consequence was visible and wrong: the dashboard could say "not paused"
- * in a sentence while showing no evidence for it, and the only structured
- * on-chain data anywhere in the UI was a HISTORICAL capture from an earlier
- * phase. A production operator could not see what this run actually observed.
- *
- * Every field here is copied from the pipeline's typed observation. `value` is
- * `null` unless `verified` is true, so an unreadable read can never be rendered
- * as a zero. `state` keeps the pipeline's own vocabulary (`VERIFIED_ZERO`,
- * `METHOD_UNAVAILABLE`, `RPC_FAILURE`, …) rather than collapsing to a boolean,
- * because "the contract said zero" and "the node never answered" are different
- * facts and must not look alike.
+ * Every field is copied from the pipeline's typed observation. `value` is
+ * `null` unless `verified` is true, so an unreadable read is never rendered as
+ * zero. `state` keeps the pipeline's vocabulary (`VERIFIED_ZERO`,
+ * `METHOD_UNAVAILABLE`, `RPC_FAILURE`, …) rather than collapsing to a boolean:
+ * "the contract said zero" and "the node never answered" are different facts.
  */
 export interface LiveObservation {
   readonly state: string;
@@ -716,7 +636,7 @@ export interface LiveGasAssessment {
   readonly failureKind: string | null;
   readonly explanation: string;
   /**
-   * R18.3: gas-limit bloat warning. `NOT_ASSESSED` when no estimate exists,
+   * Gas-limit bloat warning. `NOT_ASSESSED` when no estimate exists,
    * `WITHIN_INTERNAL_THRESHOLD` or `BLOATED` otherwise. A RAKSA internal
    * warning — never a Pharos limit and never a rejection.
    */
@@ -738,8 +658,8 @@ export interface LiveSimulationAssessment {
   readonly failureKind: string | null;
   readonly explanation: string;
   /**
-   * R18.3: the revert reason decoded from the node's payload. `null` when the
-   * call did not revert or no payload was available.
+   * The revert reason decoded from the node's payload, or `null` when the call
+   * did not revert or no payload was available.
    */
   readonly revertReason: {
     readonly kind: string;
@@ -849,10 +769,8 @@ export interface EvaluateLiveOptions extends EvaluateOptions {
 /**
  * Flatten one pipeline observation into the wire shape.
  *
- * A `bigint` is rendered as a decimal STRING because JSON has no bigint and
- * `JSON.stringify` would throw on one. Nothing is rounded: `value.toString()` on
- * a bigint is exact for every magnitude, which is the whole reason the engine
- * carries bigints in the first place.
+ * A `bigint` is rendered as an exact decimal string because JSON has no bigint
+ * and would throw on one.
  */
 function flattenObservation(
   observation: import('../application/preflight/capabilities/sponsor-state.js').SponsorObservation<unknown>,
@@ -869,11 +787,10 @@ function flattenObservation(
     value = String(raw);
   } else if (typeof raw === 'object') {
     /*
-     * A STRUCTURED value (the vault read) is flattened field by field. Every
-     * bigint becomes an exact decimal string; anything else is stringified
-     * explicitly rather than handed to `JSON.stringify`, which would throw on a
-     * nested bigint. A verified read must never surface as `null` — that would
-     * read as "nothing was read" when in fact a whole record was.
+     * A structured value (the vault read) is flattened field by field; every
+     * bigint becomes an exact decimal string and anything else is stringified
+     * explicitly. A verified read must never surface as `null`, which would read
+     * as "nothing was read".
      */
     const record: Record<string, string> = {};
     for (const [key, field] of Object.entries(raw as Record<string, unknown>)) {
@@ -885,8 +802,9 @@ function flattenObservation(
     value = record;
   } else {
     /*
-     * A function or symbol cannot come from a decoded ABI read. Reporting `null`
-     * keeps the observation honest instead of inventing a printable form.
+     * A function or symbol cannot come from a decoded ABI read. Reporting
+     * `null` keeps the observation honest rather than inventing a printable
+     * form.
      */
     value = null;
   }

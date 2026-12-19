@@ -1,37 +1,12 @@
 /**
- * RAKSA — R12.2 Dedicated Pharos 0x53 Adapter: transaction hash
+ * Transaction hash for type 0x53.
  *
- * ── DEFINITION (verified against the official sources, not assumed) ─────
+ * The Pharos transaction hash is:
  *
- * The specification's test-vector block states, for the fixture:
+ *     transaction_hash = keccak256(TX_TYPE ‖ rlp([field_0 … field_13]))
  *
- *     signed_transaction = 0x53f8aa…41eb
- *     transaction_hash   = 0xc66e09ea428485b2dbf61a7c74b39acaf302aa8670b3dd7d4f212c06709607fe
- *
- * and the reference implementation computes it as:
- *
- *     hash: ethers.keccak256(rawBytes)
- *
- * where `rawBytes` is the COMPLETE typed envelope `TX_TYPE ‖ rlp(14 fields)`.
- *
- * So the Pharos transaction hash is:
- *
- *     transaction_hash = keccak256( TX_TYPE ‖ rlp([field_0 … field_13]) )
- *
- * ── THIS IS NOT THE ETHEREUM RULE, AND THE DIFFERENCE MATTERS ───────────
- * It is deliberately NOT:
- *   - `keccak256(rlp(unsigned fields))` — that is `sender_digest`'s preimage
- *     shape (and even then the digest is over the 11-field list, not 14);
- *   - `keccak256(type ‖ rlp(unsigned fields))` — that is the *signing* digest,
- *     and it excludes the signature;
- *   - a hash of the payload without the type byte.
- *
- * Including the type byte is what makes the value an EIP-2718 transaction hash.
- * R12.1 confirmed the arithmetic empirically: `keccak256(serialize(tx))`
- * reproduces the fixture's `transaction_hash` exactly. This module simply
- * exposes that as a public function, which the frozen module deliberately does
- * not (`native-sponsored-transaction/index.ts` L11-12: transaction hashing is
- * "separately authorised").
+ * This is the complete signed typed envelope, not the Ethereum signing digest:
+ * it includes the type byte and the signature fields.
  */
 
 import { keccak256 } from 'viem';

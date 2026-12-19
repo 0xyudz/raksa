@@ -1,65 +1,21 @@
 /**
- * RAKSA — Unified Preflight Module (R8)
+ * RAKSA unified preflight module.
  *
- * ─────────────────────────────────────────────────────────────────────────────
- * WHAT THIS IS
- * ─────────────────────────────────────────────────────────────────────────────
- * The single, shared preflight implementation used by BOTH the SDK and the CLI.
- * It composes the existing Policy Engine, Guard, and ChallengeSponsor read
- * integration into one evidence-producing workflow and returns a normalized
- * decision with exactly three possible outcomes:
+ * Shared preflight implementation used by both the SDK and CLI. Composes the
+ * Policy Engine, Guard, and ChallengeSponsor read integration into a normalized
+ * decision with three outcomes:
  *
  *   APPROVED | DECLINED | INCONCLUSIVE
  *
- * The CLI (`./cli.js`) parses arguments and renders results. It contains no
- * decision logic, so the two surfaces cannot disagree about what the answer is.
+ * `runUnifiedPreflight` (in `./unified.js`) is the only authoritative producer
+ * of APPROVED. `runPreflight` is a legacy sponsor-readiness probe that accepts
+ * a caller-supplied sender address and never emits APPROVED.
  *
- * ─────────────────────────────────────────────────────────────────────────────
- * SCOPE — READ-ONLY, AND DELIBERATELY SO
- * ─────────────────────────────────────────────────────────────────────────────
- * EXPLICITLY NOT IN THIS MODULE
- *   - Transaction signing                 (no signing capability exists here)
- *   - Transaction broadcasting            (no write RPC method is reachable)
- *   - `willPay` invocation                (it reserves quota; preview uses the
- *                                          `view` function `checkPayment`)
- *   - Sponsor quota consumption
- *   - Contract deployment
- *   - FaucetSponsor / TargetedSponsor substitution
- *
- * NOTE ON `src/index.ts`
- *   `src/index.ts` is a frozen, integrity-pinned file and is therefore NOT
- *   modified to re-export this module. Import by path:
- *     import { runPreflight } from './application/preflight/index.js'
- *
- * ─────────────────────────────────────────────────────────────────────────────
- * MINIMAL SDK EXAMPLE
- * ─────────────────────────────────────────────────────────────────────────────
- *   import { runPreflight, renderPreflightText } from '.../application/preflight/index.js';
- *   import { PharosReadOnlyRpc, ReadOnlyRpcTransport } from '.../application/read-only-rpc.js';
- *
- *   const rpc = new PharosReadOnlyRpc(
- *     new ReadOnlyRpcTransport({ rpcUrl: 'https://atlantic.dplabs-internal.com' }),
- *   );
- *
- *   const result = await runPreflight(
- *     {
- *       chainId: 688689,
- *       nonce: 1,
- *       gasLimit: 150_000n,
- *       maxFeePerGas: 10_000_000_000n,
- *       to: '0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983',
- *       data: '0xa444f5e9...',
- *       sender: '0xEE860B6c3bc592459f3566dfBCC376CC057330Bc',
- *       sponsorRole: 'challenge',   // explicit: never defaulted
- *     },
- *     { rpc },
- *   );
- *
- *   if (result.outcome === 'APPROVED') { ... }
- *   else if (result.outcome === 'DECLINED') { ... }
- *   else { /* INCONCLUSIVE: retry later, do NOT treat as a refusal *\/ }
+ * Read-only: no signing, broadcasting, `willPay` invocation, or quota
+ * consumption is performed or reachable here. `src/index.ts` is integrity-pinned
+ * and does not re-export this module; import it by path.
  */
-/* The service: one implementation, no duplicates. */
+// The service: one implementation, no duplicates.
 export type {
   PreflightContext,
   PreflightDiagnostic,
@@ -82,7 +38,7 @@ export {
   serializePreflightResult,
 } from './service.js';
 
-/* The CLI entry point, re-exported so tests and tooling can drive it in-process. */
+// CLI entry point, re-exported so tests and tooling can drive it in-process.
 export type { PreflightCliDeps } from './cli.js';
 export {
   EXIT_APPROVED,
@@ -107,14 +63,9 @@ export type {
   SubmitInvocation,
 } from './cli.js';
 
-/*
- * ── R14.0 (C12): the authoritative pipeline ────────────────────────────────
- *
- * This is the ONLY entry point that can produce APPROVED. `runPreflight` above
- * is retained as a sponsor-readiness probe: it never sees a signature, never
- * estimates gas, and never simulates the target, so its best outcome is
- * INCONCLUSIVE.
- */
+// Authoritative pipeline: the only entry point that can produce APPROVED.
+// `runPreflight` above is a sponsor-readiness probe whose best outcome is
+// INCONCLUSIVE.
 export type {
   CheckName,
   CheckResult,

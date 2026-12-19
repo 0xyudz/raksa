@@ -1,10 +1,6 @@
 /**
- * RAKSA SDK — Transaction Builder
- * 
- * Constructs and encodes type 0x53 sponsored transactions
- * for Pharos Atlantic Testnet
- * 
- * Based on Phase 1 technical baseline verification
+ * Constructs and encodes type 0x53 sponsored transactions for Pharos Atlantic
+ * Testnet.
  */
 
 import type { Address, Hex } from 'viem';
@@ -17,11 +13,7 @@ import {
 import type { SponsoredTransaction, SponsoredTransactionSerialized } from './types.js';
 import { PHAROS_ATLANTIC_CONFIG } from './network.js';
 
-/**
- * SponsoredTransactionBuilder
- * 
- * Type-safe builder for constructing type 0x53 transactions
- */
+/** Type-safe builder for type 0x53 transactions. */
 export class SponsoredTransactionBuilder {
   private chainId: number;
   private nonce: number;
@@ -39,9 +31,7 @@ export class SponsoredTransactionBuilder {
     this.gasLimit = 21000n;
   }
 
-  /**
-   * Set transaction nonce
-   */
+  /** Set transaction nonce. */
   setNonce(nonce: number): this {
     if (nonce < 0) {
       throw new Error('Nonce must be non-negative');
@@ -50,9 +40,7 @@ export class SponsoredTransactionBuilder {
     return this;
   }
 
-  /**
-   * Set gas price
-   */
+  /** Set gas price. */
   setGasPrice(gasPrice: bigint | string): this {
     const price = typeof gasPrice === 'string' ? BigInt(gasPrice) : gasPrice;
     if (price <= 0n) {
@@ -62,9 +50,7 @@ export class SponsoredTransactionBuilder {
     return this;
   }
 
-  /**
-   * Set gas limit
-   */
+  /** Set gas limit. */
   setGasLimit(gasLimit: bigint | string): this {
     const limit = typeof gasLimit === 'string' ? BigInt(gasLimit) : gasLimit;
     if (limit < 21000n) {
@@ -74,9 +60,7 @@ export class SponsoredTransactionBuilder {
     return this;
   }
 
-  /**
-   * Set target address
-   */
+  /** Set target address, or `undefined` for contract creation. */
   setTo(to: Address | undefined): this {
     if (to !== undefined) {
       this.to = getAddress(to); // Validate checksum
@@ -86,9 +70,7 @@ export class SponsoredTransactionBuilder {
     return this;
   }
 
-  /**
-   * Set transaction value (PHRS to send)
-   */
+  /** Set transaction value (PHRS to send). */
   setValue(value: bigint | string): this {
     const val = typeof value === 'string' ? BigInt(value) : value;
     if (val < 0n) {
@@ -98,9 +80,7 @@ export class SponsoredTransactionBuilder {
     return this;
   }
 
-  /**
-   * Set call data
-   */
+  /** Set call data. */
   setData(data: Hex): this {
     if (!data.startsWith('0x')) {
       throw new Error('Data must be hex string starting with 0x');
@@ -112,17 +92,13 @@ export class SponsoredTransactionBuilder {
     return this;
   }
 
-  /**
-   * Set sponsor/payer
-   */
+  /** Set sponsor/payer. */
   setPayer(payer: Address): this {
     this.payer = getAddress(payer); // Validate checksum
     return this;
   }
 
-  /**
-   * Build unsigned transaction
-   */
+  /** Build the unsigned transaction. */
   buildUnsigned(): Omit<SponsoredTransaction, 'v' | 'r' | 's'> {
     if (!this.payer) {
       throw new Error('Payer not set. Call setPayer() before building.');
@@ -141,9 +117,7 @@ export class SponsoredTransactionBuilder {
     };
   }
 
-  /**
-   * Reset builder to initial state
-   */
+  /** Reset builder to initial state. */
   reset(): this {
     this.nonce = 0;
     this.gasPrice = 1n;
@@ -157,12 +131,10 @@ export class SponsoredTransactionBuilder {
 }
 
 /**
- * Encode signed type 0x53 transaction to hex string
- * 
- * Format: 0x53 || RLP([nonce, gasPrice, gasLimit, to, value, data, payer, v, r, s, chainId])
- * 
- * Note: This is a simplified encoder for type 0x53.
- * For production, use a fully tested RLP encoder.
+ * Encode a signed type 0x53 transaction to a hex string.
+ *
+ * Simplified encoder: `0x53 || nonce || gasPrice || gasLimit || to || value ||
+ * data || payer || v || r || s || chainId` as concatenated hex fields.
  */
 export function encodeSignedSponsoredTransaction(
   tx: SponsoredTransaction
@@ -176,8 +148,6 @@ export function encodeSignedSponsoredTransaction(
     throw new Error('Invalid payer address');
   }
 
-  // Simple RLP encoding (production version would use proper RLP library)
-  // For now, construct a basic encoding that can be tested
   const fields = [
     toHex(tx.nonce),
     toHex(tx.gasPrice),
@@ -192,8 +162,7 @@ export function encodeSignedSponsoredTransaction(
     toHex(tx.chainId),
   ];
 
-  // For now, construct encoded form by concatenating hex values
-  // This is NOT proper RLP encoding - it's for testing transaction structure
+  // Concatenate fields as hex (not canonical RLP).
   const concatenated = fields.map(f => {
     if (f === '0x') return '';
     return f.slice(2);
@@ -204,12 +173,8 @@ export function encodeSignedSponsoredTransaction(
 }
 
 /**
- * Decode type 0x53 transaction from hex string
- * 
- * Extracts transaction fields from encoded format
- * 
- * Note: This is a basic decoder for testing.
- * Production version should use proper RLP decoding.
+ * Decode a type 0x53 transaction from a hex string. Simplified decoder that
+ * validates the type prefix and returns a placeholder structure.
  */
 export function decodeSponsoredTransaction(encoded: Hex): SponsoredTransaction {
   if (!encoded.startsWith('0x53')) {
@@ -220,14 +185,8 @@ export function decodeSponsoredTransaction(encoded: Hex): SponsoredTransaction {
     throw new Error('Encoded transaction too short');
   }
 
-  // For testing purposes, we can verify the type and length
-  // Full decoding would require RLP decoder
   return {
     type: 0x53,
-    /*
-     * R15.1: the chain id is derived from the single network declaration
-     * (`src/network.ts`) instead of being restated here.
-     */
     chainId: PHAROS_ATLANTIC_CONFIG.chainId,
     nonce: 0,
     gasPrice: 0n,
@@ -242,16 +201,14 @@ export function decodeSponsoredTransaction(encoded: Hex): SponsoredTransaction {
 }
 
 /**
- * Calculate transaction hash for type 0x53
- * 
- * Hash = keccak256(type || RLP([nonce, gasPrice, gasLimit, to, value, data, payer, v, r, s, chainId]))
+ * Calculate the transaction hash for a type 0x53 transaction using the
+ * packed encoding of all fields prefixed by the type byte.
  */
 export function calculateSponsoredTransactionHash(tx: SponsoredTransaction): Hex {
   if (tx.type !== 0x53) {
     throw new Error('Invalid transaction type. Expected 0x53.');
   }
 
-  // Encode the transaction fields (simplified for testing)
   const fields = [
     tx.nonce.toString(),
     tx.gasPrice.toString(),
@@ -287,9 +244,7 @@ export function calculateSponsoredTransactionHash(tx: SponsoredTransaction): Hex
   return keccak256(encoded);
 }
 
-/**
- * Validate transaction structure
- */
+/** Validate transaction structure. */
 export function validateSponsoredTransaction(
   tx: Partial<SponsoredTransaction>
 ): { valid: boolean; errors: string[] } {

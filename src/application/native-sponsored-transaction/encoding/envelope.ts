@@ -10,46 +10,25 @@
  *   docs/phase-2c/PHASE_2C_2B_1_IMPLEMENTATION_SPECIFICATION.md (revision 2),
  *     Part 1.2 (field table), Part 4.5 (encoding algorithm), Part 5 (fixtures)
  *
- * ── SCOPE ───────────────────────────────────────────────────────────
- * This module does exactly one thing: turn a `NativeSponsoredTransaction`
- * into its canonical serialized bytes. It composes the three lower layers:
+ * Turns a `NativeSponsoredTransaction` into its canonical serialized bytes,
+ * composing `protocol.ts` types, `validation.ts`, and canonical RLP. It performs
+ * no signing, key handling, recovery, digest construction, hashing, or I/O.
+ * Signature fields are supplied input and serialized verbatim.
+ * `transactionHash` is intentionally not populated here; transaction-hash
+ * generation is a separately authorised concern.
  *
- *   protocol.ts          the transaction model (no competing model here)
- *   validation.ts        static field validation
- *   encoding/rlp-primitives.ts   canonical RLP
+ * Two distinct encoding domains:
+ *   1. The 14-field envelope — RLP (this module).
+ *   2. `PaymentContext` — Solidity ABI calldata, selector `0x1e0cf379`; never
+ *      RLP, never part of the payload.
  *
- * It performs no signing, no key handling, no signature recovery, no digest
- * construction, no hashing, and no network I/O. Signature fields are treated
- * as SUPPLIED INPUT and serialized verbatim.
+ * The type byte `0x53` is an EIP-2718 envelope byte prefixed to the RLP output,
+ * not an RLP item; RLP itself never emits it (list prefixes are `0xc0`–`0xff`).
  *
- * ── WHAT THIS MODULE DELIBERATELY DOES NOT PRODUCE ──────────────────
- * `SerializationOutput` in `protocol.ts` also declares `transactionHash`. That
- * field is intentionally NOT populated here: transaction-hash generation is a
- * separately authorised concern. `serializeNativeSponsoredTransaction` returns
- * the envelope bytes only, so no caller can mistake serialization for hashing
- * or for signature verification.
- *
- * ── TWO DISTINCT ENCODING DOMAINS ───────────────────────────────────
- * 1. The 14-field envelope — RLP. This module.
- * 2. `PaymentContext` — Solidity ABI calldata, selector `0x1e0cf379`.
- *    Never RLP, never part of the payload, and not implemented here.
- *
- * ── THE TYPE BYTE IS NOT RLP ────────────────────────────────────────
- * `0x53` is an EIP-2718 envelope byte prefixed to the RLP output. RLP itself
- * never emits it (list prefixes are `0xc0`–`0xff`). Consequently a full
- * envelope cannot be handed to an RLP decoder without stripping the type byte
- * first — the test suite does exactly that to decode independently.
- *
- * ── INTEGER REPRESENTATION ──────────────────────────────────────────
- * Per the field table, every numeric field — including `r` and `s` — is a
- * *minimal big-endian scalar*, never a fixed-width byte string. Integer zero
- * is therefore the empty string (`0x80`), not the byte `0x00`.
- *
- * `r` and `s` arrive as 32-byte `RawBytes` because that is how a signature is
- * shaped. They are converted to `bigint` and encoded as minimal scalars, which
- * is the representation the specification requires. For the official fixture
- * this is indistinguishable from raw 32-byte encoding, because neither scalar
- * has a leading zero byte — see the note in `scalarToBytes`.
+ * Integer representation: every numeric field — including `r` and `s` — is a
+ * minimal big-endian scalar, never a fixed-width byte string. Integer zero is
+ * the empty string (`0x80`), not the byte `0x00`. `r` and `s` arrive as 32-byte
+ * `RawBytes` and are converted through `bigint` to minimal scalars.
  */
 
 import type {
@@ -63,10 +42,6 @@ import { SerializationError, TX_TYPE } from '../protocol.js';
 import { validateNativeSponsoredTransaction, validateUnsigned } from '../validation.js';
 import { encodeBytes, encodeInteger, encodeList } from './rlp-primitives.js';
 
-/* ────────────────────────────────────────────────────────────────────
- * Constants
- * ──────────────────────────────────────────────────────────────────── */
-
 /**
  * The EIP-2718 type byte as a hex fragment, derived from `TX_TYPE` so the
  * value is never duplicated as a literal.
@@ -77,10 +52,6 @@ const TYPE_BYTE_HEX = TX_TYPE.toString(16).padStart(2, '0');
 const FIELD_COUNT = 14;
 
 const HEX_BODY = /^[0-9a-fA-F]*$/;
-
-/* ────────────────────────────────────────────────────────────────────
- * Internal helpers
- * ──────────────────────────────────────────────────────────────────── */
 
 /**
  * Reject a transaction whose static validation produced any `error` finding.
@@ -181,10 +152,6 @@ function unsignedFieldItems(
     /* 10 */ encodeBytes(transaction.payerData),
   ];
 }
-
-/* ────────────────────────────────────────────────────────────────────
- * Public API
- * ──────────────────────────────────────────────────────────────────── */
 
 /**
  * Encode fields 0..10 as a single RLP list.
