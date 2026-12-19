@@ -28,7 +28,6 @@
  * No private key or environment-variable value is printed; only variable names.
  */
 
-import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 import { PHAROS_ATLANTIC_CONFIG } from '../../network.js';
@@ -39,10 +38,7 @@ import {
   ReadOnlyRpcTransport,
   type EthCallRpc,
 } from '../read-only-rpc.js';
-import {
-  runUnifiedPreflight,
-  type UnifiedPreflightResult,
-} from './unified.js';
+import { runUnifiedPreflight } from './unified.js';
 import {
   renderPreflightText,
   runPreflight,
@@ -50,15 +46,11 @@ import {
   type PreflightRequest,
   type PreflightResult,
 } from './service.js';
-import type { PolicySet } from '../../types.js';
-import type { SponsorRole } from '../sponsor-roles.js';
 import { RpcSubmissionTransport } from '../pharos-0x53/transports/rpc-submission-transport.js';
 import {
   ChallengeWalletSignerError,
   signChallengeTransaction,
 } from '../challenge-wallets/signer.js';
-import type { PayerKind } from '../contract-payer.js';
-import type { NativeSponsoredTransactionUnsigned } from '../native-sponsored-transaction/index.js';
 import { parseRawReceipt } from '../receipt-parser.js';
 import { summarizeReceipt, type SenderBalanceObservation } from '../receipt-summary.js';
 import {
@@ -68,545 +60,50 @@ import {
   wasSuccessful,
 } from '../../lens.js';
 
-// Exit codes — one per decision class
-
-export const EXIT_APPROVED = 0;
-export const EXIT_DECLINED = 1;
-export const EXIT_INCONCLUSIVE = 2;
-export const EXIT_USAGE = 3;
-export const EXIT_SUBMISSION = 4;
-
-/** The exit code for a decision. Exported so a test can assert the mapping. */
-export function exitCodeFor(result: { readonly outcome: string }): number {
-  switch (result.outcome) {
-    case 'APPROVED':
-      return EXIT_APPROVED;
-    case 'REJECTED':
-    case 'DECLINED':
-      return EXIT_DECLINED;
-    case 'INCONCLUSIVE':
-      return EXIT_INCONCLUSIVE;
-    default:
-      return EXIT_INCONCLUSIVE;
-  }
-}
-
-// Argument parsing
-
-/** Read the value of `--name value` or `--name=value`. */
-function flagValue(argv: readonly string[], name: string): string | undefined {
-  const withEquals = argv.find((token) => token.startsWith(`${name}=`));
-  if (withEquals) return withEquals.slice(name.length + 1);
-
-  const index = argv.indexOf(name);
-  if (index === -1) return undefined;
-  const next = argv[index + 1];
-  if (next === undefined || next.startsWith('--')) return undefined;
-  return next;
-}
-
-function hasFlag(argv: readonly string[], name: string): boolean {
-  return argv.includes(name) || argv.some((token) => token.startsWith(`${name}=`));
-}
-
-/** A usage error: reported as exit 3, never as a decision. */
-export class PreflightCliUsageError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'PreflightCliUsageError';
-  }
-}
-
-const USAGE = `RAKSA — sponsored-transaction preflight (Pharos Atlantic, chain ${PHAROS_ATLANTIC_CONFIG.chainId})
-
-Usage:
-  node dist/application/preflight/cli.js <command> [options]
-
-Commands:
-  preflight   Verify a signed 0x53 envelope and decide APPROVED / REJECTED /
-              INCONCLUSIVE using live chain state. Read-only.
-  sign        Sign a transaction with a challenge wallet key and print the
-              canonical 0x53 bytes. Offline. Never broadcasts.
-  submit      Broadcast already-signed bytes. Requires --broadcast.
-  receipt     Read the receipt of an ALREADY-INCLUDED transaction. Read-only.
-
-preflight options:
-  --envelope <hex>            Signed 0x53 envelope (required)
-  --policy <path>             PolicySet JSON file (required: the verdict is the
-                              caller's policy applied to verified bytes)
-  --sponsor-role <role>       faucet | challenge | targeted (default challenge)
-  --sponsor <address>         Explicit sponsor address, checked against the role
-  --rpc-url <url>             Default: the configured Atlantic endpoint
-  --safety-margin-bps <n>     Optional gas safety margin (default 2000)
-  --json                      Emit machine-readable JSON
-
-sign options:
-  --role <A|B|C>              Which challenge wallet signs (required)
-  --to <address>              Callee
-  --data <hex>                Calldata
-  --gas-limit <n>             Gas limit
-  --max-fee-per-gas <n>       maxFeePerGas in wei
-  --nonce <n>                 Sender nonce (default 0)
-  --value <n>                 Call value in wei (default 0)
-  --priority-fee <n>          maxPriorityFeePerGas in wei (default 0)
-  --payer <address>           Sponsor contract address (default: the role's)
-  --payer-kind <contract|eoa> Default: contract
-  --json                      Emit machine-readable JSON
-
-submit options:
-  --payload <hex>             Signed 0x53 bytes (or --payload-file <path>)
-  --broadcast                 Required confirmation; without it nothing is sent
-  --rpc-url <url>             Default: the configured Atlantic endpoint
-  --json                      Emit machine-readable JSON
-
-receipt options:
-  --tx-hash <hash>            The transaction hash to look up (required)
-  --rpc-url <url>             Default: the configured Atlantic endpoint
-  --json                      Emit machine-readable JSON
-
-Global options:
-  --version                   Print the package version and exit
-  --help                      Print this text and exit
-
-Exit codes:
-  0 APPROVED/success, 1 REJECTED, 2 INCONCLUSIVE, 3 usage error,
-  4 submission refused or failed.
-
-The 'preflight' and 'sign' commands cannot sign-and-broadcast in one step, and
-'submit' cannot sign. Signing and broadcasting are separate, separately
-authorised actions.
-
-'receipt' reads an ALREADY-INCLUDED transaction. It cannot cause inclusion, and
-a null receipt means "pending or never sent", not "failed".`;
-
-/** The recognised subcommands. */
-export type CliCommand = 'preflight' | 'sign' | 'submit' | 'receipt';
-
-const COMMANDS: readonly CliCommand[] = ['preflight', 'sign', 'submit', 'receipt'];
-
-function parseCommand(argv: readonly string[]): CliCommand {
-  const first = argv[0];
-  if (first === undefined || first.startsWith('-')) {
-    throw new PreflightCliUsageError(`A command is required.\n\n${USAGE}`);
-  }
-  if (!(COMMANDS as readonly string[]).includes(first)) {
-    throw new PreflightCliUsageError(
-      `Unknown command "${first}". Expected one of: ${COMMANDS.join(', ')}.\n\n${USAGE}`,
-    );
-  }
-  return first as CliCommand;
-}
-
-/**
- * Rule fields that carry a numeric ceiling.
- *
- * These are the only fields the policy engine compares against a transaction
- * value, and therefore the only fields where an inexact number can change a
- * verdict.
- */
-export const POLICY_BOUND_FIELDS: ReadonlySet<string> = new Set([
-  'maxGasLimit',
-  'maxValue',
-  'maxSpendPerWallet',
-]);
-
-/**
- * `JSON.parse` reviver that recovers integer bounds exactly from the source text.
- *
- * `PolicySet` declares `maxGasLimit`, `maxValue` and `maxSpendPerWallet` as
- * `bigint`, but JSON has no `bigint`. A bare `JSON.parse` turns large bounds
- * into rounded doubles above `Number.MAX_SAFE_INTEGER` (2^53-1), which the
- * policy engine refuses to compare.
- *
- * Node passes the matched source text as the reviver's third argument. For a
- * bound field whose value is an unsafe integer, the exact `bigint` is
- * reconstructed from that text instead of the rounded double.
- *
- * It never touches fields outside {@link POLICY_BOUND_FIELDS}, never rewrites
- * already-safe integers, and never repairs malformed literals (`1.5`, `1e400`,
- * `-1`, `"300000"`, `null` are left as parsed for the engine's validator).
- * Only a plain integer literal is treated as an exact ceiling.
- */
-export function revivePolicyBounds(
-  key: string,
-  value: unknown,
-  context?: { readonly source?: string },
-): unknown {  if (typeof value !== 'number') return value;
-  if (!POLICY_BOUND_FIELDS.has(key)) return value;
-  /* Already lossless: the engine accepts it as-is. Nothing to recover. */
-  if (Number.isSafeInteger(value)) return value;
-
-  const source = context?.source;
-  if (typeof source !== 'string') return value; // No source text: leave it inexact.
-  /* Only a plain integer literal. Exponents, fractions and signs are left alone. */
-  if (!/^\d+$/.test(source)) return value;
-
-  let exact: bigint;
-  try {
-    exact = BigInt(source);
-  } catch {
-    return value;
-  }
-  return exact;
-}
-
-/**
- * Read a `PolicySet` from disk, or throw a usage error.
- *
- * Unreadable files, invalid JSON and valid JSON that is not a policy set are
- * distinguished as configuration errors (exit 3), never as a decision.
- */
-function readPolicy(path: string): PolicySet {
-  let raw: string;
-  try {
-    raw = readFileSync(path, 'utf8');
-  } catch {
-    throw new PreflightCliUsageError(`Could not read policy file: ${path}`);
-  }
-
-  let parsed: unknown;
-  try {
-    /*
-     * The cast is required because the ES2020 lib signature omits the third
-     * reviver argument. Node supplies it; its absence leaves the value alone.
-     */
-    parsed = JSON.parse(
-      raw,
-      revivePolicyBounds as unknown as (this: unknown, key: string, value: unknown) => unknown,
-    );
-  } catch {
-    throw new PreflightCliUsageError(`Policy file is not valid JSON: ${path}`);
-  }
-
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new PreflightCliUsageError(
-      `Policy file must contain a JSON object with a "rules" array: ${path}`,
-    );
-  }
-  const candidate = parsed as { readonly rules?: unknown };
-  if (!Array.isArray(candidate.rules)) {
-    throw new PreflightCliUsageError(
-      `Policy file has no "rules" array, so it is not a policy set: ${path}`,
-    );
-  }
-
-  return parsed as PolicySet;
-}
-
-function parseSponsorRole(argv: readonly string[]): SponsorRole {
-  const role = flagValue(argv, '--sponsor-role') ?? 'challenge';
-  if (role !== 'faucet' && role !== 'challenge' && role !== 'targeted') {
-    throw new PreflightCliUsageError(
-      `--sponsor-role must be one of faucet | challenge | targeted, got "${role}"`,
-    );
-  }
-  return role;
-}
-
-/** Parsed `preflight` invocation. */
-export interface PreflightInvocation {
-  readonly command: 'preflight';
-  readonly envelope: string;
-  readonly policy: PolicySet;
-  readonly sponsorRole: SponsorRole;
-  readonly sponsor?: `0x${string}`;
-  readonly rpcUrl: string;
-  readonly safetyMarginBps?: number;
-  readonly json: boolean;
-}
-
-/** Parsed `sign` invocation. */
-export interface SignInvocation {
-  readonly command: 'sign';
-  readonly role: 'A' | 'B' | 'C';
-  readonly transaction: NativeSponsoredTransactionUnsigned;
-  readonly payerKind: PayerKind;
-  readonly json: boolean;
-}
-
-/** Parsed `submit` invocation. */
-export interface SubmitInvocation {
-  readonly command: 'submit';
-  readonly payloadHex: string;
-  readonly broadcast: boolean;
-  readonly rpcUrl: string;
-  readonly json: boolean;
-}
-
-/** Parsed `receipt` invocation. */
-export interface ReceiptInvocation {
-  readonly command: 'receipt';
-  readonly transactionHash: string;
-  readonly rpcUrl: string;
-  readonly json: boolean;
-}
-
-export type CliInvocation =
-  | PreflightInvocation
-  | SignInvocation
-  | SubmitInvocation
-  | ReceiptInvocation;
-
-/**
- * Build an invocation from argv.
- *
- * @throws {PreflightCliUsageError} on misuse.
- */
-export function parseArgs(argv: readonly string[]): CliInvocation {
-  const command = parseCommand(argv);
-  const json = hasFlag(argv, '--json');
-
-  if (command === 'preflight') {
-    const envelope = flagValue(argv, '--envelope');
-    const policyPath = flagValue(argv, '--policy');
-
-    const missing = [
-      ['--envelope', envelope],
-      ['--policy', policyPath],
-    ]
-      .filter(([, value]) => value === undefined)
-      .map(([name]) => name);
-
-    if (missing.length > 0) {
-      throw new PreflightCliUsageError(
-        `Missing required option(s) for 'preflight': ${missing.join(', ')}\n\n${USAGE}`,
-      );
-    }
-
-    const sponsor = flagValue(argv, '--sponsor');
-    const margin = flagValue(argv, '--safety-margin-bps');
-
-    return {
-      command,
-      envelope: envelope!,
-      policy: readPolicy(policyPath!),
-      sponsorRole: parseSponsorRole(argv),
-      ...(sponsor === undefined ? {} : { sponsor: sponsor as `0x${string}` }),
-      rpcUrl: flagValue(argv, '--rpc-url') ?? PHAROS_ATLANTIC_CONFIG.rpcUrl,
-      ...(margin === undefined ? {} : { safetyMarginBps: Number(margin) }),
-      json,
-    };
-  }
-
-  if (command === 'sign') {
-    const role = flagValue(argv, '--role');
-    if (role !== 'A' && role !== 'B' && role !== 'C') {
-      throw new PreflightCliUsageError(`--role must be A, B or C, got "${role ?? '(none)'}"`);
-    }
-
-    const missing = [
-      ['--to', flagValue(argv, '--to')],
-      ['--data', flagValue(argv, '--data')],
-      ['--gas-limit', flagValue(argv, '--gas-limit')],
-      ['--max-fee-per-gas', flagValue(argv, '--max-fee-per-gas')],
-    ]
-      .filter(([, value]) => value === undefined)
-      .map(([name]) => name);
-
-    if (missing.length > 0) {
-      throw new PreflightCliUsageError(
-        `Missing required option(s) for 'sign': ${missing.join(', ')}\n\n${USAGE}`,
-      );
-    }
-
-    const payerKindArg = flagValue(argv, '--payer-kind') ?? 'contract';
-    if (payerKindArg !== 'contract' && payerKindArg !== 'eoa') {
-      throw new PreflightCliUsageError(
-        `--payer-kind must be contract or eoa, got "${payerKindArg}"`,
-      );
-    }
-
-    /*
-     * The payer defaults to the role's own sponsor contract, which is what the
-     * challenge uses. An explicit `--payer` overrides it.
-     */
-    const payer = flagValue(argv, '--payer') ?? PHAROS_ATLANTIC_CONFIG.sponsorAddresses.challenge;
-
-    return {
-      command,
-      role,
-      transaction: {
-        chainId: BigInt(PHAROS_ATLANTIC_CONFIG.chainId),
-        nonce: BigInt(flagValue(argv, '--nonce') ?? '0'),
-        maxPriorityFeePerGas: BigInt(flagValue(argv, '--priority-fee') ?? '0'),
-        maxFeePerGas: BigInt(flagValue(argv, '--max-fee-per-gas')!),
-        gasLimit: BigInt(flagValue(argv, '--gas-limit')!),
-        to: flagValue(argv, '--to') as `0x${string}`,
-        value: BigInt(flagValue(argv, '--value') ?? '0'),
-        data: flagValue(argv, '--data') as `0x${string}`,
-        accessList: [],
-        payer: payer as `0x${string}`,
-        payerData: '0x',
-      },
-      payerKind: payerKindArg,
-      json,
-    };
-  }
-
-  if (command === 'submit') {
-    const inline = flagValue(argv, '--payload');
-    const file = flagValue(argv, '--payload-file');
-
-    if (inline === undefined && file === undefined) {
-      throw new PreflightCliUsageError(
-        `'submit' requires --payload <hex> or --payload-file <path>\n\n${USAGE}`,
-      );
-    }
-
-    let payloadHex = inline;
-    if (payloadHex === undefined) {
-      try {
-        payloadHex = readFileSync(file!, 'utf8').trim();
-      } catch {
-        throw new PreflightCliUsageError(`Could not read payload file: ${file}`);
-      }
-    }
-
-    return {
-      command,
-      payloadHex: payloadHex!,
-      broadcast: hasFlag(argv, '--broadcast'),
-      rpcUrl: flagValue(argv, '--rpc-url') ?? PHAROS_ATLANTIC_CONFIG.rpcUrl,
-      json,
-    };
-  }
-
-  /* receipt */
-  const hash = flagValue(argv, '--tx-hash');
-  if (hash === undefined) {
-    throw new PreflightCliUsageError(`'receipt' requires --tx-hash <hash>\n\n${USAGE}`);
-  }
-  return {
-    command: 'receipt',
-    transactionHash: hash,
-    rpcUrl: flagValue(argv, '--rpc-url') ?? PHAROS_ATLANTIC_CONFIG.rpcUrl,
-    json,
-  };
-}
-
-// Rendering
-
-/** Render a unified result as JSON, with bigints made JSON-safe. */
-export function serializeUnifiedResult(result: UnifiedPreflightResult): string {
-  return JSON.stringify(
-    result,
-    (_key, value) => (typeof value === 'bigint' ? value.toString() : value),
-    2,
-  );
-}
-
-/** Render a unified result for a human. */
-export function renderUnifiedResult(result: UnifiedPreflightResult): string {
-  const lines: string[] = [];
-  lines.push(`Outcome   : ${result.outcome}`);
-  lines.push(`Reason    : ${result.reasonCode}`);
-  lines.push(`Detail    : ${result.reason}`);
-  lines.push('');
-  lines.push('Checks:');
-  for (const check of result.checks) {
-    const mandatory = check.mandatory ? '' : ' (advisory)';
-    lines.push(`  ${check.name.padEnd(20)} ${check.status}${mandatory}`);
-    if (check.detail) lines.push(`    ${check.detail}`);
-  }
-
-  if (result.evidence !== null) {
-    lines.push('');
-    lines.push('Evidence:');
-    lines.push(`  sender          : ${result.evidence.sender}`);
-    lines.push(`  payer           : ${result.evidence.payer}`);
-    lines.push(`  chainId         : ${result.evidence.chainId}`);
-    lines.push(`  transactionHash : ${result.evidence.transactionHash}`);
-    lines.push(`  block           : ${result.evidence.blockNumber ?? '(not pinned)'}`);
-    lines.push(`  snapshotAtomic  : ${result.evidence.snapshotAtomic}`);
-  }
-
-  lines.push('');
-  lines.push(
-    'Nothing was signed and nothing was broadcast. A preflight approval is not ' +
-      'inclusion and not execution.',
-  );
-  return lines.join('\n');
-}
-
-/*
- * Legacy probe mode — retained unchanged for compatibility.
- *
- * `--sender ...` describes an unsigned transaction with a caller-supplied
- * sender. It is a readiness probe through `runPreflight`: it never sees a
- * signature, estimates gas, or simulates the target, and its best outcome is
- * INCONCLUSIVE (`SPONSOR_READY_UNVERIFIED`). It can never emit APPROVED.
- */
-
-/** Build a {@link PreflightRequest} from legacy argv. */
-export function parsePreflightArgs(argv: readonly string[]): {
-  request: PreflightRequest;
-  rpcUrl: string;
-  json: boolean;
-  dryRun: boolean;
-} {
-  const dryRun = hasFlag(argv, '--dry-run');
-  const json = hasFlag(argv, '--json');
-
-  const sender = flagValue(argv, '--sender');
-  const to = flagValue(argv, '--to');
-  const data = flagValue(argv, '--data');
-
-  const missing = [
-    ['--sender', sender],
-    ['--to', to],
-    ['--data', data],
-    ['--gas-limit', flagValue(argv, '--gas-limit')],
-    ['--max-fee-per-gas', flagValue(argv, '--max-fee-per-gas')],
-  ]
-    .filter(([, value]) => value === undefined)
-    .map(([name]) => name);
-
-  if (missing.length > 0) {
-    throw new PreflightCliUsageError(`Missing required option(s): ${missing.join(', ')}\n\n${USAGE}`);
-  }
-
-  const roleArg = flagValue(argv, '--sponsor-role') ?? 'challenge';
-  if (roleArg !== 'faucet' && roleArg !== 'challenge' && roleArg !== 'targeted') {
-    throw new PreflightCliUsageError(
-      `--sponsor-role must be one of faucet | challenge | targeted, got "${roleArg}"`,
-    );
-  }
-
-  let policy: PolicySet | undefined;
-  const policyPath = flagValue(argv, '--policy');
-  if (policyPath !== undefined) {
-    policy = readPolicy(policyPath);
-  }
-
-  const sponsor = flagValue(argv, '--sponsor');
-
-  const request: PreflightRequest = {
-    chainId: PHAROS_ATLANTIC_CONFIG.chainId,
-    nonce: Number(flagValue(argv, '--nonce') ?? '0'),
-    gasLimit: BigInt(flagValue(argv, '--gas-limit')!),
-    maxFeePerGas: BigInt(flagValue(argv, '--max-fee-per-gas')!),
-    maxPriorityFeePerGas: BigInt(flagValue(argv, '--priority-fee') ?? '0'),
-    to: to as `0x${string}`,
-    value: BigInt(flagValue(argv, '--value') ?? '0'),
-    data: data as `0x${string}`,
-    sender: sender as `0x${string}`,
-    sponsorRole: roleArg as SponsorRole,
-    ...(sponsor === undefined ? {} : { sponsor: sponsor as `0x${string}` }),
-    ...(policy !== undefined ? { policy } : {}),
-  };
-
-  return {
-    request,
-    rpcUrl: flagValue(argv, '--rpc-url') ?? PHAROS_ATLANTIC_CONFIG.rpcUrl,
-    json,
-    dryRun,
-  };
-}
-
-/** True when argv selects the legacy probe style rather than a subcommand. */
-function isLegacyProbe(argv: readonly string[]): boolean {
-  return hasFlag(argv, '--sender') && !(COMMANDS as readonly string[]).includes(argv[0] ?? '');
-}
+import {
+  EXIT_APPROVED,
+  EXIT_DECLINED,
+  EXIT_INCONCLUSIVE,
+  EXIT_SUBMISSION,
+  EXIT_USAGE,
+  PreflightCliUsageError,
+  USAGE,
+  exitCodeFor,
+  hasFlag,
+} from './cli/usage.js';
+import {
+  isLegacyProbe,
+  parseArgs,
+  parsePreflightArgs,
+  type CliInvocation,
+  type PreflightInvocation,
+  type ReceiptInvocation,
+  type SignInvocation,
+  type SubmitInvocation,
+} from './cli/args.js';
+import { renderUnifiedResult, serializeUnifiedResult } from './cli/render.js';
+
+export {
+  EXIT_APPROVED,
+  EXIT_DECLINED,
+  EXIT_INCONCLUSIVE,
+  EXIT_SUBMISSION,
+  EXIT_USAGE,
+  PreflightCliUsageError,
+  exitCodeFor,
+} from './cli/usage.js';
+export { POLICY_BOUND_FIELDS, revivePolicyBounds } from './cli/policy.js';
+export {
+  parseArgs,
+  parsePreflightArgs,
+  type CliCommand,
+  type CliInvocation,
+  type PreflightInvocation,
+  type ReceiptInvocation,
+  type SignInvocation,
+  type SubmitInvocation,
+} from './cli/args.js';
+export { renderUnifiedResult, serializeUnifiedResult } from './cli/render.js';
 
 /** Run the legacy readiness probe. */
 async function runLegacyProbe(

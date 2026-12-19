@@ -42,7 +42,7 @@
  *   PharosNetwork/pharos-proposal@64682a4 -> proposals/sponsored_transaction.md
  */
 
-import type { PolicySet, PolicyValidationResult } from '../../types.js';
+import type { PolicyValidationResult } from '../../types.js';
 import type {
   Digest32,
   EthAddress,
@@ -56,14 +56,39 @@ import { bytesToHex, hexToBytes } from './rlp-decoder.js';
 import { encodeNativeSponsoredTransactionHex } from './transaction-encoder.js';
 import { computeTransactionHash } from './transaction-hash.js';
 import { MAX_ENVELOPE_BYTES } from './types.js';
+import { validateInput } from './submission/input.js';
+import type { SubmissionInput } from './submission/input.js';
+import {
+  SUBMISSION_PROTOCOL,
+  SUBMISSION_TRANSACTION_TYPE,
+} from './submission/contracts.js';
+import type {
+  SubmissionAttestation,
+  SubmissionChainMismatch,
+  SubmissionEnvelopeIndeterminate,
+  SubmissionEnvelopeInvalid,
+  SubmissionInvalidInput,
+  SubmissionNotSubmitted,
+  SubmissionTransport,
+  TransportOutcome,
+} from './submission/contracts.js';
+
+export type { SubmissionInput } from './submission/input.js';
+export { SUBMISSION_PROTOCOL, SUBMISSION_TRANSACTION_TYPE } from './submission/contracts.js';
+export type {
+  SubmissionAttestation,
+  SubmissionChainMismatch,
+  SubmissionEnvelopeIndeterminate,
+  SubmissionEnvelopeInvalid,
+  SubmissionInvalidInput,
+  SubmissionNotSubmitted,
+  SubmissionOutcome,
+  SubmissionTransport,
+  TransportOutcome,
+  TransportSubmission,
+} from './submission/contracts.js';
 
 /* Constants. */
-
-/** Stable protocol identifier bound into every attestation. */
-export const SUBMISSION_PROTOCOL = 'pharos-native-sponsored/0x53' as const;
-
-/** The only native transaction type this boundary accepts. */
-export const SUBMISSION_TRANSACTION_TYPE = 0x53 as const;
 
 /**
  * Pharos Atlantic chain id, exported for tests and callers.
@@ -72,97 +97,6 @@ export const SUBMISSION_TRANSACTION_TYPE = 0x53 as const;
  * chain binding and still succeed.
  */
 export const ATLANTIC_CHAIN_ID = 688689n;
-
-/* Input contract: three members, no trusted values. */
-
-/**
- * The complete input to the boundary.
- *
- * `policy` is the caller's policy CONFIGURATION. It is not a verdict: the
- * verdict is produced by the real engine during the call and is never read from
- * here. Supplying a policy that denies is legal and yields `POLICY_DENIED`.
- */
-export interface SubmissionInput {
-  /** `0x`-prefixed hex 0x53 envelope. Casing-insensitive; non-canonical bytes are rejected. */
-  readonly envelope: string;
-  /** The policy set to evaluate the verified transaction against. */
-  readonly policy: PolicySet;
-  /** The chain this submission is bound to. Compared against the decoded envelope. */
-  readonly chainId: bigint;
-}
-
-/** Members a caller may supply. Anything else is rejected. */
-const ALLOWED_INPUT_KEYS: readonly string[] = Object.freeze(['envelope', 'policy', 'chainId']);
-
-/**
- * Members that must never appear on an input, even though they would otherwise
- * be "unknown keys". Listed separately purely so the rejection reason is
- * diagnostic rather than generic — a caller that tries to pass `verifiedSender`
- * should be told exactly what it did wrong.
- */
-const FORBIDDEN_INPUT_KEYS: readonly string[] = Object.freeze([
-  'sender',
-  'verifiedSender',
-  'transactionHash',
-  'hash',
-  'digest',
-  'policyVerdict',
-  'policyResult',
-  'policyValidation',
-  'verdict',
-  'approved',
-  'attestation',
-  'transaction',
-  'payload',
-  'payloadHex',
-  'serialized',
-  'transport',
-  'hooks',
-  'evaluate',
-  'adapt',
-]);
-
-/* Result taxonomy. `outcome` is the decision class; `code` (where present) is
- * the precise machine-readable reason, so an infrastructure condition is never
- * confused with a policy decline. */
-
-export type SubmissionOutcome =
-  /** The input object was not shaped as this API requires (incl. forged keys). */
-  | 'INVALID_INPUT'
-  /** Verification rejected the envelope: malformed, non-canonical, or bad signature. */
-  | 'ENVELOPE_INVALID'
-  /** The envelope is a valid transaction of a type this build does not implement. */
-  | 'ENVELOPE_INDETERMINATE'
-  /** The envelope decoded to a different chain than the one requested. */
-  | 'CHAIN_MISMATCH'
-  /** Verification passed but the transaction could not be projected for policy. */
-  | 'ADAPTER_REJECTED'
-  /** The policy engine conclusively refused. THIS is Challenge 01 decline evidence. */
-  | 'POLICY_DENIED'
-  /** A mandatory rule could not be decided. NOT a decline — an absence of answer. */
-  | 'POLICY_INDETERMINATE'
-  /** The policy engine threw, or the composition failed before producing a verdict. */
-  | 'POLICY_EVALUATION_ERROR'
-  /** No transport was supplied: submission is not enabled in this build. */
-  | 'SUBMISSION_DISABLED'
-  /** Internal binding check failed after approval. Nothing was submitted. */
-  | 'ATTESTATION_FAILURE'
-  /** The injected local transport accepted the attested payload. NOT on-chain success. */
-  | 'LOCAL_TRANSPORT_SUCCESS'
-  /** The injected local transport refused or threw. NOT a policy decline. */
-  | 'LOCAL_TRANSPORT_FAILURE';
-
-/**
- * Common shape of every outcome that did NOT reach the transport.
- *
- * `submitted: false` and `transportInvocationCount: 0` are literal types, so a
- * consumer cannot widen them and a producer cannot claim otherwise.
- */
-export interface SubmissionNotSubmitted {
-  readonly submitted: false;
-  readonly transportInvocationCount: 0;
-  readonly reason: string;
-}
 
 /* Evidence carried on the result. */
 
@@ -230,31 +164,6 @@ export interface SubmissionEvidence {
   readonly policyVerdict: 'CARRIED' | 'UNAVAILABLE';
 }
 
-export interface SubmissionInvalidInput extends SubmissionNotSubmitted {
-  readonly outcome: 'INVALID_INPUT';
-}
-
-export interface SubmissionEnvelopeInvalid extends SubmissionNotSubmitted {
-  readonly outcome: 'ENVELOPE_INVALID';
-  /** Stage the verification pipeline failed in. */
-  readonly stage: string;
-  /** Precise adapter error code (`INVALID_HEX`, `TRAILING_BYTES`, `RECOVERY_FAILED`, …). */
-  readonly code: string;
-}
-
-export interface SubmissionEnvelopeIndeterminate extends SubmissionNotSubmitted {
-  readonly outcome: 'ENVELOPE_INDETERMINATE';
-  readonly stage: string;
-  /** Always `UNSUPPORTED_TRANSACTION_TYPE` today; typed as string for forward compat. */
-  readonly code: string;
-}
-
-export interface SubmissionChainMismatch extends SubmissionNotSubmitted {
-  readonly outcome: 'CHAIN_MISMATCH';
-  readonly expectedChainId: bigint;
-  readonly actualChainId: bigint;
-}
-
 export interface SubmissionAdapterRejected extends SubmissionNotSubmitted {
   readonly outcome: 'ADAPTER_REJECTED';
   readonly code: string;
@@ -308,36 +217,6 @@ export interface SubmissionAttestationFailure extends SubmissionNotSubmitted {
   readonly evidence: SubmissionEvidence;
 }
 
-/**
- * The attestation, and only the attestation, reaches the transport.
- *
- * Every field is bound at construction and frozen. `payloadBytes` is an accessor
- * returning a FRESH copy: a caller (or the transport) cannot retain a reference
- * and mutate the attested bytes afterwards.
- */
-export interface SubmissionAttestation {
-  /** Protocol identifier, always `pharos-native-sponsored/0x53`. */
-  readonly protocol: typeof SUBMISSION_PROTOCOL;
-  /** Chain the submission is bound to, decoded from the envelope. */
-  readonly chainId: bigint;
-  /** Native transaction type, always 0x53. */
-  readonly transactionType: typeof SUBMISSION_TRANSACTION_TYPE;
-  /** keccak256 of the complete canonical typed envelope. */
-  readonly transactionHash: Digest32;
-  /** Sender recovered from THIS envelope. Never caller-supplied. */
-  readonly sender: EthAddress;
-  /** The policy engine's verdict, frozen. */
-  readonly policy: PolicyValidationResult;
-  /** keccak256 of the canonical payload bytes. Equals `transactionHash` by construction. */
-  readonly envelopeDigest: Digest32;
-  /** Length in bytes of the canonical payload. */
-  readonly payloadByteLength: number;
-  /** Canonical lowercase `0x` hex — the exact wire payload. */
-  readonly payloadHex: string;
-  /** A FRESH copy of the canonical payload bytes on every access. */
-  readonly payloadBytes: Uint8Array;
-}
-
 export interface SubmissionTransportSuccess {
   readonly outcome: 'LOCAL_TRANSPORT_SUCCESS';
   readonly submitted: true;
@@ -382,33 +261,6 @@ export type SubmissionResult =
   | SubmissionAttestationFailure
   | SubmissionTransportSuccess
   | SubmissionTransportFailure;
-
-/* Transport interface: injected, narrow, never shipped by this module. */
-
-/**
- * What the transport receives.
- *
- * No raw caller string and no mutable `Uint8Array`: `payloadHex` is an immutable
- * primitive derived from the attestation's canonical bytes.
- */
-export interface TransportSubmission {
-  readonly attestation: SubmissionAttestation;
-  readonly payloadHex: string;
-}
-
-/** What the transport reports back. `accepted` means "the local transport took it". */
-export interface TransportOutcome {
-  readonly accepted: boolean;
-  readonly detail?: string;
-}
-
-/**
- * The transport seam. Callers inject one; this module ships none, and
- * supplying none yields `SUBMISSION_DISABLED`.
- */
-export interface SubmissionTransport {
-  submit(submission: TransportSubmission): TransportOutcome | Promise<TransportOutcome>;
-}
 
 /* Attestation construction: module-private capability. */
 
@@ -592,97 +444,6 @@ export function verifyAttestationBinding(
     return true;
   } catch {
     return false;
-  }
-}
-
-/* Input validation: total, and strict about extra members. */
-
-interface InputOk {
-  readonly ok: true;
-  readonly value: SubmissionInput;
-}
-interface InputBad {
-  readonly ok: false;
-  readonly reason: string;
-}
-type InputCheck = InputOk | InputBad;
-
-/**
- * Validate the input object before any cryptographic work.
- *
- * Total: never throws, whatever it is handed. Rejecting here means a malformed
- * request costs no decoding, no recovery and no policy evaluation.
- */
-function validateInput(candidate: unknown): InputCheck {
-  try {
-    if (typeof candidate !== 'object' || candidate === null) {
-      return { ok: false, reason: 'input must be an object' };
-    }
-    if (Array.isArray(candidate)) {
-      return { ok: false, reason: 'input must not be an array' };
-    }
-
-    const record = candidate as Record<string, unknown>;
-
-    /* Forged "trusted" values are named explicitly, for diagnostics. */
-    for (const forbidden of FORBIDDEN_INPUT_KEYS) {
-      if (Object.prototype.hasOwnProperty.call(record, forbidden)) {
-        return {
-          ok: false,
-          reason:
-            `input must not supply '${forbidden}': trusted values are derived from the ` +
-            'envelope and the production policy engine, never accepted from the caller',
-        };
-      }
-    }
-
-    /* Any other unexpected member is rejected rather than ignored. */
-    for (const key of Object.keys(record)) {
-      if (!ALLOWED_INPUT_KEYS.includes(key)) {
-        return {
-          ok: false,
-          reason: `input has unsupported member '${key}'; accepted members are ${ALLOWED_INPUT_KEYS.join(', ')}`,
-        };
-      }
-    }
-
-    const { envelope, policy, chainId } = record;
-
-    if (typeof envelope !== 'string') {
-      return { ok: false, reason: 'input.envelope must be a 0x-prefixed hex string' };
-    }
-    if (!envelope.startsWith('0x')) {
-      return { ok: false, reason: 'input.envelope must start with 0x' };
-    }
-    if (envelope.length % 2 !== 0) {
-      return { ok: false, reason: 'input.envelope must contain whole bytes (even hex digits)' };
-    }
-    if (envelope.length > MAX_ENVELOPE_BYTES * 2 + 2) {
-      return { ok: false, reason: `input.envelope exceeds ${MAX_ENVELOPE_BYTES} bytes` };
-    }
-
-    if (typeof policy !== 'object' || policy === null || Array.isArray(policy)) {
-      return { ok: false, reason: 'input.policy must be a policy set object' };
-    }
-    const policyRecord = policy as Record<string, unknown>;
-    if (!Array.isArray(policyRecord['rules'])) {
-      return { ok: false, reason: 'input.policy.rules must be an array' };
-    }
-    if (policyRecord['evaluationMode'] !== 'ALL' && policyRecord['evaluationMode'] !== 'ANY') {
-      return { ok: false, reason: "input.policy.evaluationMode must be 'ALL' or 'ANY'" };
-    }
-
-    if (typeof chainId !== 'bigint') {
-      return { ok: false, reason: 'input.chainId must be a bigint' };
-    }
-    if (chainId <= 0n) {
-      return { ok: false, reason: 'input.chainId must be positive' };
-    }
-
-    return { ok: true, value: { envelope, policy: policy as PolicySet, chainId } };
-  } catch {
-    /* A throwing getter or Proxy trap rejects; it never escapes. */
-    return { ok: false, reason: 'input could not be read (hostile getter or proxy trap)' };
   }
 }
 

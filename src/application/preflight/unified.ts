@@ -30,633 +30,73 @@
  * `willPay` call.
  */
 
-import type { PolicySet } from '../../types.js';
-import { evaluatePolicyForEnvelopePinned, type PolicyEvaluationResult } from '../pharos-0x53/policy-evaluation.js';
-import { recoverPayer } from '../native-sponsored-transaction/recovery.js';
-import { SignatureRecoveryError } from '../native-sponsored-transaction/recovery.js';
-import type { NativeSponsoredTransaction } from '../native-sponsored-transaction/protocol.js';
+import type { Address } from 'viem';
+
 import {
   inspectGasPriceCap,
-  isQuotaReadSuccess,
   previewWillPay,
   readChallengeSponsorSnapshot,
   type BlockContext,
   type ChallengeSponsorSnapshot,
-  type EthCallRpc,
   type QuotaRead,
 } from '../challenge-sponsor-reader.js';
-import { pinBlock, isReadOnlyRpcError } from '../read-only-rpc.js';
-import { resolveChallengeSponsor, assertSponsorRole, type SponsorRole } from '../sponsor-roles.js';
+import { pinBlock } from '../read-only-rpc.js';
 import { isSponsorEvidence } from '../sponsor-intelligence.js';
 
-import { assessGas, type GasAssessment } from './capabilities/gas.js';
-import { simulateTargetCall, type SimulationAssessment } from './capabilities/simulation.js';
-import { observeSenderActivation, type ActivationObservation } from './capabilities/activation.js';
+import { assessGas } from './capabilities/gas.js';
+import { simulateTargetCall } from './capabilities/simulation.js';
+import { observeSenderActivation } from './capabilities/activation.js';
 import {
   assessWatermark,
   interpretQuotaRead,
   type SponsorObservation,
-  type WatermarkAssessment,
 } from './capabilities/sponsor-state.js';
+import { runPreSnapshotChecks } from './unified/pre-snapshot.js';
+import {
+  buildEvidence,
+  everyMandatoryCheckPassed,
+  finalize,
+} from './unified/result.js';
+import type {
+  CheckResult,
+  UnifiedPreflightInput,
+  UnifiedPreflightResult,
+} from './unified/types.js';
 
-/* Vocabulary */
+export { UNIFIED_REASON_OUTCOME } from './unified/types.js';
+export type {
+  CheckName,
+  CheckResult,
+  CheckStatus,
+  UnifiedEvidence,
+  UnifiedGuarantees,
+  UnifiedOutcome,
+  UnifiedPreflightInput,
+  UnifiedPreflightResult,
+  UnifiedReasonCode,
+} from './unified/types.js';
 
-/** The three authoritative preflight outcomes. There are no others. */
-export type UnifiedOutcome = 'APPROVED' | 'REJECTED' | 'INCONCLUSIVE';
+/* Re-exported so a consumer can type a fake transport without a deep import. */
+export type { EthCallRpc } from '../challenge-sponsor-reader.js';
+export { isReadOnlyRpcError } from '../read-only-rpc.js';
+export { isQuotaReadSuccess } from '../challenge-sponsor-reader.js';
 
-/**
- * One check's status.
- *
- * `DELEGATED` is not a pass: the check cannot be performed locally and an
- * authoritative on-chain substitute covers it. Approval still requires that
- * substitute to PASS.
- *
- * There is deliberately no `SKIPPED`: a check that never ran is absent from
- * `checks`, so an entry always represents a decision the pipeline reached.
- */
-export type CheckStatus = 'PASS' | 'FAIL' | 'UNAVAILABLE' | 'DELEGATED';
-
-/** Every check the pipeline performs, in execution order. */
-export type CheckName =
-  | 'ENVELOPE_DECODE'
-  | 'SENDER_SIGNATURE'
-  | 'PAYER_AUTHORIZATION'
-  | 'POLICY'
-  | 'CHAIN_IDENTITY'
-  | 'SPONSOR_ROLE'
-  | 'SNAPSHOT'
-  | 'SPONSOR_STATE'
-  | 'SENDER_ACTIVATION'
-  | 'GAS'
-  | 'TARGET_SIMULATION'
-  | 'SPONSOR_PREVIEW';
-
-/** One check's result. */
-export interface CheckResult {
-  readonly name: CheckName;
-  readonly status: CheckStatus;
-  /** Whether a non-PASS status on this check blocks APPROVED. */
-  readonly mandatory: boolean;
-  /** Human-readable explanation, safe to log. Never contains secret material. */
-  readonly detail: string;
-  /** Machine-readable reason code, when the check produced one. */
-  readonly code: string | null;
-  /**
-   * For `status === 'DELEGATED'`: the check that authoritatively answers this
-   * one instead. `everyMandatoryCheckPassed` requires that named substitute to
-   * be present and PASS, so delegation is never a free pass.
-   */
-  readonly delegatedTo?: CheckName;
-}
-
-/* Evidence */
-
-/**
- * Immutable evidence, bound to the exact transaction that was evaluated.
- *
- * Every RPC observation below carries the `blockTag` it was taken at, and every
- * one of them shares the SAME tag, because the pipeline pins exactly one block
- * before the first read. `snapshotAtomic` states whether that held.
- */
-export interface UnifiedEvidence {
-  /** keccak256 over the canonical 0x53 envelope. The binding anchor. */
-  readonly transactionHash: string;
-  /** The `sender_digest` the sender signature was verified against. */
-  readonly senderDigest: string;
-  /** Sender recovered from the signature. Never caller-supplied. */
-  readonly sender: string;
-  /** Payer field as decoded from the envelope. */
-  readonly payer: string;
-  /** Address the payer signature recovered to, or `null` on the delegated path. */
-  readonly payerRecovered: string | null;
-  /** Chain id DECODED from the envelope (not the requested one). */
-  readonly chainId: string;
-  /** The canonical envelope bytes that were verified. */
-  readonly serializedEnvelope: string;
-  /** The pinned block every observation belongs to. `null` before pinning. */
-  readonly blockTag: string | null;
-  readonly blockNumber: string | null;
-  readonly blockHash: string | null;
-  /** True only when every RPC observation used the same pinned block. */
-  readonly snapshotAtomic: boolean;
-  /** Gas assessment, or `null` when it was never attempted. */
-  readonly gas: GasAssessment | null;
-  /** Target simulation, or `null` when it was never attempted. */
-  readonly simulation: SimulationAssessment | null;
-  /** Sender activation observation. Always present once the pipeline runs. */
-  readonly activation: ActivationObservation | null;
-  /** Sponsor-wide watermark assessment. */
-  readonly watermark: WatermarkAssessment | null;
-  /** Whether the sender signature was cryptographically verified. Always true here. */
-  readonly senderVerified: true;
-}
-
-/* Input */
-
-/**
- * The complete input to the authoritative pipeline.
- *
- * Note what is absent: there is no `sender`, no `payer`, no `verified`, and no
- * `approved`. Identity can only come from the bytes.
- */
-export interface UnifiedPreflightInput {
-  /** Raw `0x`-prefixed 0x53 signed envelope. */
-  readonly envelope: string;
-  /** Policy set to evaluate the verified transaction against. */
-  readonly policy: PolicySet;
-  /** The chain the caller believes it is talking to. Compared to the envelope. */
-  readonly chainId: bigint;
-  /** Read-only transport. This module ships none. */
-  readonly rpc: EthCallRpc;
-  /** Which sponsor role this preflight is about. Explicit, never defaulted. */
-  readonly sponsorRole: SponsorRole;
-  /** Optional explicit sponsor address; must match `sponsorRole`. */
-  readonly sponsor?: `0x${string}`;
-  /**
-   * Optional gas safety margin, in basis points. Default 2,000 bps (20%), per
-   * the official starter-kit sizing rule (`ceil(eth_estimateGas * 1.20)`) and
-   * the Pharos Gas Model example.
-   *
-   * Supplying a value overrides the default (including `0`, which disables the
-   * margin) and the applied value is echoed into the evidence. The margin is a
-   * sizing rule only: estimation success never produces APPROVED on its own.
-   */
-  readonly safetyMarginBps?: number;
-}
-
-/** The pipeline's complete result. */
-export interface UnifiedPreflightResult {
-  readonly outcome: UnifiedOutcome;
-  /** Stable machine-readable code. Closed set. */
-  readonly reasonCode: UnifiedReasonCode;
-  /** One-sentence explanation of the decision. */
-  readonly reason: string;
-  /**
-   * Every check reached, in execution order. A check is absent when the
-   * pipeline stopped before reaching it; `checks` ends at the check that
-   * decided the outcome.
-   */
-  readonly checks: readonly CheckResult[];
-  /** Evidence, present only when a verified transaction existed. */
-  readonly evidence: UnifiedEvidence | null;
-  /** Interpreted sponsor observations, for the dashboard. */
-  readonly sponsorObservations: readonly SponsorObservation<unknown>[];
-  /**
-   * Guarantees that hold for EVERY result, stated explicitly so a consumer never
-   * has to infer them.
-   */
-  readonly guarantees: UnifiedGuarantees;
-}
-
-/** What this pipeline promises, and what it does not. */
-export interface UnifiedGuarantees {
-  /** A signature was verified. Always true for a produced result. */
-  readonly senderSignatureVerified: true;
-  /** Evidence is bound to the exact bytes evaluated. Always true. */
-  readonly evidenceBoundToTransaction: true;
-  /** This is a preflight: nothing was signed. */
-  readonly signed: false;
-  /** Nothing was broadcast. */
-  readonly broadcast: false;
-  /** `willPay` was never called, so no quota was reserved. */
-  readonly willPayInvoked: false;
-  /** A preflight approval is NOT inclusion and NOT execution. */
-  readonly guaranteesInclusion: false;
-  /** State may change between this preflight and any submission. */
-  readonly stateMayChangeAfterPreflight: true;
-}
-
-/** The closed set of reason codes. */
-export type UnifiedReasonCode =
-  | 'ALL_CHECKS_PASSED'
-  | 'ENVELOPE_INVALID'
-  | 'ENVELOPE_INDETERMINATE'
-  | 'PAYER_AUTHORIZATION_FAILED'
-  | 'PAYER_AUTHORIZATION_INDETERMINATE'
-  | 'POLICY_REJECTED'
-  | 'POLICY_INDETERMINATE'
-  | 'POLICY_EVALUATION_ERROR'
-  | 'CHAIN_MISMATCH'
-  | 'SNAPSHOT_UNAVAILABLE'
-  | 'CONTRACT_CREATION_UNSUPPORTED'
-  | 'SPONSOR_ROLE_INVALID'
-  | 'SPONSOR_ROLE_UNSUPPORTED'
-  | 'SPONSOR_STATE_UNAVAILABLE'
-  | 'SPONSOR_DECLINED'
-  | 'SPONSOR_GAS_PRICE_CAP_EXCEEDED'
-  | 'SPONSOR_PREVIEW_UNAVAILABLE'
-  | 'GAS_INSUFFICIENT'
-  | 'GAS_UNVERIFIABLE'
-  | 'SIMULATION_REVERTED'
-  | 'SIMULATION_UNVERIFIABLE';
-
-/** Which outcome each reason code implies. */
-export const UNIFIED_REASON_OUTCOME: Readonly<Record<UnifiedReasonCode, UnifiedOutcome>> =
-  Object.freeze({
-    ALL_CHECKS_PASSED: 'APPROVED',
-    ENVELOPE_INVALID: 'REJECTED',
-    ENVELOPE_INDETERMINATE: 'INCONCLUSIVE',
-    /*
-     * A DEFINITE payer failure: the signature recovered to a different address
-     * than the envelope named. The payer did not authorize these bytes.
-     */
-    PAYER_AUTHORIZATION_FAILED: 'REJECTED',
-    /*
-     * The payer check could not be performed at all (malformed signature,
-     * library throw). An inability to check is never a rejection.
-     */
-    PAYER_AUTHORIZATION_INDETERMINATE: 'INCONCLUSIVE',
-    POLICY_REJECTED: 'REJECTED',
-    POLICY_INDETERMINATE: 'INCONCLUSIVE',
-    POLICY_EVALUATION_ERROR: 'INCONCLUSIVE',
-    CHAIN_MISMATCH: 'REJECTED',
-    /* No consistent block could be pinned, so nothing was observed. */
-    SNAPSHOT_UNAVAILABLE: 'INCONCLUSIVE',
-    /* Deployment has no callee to estimate or simulate; not approximated. */
-    CONTRACT_CREATION_UNSUPPORTED: 'INCONCLUSIVE',
-    /* The supplied sponsor address is not the ChallengeSponsor's: a real refusal. */
-    SPONSOR_ROLE_INVALID: 'REJECTED',
-    /* The role is real but this pipeline has no read path for it. */
-    SPONSOR_ROLE_UNSUPPORTED: 'INCONCLUSIVE',
-    SPONSOR_STATE_UNAVAILABLE: 'INCONCLUSIVE',
-    SPONSOR_DECLINED: 'REJECTED',
-    /*
-     * A DEFINITE pre-inclusion refusal: the transaction's maxFeePerGas exceeds
-     * the sponsor vault's on-chain cap, so the node would discard it before the
-     * sponsor ever saw it. Not a policy decline, but unambiguously not sponsorable.
-     */
-    SPONSOR_GAS_PRICE_CAP_EXCEEDED: 'REJECTED',
-    SPONSOR_PREVIEW_UNAVAILABLE: 'INCONCLUSIVE',
-    GAS_INSUFFICIENT: 'REJECTED',
-    GAS_UNVERIFIABLE: 'INCONCLUSIVE',
-    SIMULATION_REVERTED: 'REJECTED',
-    SIMULATION_UNVERIFIABLE: 'INCONCLUSIVE',
-  });
-
-/* The pipeline */
-
-/**
- * Run the complete authoritative preflight.
- *
- * Never throws. Every failure is a typed `CheckResult` plus a reason code, so a
- * caller cannot accidentally receive an exception instead of a decision, and a
- * throw can never be mistaken for a pass.
- */
 export async function runUnifiedPreflight(
   input: UnifiedPreflightInput,
 ): Promise<UnifiedPreflightResult> {
   const checks: CheckResult[] = [];
   const observations: SponsorObservation<unknown>[] = [];
 
-  // Stage 1–4: decode, canonicalize, recover, verify payer, evaluate policy.
-  // One call reuses the pinned composition; nothing below re-verifies.
-  let composed: PolicyEvaluationResult;
-  try {
-    composed = await evaluatePolicyForEnvelopePinned(input.envelope, input.policy);
-  } catch (error) {
-    // The pinned entry is contractually non-throwing; this is defence in depth.
-    checks.push({
-      name: 'ENVELOPE_DECODE',
-      status: 'UNAVAILABLE',
-      mandatory: true,
-      detail: `The verification pipeline threw unexpectedly: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-      code: 'VERIFICATION_THREW',
-    });
-    return finalize('INCONCLUSIVE', 'ENVELOPE_INDETERMINATE', checks, null, observations);
-  }
-
-  if (composed.outcome === 'VERIFICATION_FAILED') {
-    /*
-     * INVALID is a definite negative answer about these bytes. INDETERMINATE
-     * means the adapter does not implement that transaction type — an inability
-     * to answer, not a rejection.
-     *
-     * The failing stage decides which check is reported: a recovery failure
-     * concerns SENDER_SIGNATURE, not decoding. Both map to ENVELOPE_INVALID /
-     * REJECTED because a signature that does not recover makes the signed
-     * envelope invalid.
-     */
-    const rejected = composed.status === 'INVALID';
-    const failedCheck: CheckName =
-      composed.stage === 'RECOVERY' ? 'SENDER_SIGNATURE' : 'ENVELOPE_DECODE';
-
-    // If failure occurred at or after recovery, decoding succeeded; record
-    // that PASS so the check list reflects what actually ran.
-    if (failedCheck !== 'ENVELOPE_DECODE') {
-      checks.push({
-        name: 'ENVELOPE_DECODE',
-        status: 'PASS',
-        mandatory: true,
-        detail:
-          'The envelope decoded and passed static validation; the failure reported below ' +
-          `occurred later, at the ${composed.stage} stage.`,
-        code: null,
-      });
-    }
-
-    checks.push({
-      name: failedCheck,
-      status: rejected ? 'FAIL' : 'UNAVAILABLE',
-      mandatory: true,
-      detail: `${composed.stage}: ${composed.reason}`,
-      code: composed.code,
-    });
-    return finalize(
-      rejected ? 'REJECTED' : 'INCONCLUSIVE',
-      rejected ? 'ENVELOPE_INVALID' : 'ENVELOPE_INDETERMINATE',
-      checks,
-      null,
-      observations,
-    );
-  }
-
-  /* From here on, verification succeeded and `composed.verification` exists. */
-  const verification = composed.verification;
-  const transaction: NativeSponsoredTransaction = verification.transaction;
-
-  checks.push({
-    name: 'ENVELOPE_DECODE',
-    status: 'PASS',
-    mandatory: true,
-    detail:
-      'Decoded, statically validated, canonically re-encoded and re-hashed to the same digest. ' +
-      `Transaction hash ${verification.transactionHash}.`,
-    code: null,
-  });
-
-  checks.push({
-    name: 'SENDER_SIGNATURE',
-    status: 'PASS',
-    mandatory: true,
-    detail:
-      `Sender signature recovered to ${verification.sender} over sender_digest ` +
-      `${verification.senderDigest}. The sender is derived from the signature, not supplied.`,
-    code: null,
-  });
-
-  /*
-   * Payer authorization paths:
-   *
-   *   EOA payer       payerData is a 65-byte signature over payer_digest,
-   *                   verified locally with recoverPayer and compared to the
-   *                   envelope's payer field.
-   *
-   *   Contract payer  payerData is opaque contract data, so no local
-   *                   verification is possible. Calling willPay to ask is
-   *                   forbidden (it reserves quota); authorization is delegated
-   *                   to the sponsor's own checkPayment preview, which must
-   *                   pass for approval.
-   *
-   * A 65-byte blob that fails recovery is EOA-shaped but unusable. It could be
-   * a corrupted EOA signature or contract data; without the payer's account
-   * code RAKSA cannot distinguish them, so it is reported INCONCLUSIVE rather
-   * than delegated (which could launder a broken signature into an approval).
-   */
-  let payerRecovered: string | null = null;
-  let payerDelegated = false;
-  const payerDataByteLength = (transaction.payerData.length - 2) / 2;
-
-  try {
-    const recovered = await recoverPayer(transaction, verification.sender as `0x${string}`);
-    payerRecovered = recovered;
-
-    if (recovered.toLowerCase() !== transaction.payer.toLowerCase()) {
-      checks.push({
-        name: 'PAYER_AUTHORIZATION',
-        status: 'FAIL',
-        mandatory: true,
-        detail:
-          `payerData recovers to ${recovered}, but the envelope names ${transaction.payer}. ` +
-          'The payer did not authorize this transaction.',
-        code: 'PAYER_MISMATCH',
-      });
-      return finalize('REJECTED', 'PAYER_AUTHORIZATION_FAILED', checks, null, observations);
-    }
-
-    checks.push({
-      name: 'PAYER_AUTHORIZATION',
-      status: 'PASS',
-      mandatory: true,
-      detail:
-        `EOA payer authorization verified: payerData recovers to ${recovered}, matching the ` +
-        'envelope payer field over payer_digest.',
-      code: null,
-    });
-  } catch (error) {
-    const code = error instanceof SignatureRecoveryError ? error.code : 'RECOVERY_FAILED';
-
-    if (code === 'PAYER_DATA_INVALID' && payerDataByteLength !== 65) {
-      /*
-       * Not EOA-shaped, so this is the contract-payer path: not a failure and
-       * not a pass, but a check delegated to the sponsor's checkPayment preview
-       * (which must pass).
-       */
-      payerDelegated = true;
-      checks.push({
-        name: 'PAYER_AUTHORIZATION',
-        status: 'DELEGATED',
-        mandatory: true,
-        /* Name the substitute at the point of delegation so approval can verify
-         * it actually passed; delegation without a passing substitute is never
-         * an approval. */
-        delegatedTo: 'SPONSOR_PREVIEW',
-        detail:
-          `payerData is ${payerDataByteLength} bytes, not a 65-byte EOA signature, so the payer ` +
-          'is a contract account. Contract-payer authorization cannot be verified locally and ' +
-          "is delegated to the sponsor's own checkPayment preview, which must pass for approval.",
-        code: 'CONTRACT_PAYER_DELEGATED',
-      });
-    } else {
-      /*
-       * A genuine recovery/transport failure, or a 65-byte EOA-shaped blob
-       * that does not verify: cannot establish authorization, never delegated
-       * and never rejected.
-       */
-      const why =
-        code === 'PAYER_DATA_INVALID'
-          ? `payerData is 65 bytes (EOA-shaped) but is not a valid signature: ${
-              error instanceof Error ? error.message : String(error)
-            }. RAKSA cannot distinguish a corrupted EOA signature from a 65-byte contract ` +
-            "blob without the payer's account code, so this is not delegated and not rejected."
-          : `Payer authorization could not be established (${code}): ${
-              error instanceof Error ? error.message : String(error)
-            }`;
-
-      checks.push({
-        name: 'PAYER_AUTHORIZATION',
-        status: 'UNAVAILABLE',
-        mandatory: true,
-        detail: why,
-        code,
-      });
-      return finalize(
-        'INCONCLUSIVE',
-        'PAYER_AUTHORIZATION_INDETERMINATE',
-        checks,
-        null,
-        observations,
-      );
-    }
-  }
-
-  // Stage 4: policy, from the engine's own verdict
-  if (composed.outcome === 'ADAPTER_REJECTED') {
-    checks.push({
-      name: 'POLICY',
-      status: 'UNAVAILABLE',
-      mandatory: true,
-      detail: `Verification succeeded but the transaction could not be projected for policy: ${composed.reason}`,
-      code: composed.code,
-    });
-    return finalize('INCONCLUSIVE', 'POLICY_INDETERMINATE', checks, null, observations);
-  }
-
-  if (composed.outcome === 'EVALUATION_ERROR') {
-    checks.push({
-      name: 'POLICY',
-      status: 'UNAVAILABLE',
-      mandatory: true,
-      detail: `The policy engine threw: ${composed.reason}`,
-      code: composed.code,
-    });
-    return finalize('INCONCLUSIVE', 'POLICY_EVALUATION_ERROR', checks, null, observations);
-  }
-
-  const verdict = composed.policy;
-
-  if (verdict.conclusive !== true) {
-    checks.push({
-      name: 'POLICY',
-      status: 'UNAVAILABLE',
-      mandatory: true,
-      detail:
-        `The policy engine could not conclusively evaluate ${verdict.indeterminate.length} rule(s): ` +
-        `${verdict.indeterminate.map((r) => r.ruleId ?? r.ruleType ?? 'unnamed').join(', ')}. ` +
-        'An indeterminate mandatory rule is not an approval.',
-      code: 'POLICY_INDETERMINATE',
-    });
-    return finalize('INCONCLUSIVE', 'POLICY_INDETERMINATE', checks, null, observations);
-  }
-
-  if (verdict.passed !== true) {
-    checks.push({
-      name: 'POLICY',
-      status: 'FAIL',
-      mandatory: true,
-      detail:
-        `The policy engine rejected this transaction: ` +
-        `${verdict.blockingViolations.map((v) => v.message).join('; ') || 'no explanation supplied'}`,
-      code: 'POLICY_REJECTED',
-    });
-    return finalize('REJECTED', 'POLICY_REJECTED', checks, null, observations);
-  }
-
-  checks.push({
-    name: 'POLICY',
-    status: 'PASS',
-    mandatory: true,
-    detail:
-      `The policy engine passed all ${verdict.ruleResults.length} rule(s) against the VERIFIED ` +
-      `transaction and the recovered sender ${verification.sender}.`,
-    code: null,
-  });
-
-  // Stage 5: chain identity, from the decoded envelope
-  if (transaction.chainId !== input.chainId) {
-    checks.push({
-      name: 'CHAIN_IDENTITY',
-      status: 'FAIL',
-      mandatory: true,
-      detail:
-        `The envelope is bound to chain ${transaction.chainId.toString()}, but the request ` +
-        `expected ${input.chainId.toString()}.`,
-      code: 'CHAIN_MISMATCH',
-    });
-    return finalize('REJECTED', 'CHAIN_MISMATCH', checks, null, observations);
-  }
-
-  checks.push({
-    name: 'CHAIN_IDENTITY',
-    status: 'PASS',
-    mandatory: true,
-    detail:
-      `The envelope is bound to chain ${transaction.chainId.toString()}, which matches the ` +
-      'requested chain. Identity is taken from the DECODED envelope, never from configuration.',
-    code: null,
-  });
-
-  // Sponsor role resolution (anti-substitution)
-  let sponsorAddress: `0x${string}`;
-  try {
-    /*
-     * An explicit sponsor address must match the ChallengeSponsor's byte for
-     * byte. `assertSponsorRole` is the anti-substitution gate, preventing
-     * TargetedSponsor's address from being passed off as the quota payer.
-     */
-    sponsorAddress =
-      input.sponsor === undefined
-        ? resolveChallengeSponsor().address
-        : assertSponsorRole('challenge', input.sponsor).address;
-  } catch (error) {
-    checks.push({
-      name: 'SPONSOR_ROLE',
-      status: 'FAIL',
-      mandatory: true,
-      detail: `Sponsor role/address mismatch: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-      code: 'SPONSOR_ROLE_INVALID',
-    });
-    return finalize('REJECTED', 'SPONSOR_ROLE_INVALID', checks, null, observations);
-  }
-
-  if (input.sponsorRole !== 'challenge') {
-    /*
-     * RAKSA implements a ChallengeSponsor read path only. FaucetSponsor and
-     * TargetedSponsor are reported as unsupported rather than approximated.
-     */
-    checks.push({
-      name: 'SPONSOR_ROLE',
-      status: 'UNAVAILABLE',
-      mandatory: true,
-      detail:
-        `No read path is implemented for sponsor role "${input.sponsorRole}". Only ` +
-        '"challenge" is supported; the others are not approximated.',
-      code: 'SPONSOR_ROLE_UNSUPPORTED',
-    });
-    return finalize('INCONCLUSIVE', 'SPONSOR_ROLE_UNSUPPORTED', checks, null, observations);
-  }
-
-  checks.push({
-    name: 'SPONSOR_ROLE',
-    status: 'PASS',
-    mandatory: true,
-    detail:
-      `Sponsor role "challenge" resolved to ${sponsorAddress}, verified against the canonical ` +
-      'role table. No substitution occurred.',
-    code: null,
-  });
-
-  // Contract creation: refused explicitly, before any read
-  if (transaction.to === null) {
-    /*
-     * A deployment has no callee. Gas estimation and simulation both need a
-     * `to`, and substituting one would evaluate a different call than signed.
-     */
-    checks.push({
-      name: 'TARGET_SIMULATION',
-      status: 'UNAVAILABLE',
-      mandatory: true,
-      detail:
-        'This transaction deploys a contract (to = null). Gas estimation and target ' +
-        'simulation both require a callee, and substituting one would evaluate a different ' +
-        'call than the one signed. Deployment is therefore not preflighted by this pipeline.',
-      code: 'CONTRACT_CREATION_UNSUPPORTED',
-    });
-    return finalize('INCONCLUSIVE', 'CONTRACT_CREATION_UNSUPPORTED', checks, null, observations);
-  }
+  const pre = await runPreSnapshotChecks(input, checks, observations);
+  if (!pre.ready) return pre.result;
+  const {
+    verification,
+    transaction,
+    to,
+    payerRecovered,
+    payerDelegated,
+    sponsorAddress,
+  } = pre;
 
   // Pin one block; every RPC observation below shares this tag.
   let block: BlockContext;
@@ -907,7 +347,7 @@ export async function runUnifiedPreflight(
     from: verification.sender,
     // transaction.to is non-null here (contract creation returned above); use
     // the decoded callee so the estimate covers the exact signed call.
-    to: transaction.to,
+    to,
     data: transaction.data,
     value: transaction.value,
     requestedGasLimit: transaction.gasLimit,
@@ -981,7 +421,7 @@ export async function runUnifiedPreflight(
     transactionHash: verification.transactionHash,
     expectedTransactionHash: verification.transactionHash,
     sender: verification.sender,
-    to: transaction.to,
+    to,
     value: transaction.value,
     data: transaction.data,
     blockTag: block.tag,
@@ -1059,7 +499,7 @@ export async function runUnifiedPreflight(
     // Decoded callee verbatim: `transaction.to` is non-null here (contract
     // creation returned above), and the preview must describe the exact call
     // the sender signed.
-    to: transaction.to,
+    to,
     value: transaction.value,
     data: transaction.data,
     payerData: transaction.payerData,
@@ -1160,122 +600,3 @@ export async function runUnifiedPreflight(
       'submission.',
   );
 }
-
-/* Helpers */
-
-/**
- * The single approval predicate.
- *
- * A mandatory check contributes to approval at PASS, or at DELEGATED only when
- * its named substitute is present and PASS. A DELEGATED check with no
- * substitute, an absent substitute, or a non-PASS substitute blocks approval
- * like any other non-PASS status.
- */
-function everyMandatoryCheckPassed(checks: readonly CheckResult[]): boolean {
-  return checks.every((check) => {
-    if (!check.mandatory) return true;
-    if (check.status === 'PASS') return true;
-    if (check.status !== 'DELEGATED') return false;
-
-    /* Delegated: require a named substitute that is present and passed. */
-    if (check.delegatedTo === undefined) return false;
-    const substitute = checks.find((candidate) => candidate.name === check.delegatedTo);
-    return substitute !== undefined && substitute.status === 'PASS';
-  });
-}
-
-/** Build immutable evidence from the verified transaction and every observation. */
-function buildEvidence(params: {
-  readonly verification: {
-    readonly sender: string;
-    readonly transactionHash: string;
-    readonly senderDigest: string;
-    readonly serialized: string;
-    readonly transaction: NativeSponsoredTransaction;
-  };
-  readonly block: BlockContext;
-  readonly payerRecovered: string | null;
-  readonly gas: GasAssessment | null;
-  readonly simulation: SimulationAssessment | null;
-  readonly activation: ActivationObservation;
-  readonly watermark: WatermarkAssessment;
-  readonly snapshotAtomic: boolean;
-}): UnifiedEvidence {
-  const { verification, block } = params;
-
-  return Object.freeze({
-    transactionHash: verification.transactionHash,
-    senderDigest: verification.senderDigest,
-    sender: verification.sender,
-    payer: verification.transaction.payer,
-    payerRecovered: params.payerRecovered,
-    chainId: verification.transaction.chainId.toString(),
-    serializedEnvelope: verification.serialized,
-    blockTag: block.tag,
-    blockNumber: block.number.toString(),
-    blockHash: block.hash,
-    snapshotAtomic: params.snapshotAtomic,
-    gas: params.gas,
-    simulation: params.simulation,
-    activation: params.activation,
-    watermark: params.watermark,
-    senderVerified: true,
-  });
-}
-
-/** Assemble the final result. The only place an outcome is ever emitted. */
-function finalize(
-  outcome: UnifiedOutcome,
-  reasonCode: UnifiedReasonCode,
-  checks: readonly CheckResult[],
-  evidence: UnifiedEvidence | null,
-  observations: readonly SponsorObservation<unknown>[],
-  reasonOverride?: string,
-): UnifiedPreflightResult {
-  // Reason code and outcome must agree; a disagreement makes a decision
-  // untrustworthy, so enforce the invariant rather than assume it.
-  const expected = UNIFIED_REASON_OUTCOME[reasonCode];
-  if (expected !== outcome) {
-    throw new Error(
-      `unified preflight invariant violated: reason code ${reasonCode} implies ${expected}, ` +
-        `but outcome ${outcome} was emitted`,
-    );
-  }
-
-  const failed = checks.filter((check) => check.mandatory && check.status === 'FAIL');
-
-  const reason =
-    reasonOverride ??
-    (outcome === 'REJECTED'
-      ? `Rejected: ${failed.map((check) => `${check.name} — ${check.detail}`).join(' | ')}`
-      : outcome === 'INCONCLUSIVE'
-        ? `Inconclusive: ${
-            checks
-              .filter((check) => check.mandatory && check.status !== 'PASS')
-              .map((check) => `${check.name} — ${check.detail}`)
-              .join(' | ') || 'a mandatory check produced no answer'
-          }`
-        : 'All mandatory checks passed.');
-
-  return Object.freeze({
-    outcome,
-    reasonCode,
-    reason,
-    checks: Object.freeze([...checks]),
-    evidence,
-    sponsorObservations: Object.freeze([...observations]),
-    guarantees: Object.freeze({
-      senderSignatureVerified: true as const,
-      evidenceBoundToTransaction: true as const,
-      signed: false as const,
-      broadcast: false as const,
-      willPayInvoked: false as const,
-      guaranteesInclusion: false as const,
-      stateMayChangeAfterPreflight: true as const,
-    }),
-  });
-}
-
-/* Re-exported so a consumer can type a fake transport without a deep import. */
-export type { EthCallRpc } from '../challenge-sponsor-reader.js';
-export { isReadOnlyRpcError, isQuotaReadSuccess };

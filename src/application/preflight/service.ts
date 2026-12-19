@@ -28,10 +28,10 @@
  * INCONCLUSIVE because a preview without a block is not attributable.
  */
 
-import type { Address, Hex } from 'viem';
+import type { Address } from 'viem';
 
 import { runPreflightValidation } from '../../guard.js';
-import type { PolicySet, SponsoredTransaction } from '../../types.js';
+import type { SponsoredTransaction } from '../../types.js';
 import { PHAROS_ATLANTIC_CONFIG } from '../../network.js';
 
 import {
@@ -44,7 +44,6 @@ import {
   formatPros,
   type BlockContext,
   type EthCallRpc,
-  type PreviewFailureKind,
   type QuotaRead,
   type VaultStatus,
 } from '../challenge-sponsor-reader.js';
@@ -54,498 +53,51 @@ import {
   type SponsorRole,
 } from '../sponsor-roles.js';
 import {
-  WILLPAY_SELECTOR,
   isSponsorEvidence,
   type SponsorProbeOutcome,
 } from '../sponsor-intelligence.js';
 import { ReadOnlyRpcError, isReadOnlyRpcError, parseQuantity } from '../read-only-rpc.js';
 
-/* Outcome vocabulary */
+import { normalizeInput } from './service/normalize.js';
+import { recordingRpc } from './service/record.js';
+import {
+  reasonCodeForPreviewFailure,
+  reasonCodeForQuotaFailure,
+  reasonCodeForTransportError,
+} from './service/reason-codes.js';
+import { buildSnapshot } from './service/snapshot.js';
+import type {
+  PreflightContext,
+  PreflightDiagnostic,
+  PreflightGuarantees,
+  PreflightOutcome,
+  PreflightReadRecord,
+  PreflightReasonCode,
+  PreflightRequest,
+  PreflightResult,
+  PreflightSponsorSummary,
+  PreflightStage,
+  PreflightTransactionSummary,
+  SnapshotMetadata,
+} from './service/types.js';
 
-/** The three top-level preflight outcomes. There are no others. */
-export type PreflightOutcome = 'APPROVED' | 'DECLINED' | 'INCONCLUSIVE';
-
-/**
- * Structured reason codes.
- *
- * Closed set: every code maps to exactly one outcome. `SPONSOR_APPROVED` is
- * retained in the vocabulary but no path in this pipeline emits it; the
- * strongest positive result is `SPONSOR_READY_UNVERIFIED` (INCONCLUSIVE).
- * `SPONSOR_GAS_PRICE_CAP_EXCEEDED` is a node pre-inclusion rejection, not a
- * sponsor policy decline.
- */
-export type PreflightReasonCode =
-  | 'SPONSOR_APPROVED'
-  | 'SPONSOR_READY_UNVERIFIED'
-  | 'INPUT_INVALID'
-  | 'GUARD_REJECTED'
-  | 'POLICY_REJECTED'
-  | 'POLICY_INDETERMINATE'
-  | 'SENDER_UNVERIFIABLE'
-  | 'SPONSOR_ROLE_INVALID'
-  | 'SPONSOR_DECLINED'
-  | 'SPONSOR_GAS_PRICE_CAP_EXCEEDED'
-  | 'RPC_UNAVAILABLE'
-  | 'RATE_LIMITED'
-  | 'TIMEOUT'
-  | 'METHOD_UNAVAILABLE'
-  | 'DECODE_ERROR'
-  | 'MISSING_BLOCK_METADATA'
-  | 'INCONCLUSIVE';
-
-/** Which outcome each reason code implies. Used by tests and by the CLI. */
-export const REASON_CODE_OUTCOME: Readonly<Record<PreflightReasonCode, PreflightOutcome>> =
-  Object.freeze({
-    SPONSOR_APPROVED: 'APPROVED',
-    /*
-     * Strongest outcome this pipeline may emit: the sponsor answered Approved
-     * and local checks passed, but sender identity and the target call are
-     * unverified, so this is not an approval.
-     */
-    SPONSOR_READY_UNVERIFIED: 'INCONCLUSIVE',
-    INPUT_INVALID: 'DECLINED',
-    GUARD_REJECTED: 'DECLINED',
-    POLICY_REJECTED: 'DECLINED',
-    POLICY_INDETERMINATE: 'INCONCLUSIVE',
-    SENDER_UNVERIFIABLE: 'INCONCLUSIVE',
-    SPONSOR_ROLE_INVALID: 'DECLINED',
-    SPONSOR_DECLINED: 'DECLINED',
-    SPONSOR_GAS_PRICE_CAP_EXCEEDED: 'DECLINED',
-    RPC_UNAVAILABLE: 'INCONCLUSIVE',
-    RATE_LIMITED: 'INCONCLUSIVE',
-    TIMEOUT: 'INCONCLUSIVE',
-    METHOD_UNAVAILABLE: 'INCONCLUSIVE',
-    DECODE_ERROR: 'INCONCLUSIVE',
-    MISSING_BLOCK_METADATA: 'INCONCLUSIVE',
-    INCONCLUSIVE: 'INCONCLUSIVE',
-  });
-
-/** The ordered stages a preflight passes through. */
-export type PreflightStageName =
-  | 'INPUT'
-  | 'PROTOCOL'
-  | 'POLICY'
-  | 'GUARD'
-  | 'SPONSOR_ROLE'
-  | 'SPONSOR_STATE'
-  | 'SPONSOR_PREVIEW';
-
-/** One stage's verdict, kept so a caller can see WHERE a decision came from. */
-export interface PreflightStage {
-  readonly stage: PreflightStageName;
-  readonly status: 'PASS' | 'FAIL' | 'SKIPPED';
-  readonly detail: string;
-}
-
-/* Input */
-
-/**
- * A developer's transaction request, as preflight sees it.
- *
- * Everything here is PUBLIC data. There is deliberately no field for a private
- * key, a signature, or a signed payload: preflight cannot sign, and the sender
- * is an address the caller already knows.
- */
-export interface PreflightRequest {
-  /** Chain the transaction targets. Must match the configured network. */
-  readonly chainId: number;
-  /** Account nonce. Required for the PaymentContext tuple. */
-  readonly nonce: number | bigint;
-  /** Gas limit for the sponsored call. */
-  readonly gasLimit: bigint;
-  /** `maxFeePerGas` (wei). ChallengeSponsor reserves `gasLimit * maxFeePerGas`. */
-  readonly maxFeePerGas: bigint;
-  /**
-   * Field 5 of the PaymentContext — officially `effectivePriorityFeePerGas`.
-   *
-   * For an EOA sender this is the signed `maxPriorityFeePerGas` passed straight
-   * through. Named with the official name at the boundary so no caller believes
-   * they are choosing an independent tip.
-   */
-  readonly maxPriorityFeePerGas?: bigint;
-  /** Callee. ChallengeSponsor only sponsors its configured `allowedTarget`. */
-  readonly to: Address;
-  /** Call value (wei). ChallengeSponsor declines non-zero values. */
-  readonly value?: bigint;
-  /** Calldata. ChallengeSponsor only sponsors its configured `allowedSelector`. */
-  readonly data: Hex;
-  /** Transaction sender — a public address. Never a key. */
-  readonly sender: Address;
-  /**
-   * Payer. Defaults to the resolved sponsor address, which is correct for a
-   * contract payer: ChallengeSponsor pays by executing `willPay`.
-   */
-  readonly payer?: Address;
-
-  // Sponsor selection: explicit, never defaulted
-
-  /**
-   * The sponsor ROLE this preflight is about.
-   *
-   * Required and explicit. There is no default, because a default is how
-   * ChallengeSponsor silently becomes TargetedSponsor. Passing `'targeted'` is
-   * accepted only if the caller also passes that sponsor's address; no
-   * TargetedSponsor read path exists, so the result is INCONCLUSIVE.
-   */
-  readonly sponsorRole: SponsorRole;
-  /**
-   * Optional explicit sponsor address. When supplied it MUST match
-   * `sponsorRole`, or the preflight is DECLINED as `SPONSOR_ROLE_INVALID`.
-   */
-  readonly sponsor?: Address;
-
-  // Local policy
-
-  /** Optional PolicySet evaluated by the existing Policy Engine. */
-  readonly policy?: PolicySet;
-
-  // Read controls
-
-  /**
-   * Use one pinned block for the state read AND the preview. Default `true`.
-   *
-   * Set `false` to pin the state read and preview independently; the result
-   * reports `consistency: 'MULTIPLE_BLOCKS'` when the blocks differ.
-   */
-  readonly sharedSnapshot?: boolean;
-  /** A block the caller already pinned, reused instead of pinning a new one. */
-  readonly block?: BlockContext;
-}
-
-/* Snapshot metadata */
-
-/** One read issued during the preflight, with the block it was pinned to. */
-export interface PreflightReadRecord {
-  readonly stage: PreflightStageName;
-  /** A stable label for the read, e.g. `checkPayment` or `vaultStatus`. */
-  readonly method: string;
-  readonly blockTag: string | null;
-  readonly blockNumber: bigint | null;
-  readonly status: 'OK' | 'FAILED' | 'SKIPPED';
-}
-
-/** Everything the preflight can honestly say about block/chain consistency. */
-export interface SnapshotMetadata {
-  /**
-   * True only when every read that produced a decision shared one verified
-   * block. Never inferred: computed from the recorded per-read block numbers.
-   */
-  readonly atomic: boolean;
-  readonly consistency: 'SINGLE_BLOCK' | 'MULTIPLE_BLOCKS' | 'NOT_GUARANTEED';
-  /** Chain ID, when it could be established. */
-  readonly chainId: bigint | null;
-  /** Where the chain ID came from — a node answer or local configuration. */
-  readonly chainIdSource: 'node' | 'config' | 'unavailable';
-  /** The block every read was pinned to, when pinning succeeded. */
-  readonly blockNumber: bigint | null;
-  readonly blockHash: string | null;
-  readonly blockTimestamp: bigint | null;
-  /** Every distinct block number observed across reads, ascending. */
-  readonly distinctBlocks: readonly bigint[];
-  readonly reads: readonly PreflightReadRecord[];
-  /** True when block metadata was requested but came back incomplete. */
-  readonly missingBlockMetadata: boolean;
-  /** Human-readable qualifications. Never claims more than was observed. */
-  readonly notes: readonly string[];
-}
-
-/* Result */
-
-/** Public, secret-free echo of the transaction the decision is about. */
-export interface PreflightTransactionSummary {
-  readonly chainId: number;
-  readonly nonce: number;
-  readonly sender: Address;
-  readonly payer: Address;
-  readonly to: Address;
-  readonly valueWei: bigint;
-  readonly gasLimit: bigint;
-  readonly maxFeePerGasWei: bigint;
-  readonly effectivePriorityFeePerGasWei: bigint;
-  readonly dataLength: number;
-  readonly selector: Hex | null;
-}
-
-/** Sponsor identification and the quota facts that were actually read. */
-export interface PreflightSponsorSummary {
-  readonly role: SponsorRole;
-  readonly address: Address;
-  /** Which role the address really belongs to, or `null` if it matches none. */
-  readonly identifiedRole: SponsorRole | null;
-  /** True only when the address was verified against the requested role. */
-  readonly roleVerified: boolean;
-  /** `granted(sender)`, or `null` when it could not be read. */
-  readonly senderGranted: boolean | null;
-  /** `remainingBudgetWei(sender)` verbatim, or `null` when unread. */
-  readonly senderRemainingBudgetWei: bigint | null;
-  /** Display form of the above, or `null`. */
-  readonly senderRemainingBudgetPros: string | null;
-  /** `vaultStatus.maxGasPriceWei`, or `null` when unread. */
-  readonly maxGasPriceWei: bigint | null;
-  /** Reserve the contract reported for this call, or `null`. */
-  readonly previewReserveWei: bigint | null;
-  /** Budget the sender had BEFORE the reserve, per the contract, or `null`. */
-  readonly previewAvailableWei: bigint | null;
-  /** `availableWei - reserveWei` on approval; `availableWei` on a decline. */
-  readonly previewRemainingAfterReserveWei: bigint | null;
-  readonly paused: boolean | null;
-}
-
-/** A raw, secret-free diagnostic. Safe to log. */
-export interface PreflightDiagnostic {
-  readonly stage: PreflightStageName;
-  readonly code: string;
-  readonly message: string;
-  /** JSON-RPC code from the node, when it supplied one. */
-  readonly rpcCode?: number | null;
-  /** Raw revert/error data from the node, when present. */
-  readonly rpcData?: string | null;
-}
-
-/** What the result must NOT be read as. Always present, always false. */
-export interface PreflightGuarantees {
-  /** A preview is a simulation; it never guarantees later sponsorship. */
-  readonly previewGuaranteesSponsorship: false;
-  /** No transaction was signed. */
-  readonly signed: false;
-  /** No transaction was broadcast. */
-  readonly broadcast: false;
-  /** `willPay` was not called, so no quota was reserved. */
-  readonly willPayInvoked: false;
-  /** Sponsor state may change between this preflight and any submission. */
-  readonly stateMayChangeAfterPreflight: true;
-}
-
-/** The normalized preflight result consumed by the SDK and the CLI. */
-export interface PreflightResult {
-  readonly outcome: PreflightOutcome;
-  readonly reasonCode: PreflightReasonCode;
-  /** One-sentence, human-readable explanation of the outcome. */
-  readonly reason: string;
-  /** Every stage, in evaluation order, including skipped ones. */
-  readonly stages: readonly PreflightStage[];
-  readonly snapshot: SnapshotMetadata;
-  readonly sponsor: PreflightSponsorSummary;
-  readonly transaction: PreflightTransactionSummary;
-  readonly diagnostics: readonly PreflightDiagnostic[];
-  readonly guarantees: PreflightGuarantees;
-  /**
-   * Whether the decision was reached by a definitive local rejection that
-   * short-circuited the RPC reads. Documented behaviour, surfaced so a caller
-   * can tell "we never asked the chain" from "the chain said no".
-   */
-  readonly shortCircuitedBeforeRpc: boolean;
-}
-
-/* Input normalization */
-
-interface NormalizedInput {
-  readonly chainId: number;
-  readonly nonce: number;
-  readonly gasLimit: bigint;
-  readonly maxFeePerGas: bigint;
-  readonly effectivePriorityFeePerGas: bigint;
-  readonly to: Address;
-  readonly value: bigint;
-  readonly data: Hex;
-  readonly sender: Address;
-  readonly payer: Address;
-  readonly selector: Hex | null;
-}
-
-const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
-const HEX_RE = /^0x[0-9a-fA-F]*$/;
-
-/**
- * Validate the parts of a request that no existing engine checks.
- *
- * This runs BEFORE the Policy Engine and the Guard. A failure here is a
- * definitive DECLINED (`INPUT_INVALID`): the request is malformed, so there is
- * nothing for the chain to answer. That is a developer error, not an
- * infrastructure condition, so it must not be INCONCLUSIVE.
- */
-function normalizeInput(
-  request: PreflightRequest,
-): { ok: true; value: NormalizedInput } | { ok: false; errors: string[] } {
-  const errors: string[] = [];
-
-  if (!Number.isInteger(request.chainId) || request.chainId <= 0) {
-    errors.push('chainId must be a positive integer');
-  }
-
-  const nonce = typeof request.nonce === 'bigint' ? Number(request.nonce) : request.nonce;
-  if (!Number.isInteger(nonce) || nonce < 0) {
-    errors.push('nonce must be a non-negative integer');
-  }
-
-  if (typeof request.gasLimit !== 'bigint' || request.gasLimit <= 0n) {
-    errors.push('gasLimit must be a positive bigint');
-  }
-
-  if (typeof request.maxFeePerGas !== 'bigint' || request.maxFeePerGas <= 0n) {
-    errors.push('maxFeePerGas must be a positive bigint');
-  }
-
-  const priorityFee = request.maxPriorityFeePerGas ?? 0n;
-  if (typeof priorityFee !== 'bigint' || priorityFee < 0n) {
-    errors.push('maxPriorityFeePerGas must be a non-negative bigint');
-  }
-
-  if (typeof request.to !== 'string' || !ADDRESS_RE.test(request.to)) {
-    errors.push('to must be a 0x-prefixed 20-byte address');
-  }
-
-  if (request.value !== undefined && (typeof request.value !== 'bigint' || request.value < 0n)) {
-    errors.push('value must be a non-negative bigint when supplied');
-  }
-
-  if (typeof request.data !== 'string' || !HEX_RE.test(request.data) || request.data.length % 2 !== 0) {
-    errors.push('data must be an even-length 0x-prefixed hex string');
-  }
-
-  if (typeof request.sender !== 'string' || !ADDRESS_RE.test(request.sender)) {
-    errors.push('sender must be a 0x-prefixed 20-byte address (a public address, never a key)');
-  }
-
-  if (request.payer !== undefined && (typeof request.payer !== 'string' || !ADDRESS_RE.test(request.payer))) {
-    errors.push('payer must be a 0x-prefixed 20-byte address when supplied');
-  }
-
-  if (request.sponsor !== undefined && (typeof request.sponsor !== 'string' || !ADDRESS_RE.test(request.sponsor))) {
-    errors.push('sponsor must be a 0x-prefixed 20-byte address when supplied');
-  }
-
-  if (request.sponsorRole !== 'faucet' && request.sponsorRole !== 'challenge' && request.sponsorRole !== 'targeted') {
-    errors.push("sponsorRole must be one of 'faucet' | 'challenge' | 'targeted'");
-  }
-
-  if (errors.length > 0) return { ok: false, errors };
-
-  const data = request.data;
-  const selector = data.length >= 10 ? (data.slice(0, 10) as Hex) : null;
-
-  return {
-    ok: true,
-    value: {
-      chainId: request.chainId,
-      nonce,
-      gasLimit: request.gasLimit,
-      maxFeePerGas: request.maxFeePerGas,
-      effectivePriorityFeePerGas: priorityFee,
-      to: request.to,
-      value: request.value ?? 0n,
-      data,
-      sender: request.sender,
-      payer: request.payer ?? request.sender,
-      selector,
-    },
-  };
-}
-
-/* Read recording */
-
-/**
- * Wrap an {@link EthCallRpc} so every read is recorded with its block tag.
- *
- * This is what makes `snapshot.reads` an OBSERVATION rather than a claim. It
- * also refuses, structurally, to record a `willPay` call: the preflight must
- * never issue one, and if a future change did, the assertion would fire.
- */
-function recordingRpc(rpc: EthCallRpc, reads: PreflightReadRecord[], stage: PreflightStageName): EthCallRpc {
-  return {
-    async ethCall(call, blockTag) {
-      const label = `${call.to.toLowerCase()}:${call.data.slice(0, 10)}`;
-      if (call.data.startsWith(WILLPAY_SELECTOR)) {
-        throw new Error(
-          'R8 preflight invariant violated: willPay must never be called (it reserves quota).',
-        );
-      }
-      try {
-        const result = await rpc.ethCall(call, blockTag);
-        reads.push({
-          stage,
-          method: label,
-          blockTag,
-          blockNumber: parseQuantitySafe(blockTag),
-          status: 'OK',
-        });
-        return result;
-      } catch (error) {
-        reads.push({
-          stage,
-          method: label,
-          blockTag,
-          blockNumber: parseQuantitySafe(blockTag),
-          status: 'FAILED',
-        });
-        throw error;
-      }
-    },
-    getCode: (address) => rpc.getCode(address),
-    getBlockByNumber: (tag) => rpc.getBlockByNumber(tag),
-    getBlockNumber: () => rpc.getBlockNumber(),
-    ...(rpc.getChainId ? { getChainId: () => rpc.getChainId!() } : {}),
-  };
-}
-
-/** Parse a block tag to a number, tolerating `latest`/`pending` (→ null). */
-function parseQuantitySafe(tag: string): bigint | null {
-  try {
-    return parseQuantity(tag, 'blockTag');
-  } catch {
-    return null;
-  }
-}
-
-/* Failure → reason code */
-
-/** Map a preview failure kind onto a reason code. Never yields a decline. */
-function reasonCodeForPreviewFailure(kind: PreviewFailureKind | null): PreflightReasonCode {
-  switch (kind) {
-    case 'METHOD_UNAVAILABLE':
-      return 'METHOD_UNAVAILABLE';
-    case 'MALFORMED':
-      return 'DECODE_ERROR';
-    case 'REVERT':
-      // A view that reverts is an execution failure, not a sponsor policy
-      // answer. It is NOT a decode error either: the bytes were never produced.
-      return 'INCONCLUSIVE';
-    case 'RATE_LIMITED':
-      return 'RATE_LIMITED';
-    case 'TIMEOUT':
-      return 'TIMEOUT';
-    case 'RPC_ERROR':
-      return 'RPC_UNAVAILABLE';
-    default:
-      return 'INCONCLUSIVE';
-  }
-}
-
-/** Map a state-read failure onto a reason code. Never yields a decline. */
-function reasonCodeForQuotaFailure(kind: string): PreflightReasonCode {
-  switch (kind) {
-    case 'METHOD_UNAVAILABLE':
-      return 'METHOD_UNAVAILABLE';
-    case 'MALFORMED':
-      return 'DECODE_ERROR';
-    case 'RATE_LIMITED':
-      return 'RATE_LIMITED';
-    case 'TIMEOUT':
-      return 'TIMEOUT';
-    default:
-      return 'RPC_UNAVAILABLE';
-  }
-}
-
-/* The service */
-
-/** Everything {@link runPreflight} needs that is not part of the request. */
-export interface PreflightContext {
-  /** Read-only RPC surface. Tests inject a fake; production injects the real one. */
-  readonly rpc: EthCallRpc;
-  /** Expected chain ID from configuration. Defaults to Pharos Atlantic. */
-  readonly expectedChainId?: number;
-}
+export { REASON_CODE_OUTCOME } from './service/types.js';
+export type {
+  PreflightContext,
+  PreflightDiagnostic,
+  PreflightGuarantees,
+  PreflightOutcome,
+  PreflightReadRecord,
+  PreflightReasonCode,
+  PreflightRequest,
+  PreflightResult,
+  PreflightSponsorSummary,
+  PreflightStage,
+  PreflightStageName,
+  PreflightTransactionSummary,
+  SnapshotMetadata,
+} from './service/types.js';
+export { renderPreflightText, serializePreflightResult } from './service/render.js';
 
 /**
  * Run one preflight.
@@ -1362,177 +914,4 @@ export async function runPreflight(
     snapshot: finalSnapshot,
     shortCircuitedBeforeRpc: false,
   });
-}
-
-/* Snapshot assembly */
-
-/** Compute snapshot metadata from what was ACTUALLY recorded. */
-function buildSnapshot(params: {
-  reads: readonly PreflightReadRecord[];
-  block: BlockContext;
-  chainId: bigint | null;
-  chainIdSource: 'node' | 'config' | 'unavailable';
-  atomic: boolean;
-  consistency: 'SINGLE_BLOCK' | 'MULTIPLE_BLOCKS' | 'NOT_GUARANTEED';
-  missingBlockMetadata: boolean;
-  notes: string[];
-  previewBlock?: BlockContext | null;
-}): SnapshotMetadata {
-  const notes = [...params.notes];
-
-  const observed = new Set<bigint>();
-  if (params.block.number !== null) observed.add(params.block.number);
-  if (params.previewBlock && params.previewBlock.number !== null) {
-    observed.add(params.previewBlock.number);
-  }
-
-  const distinctBlocks = [...observed].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-
-  // The headline consistency claim is derived, never passed in blind.
-  let consistency: SnapshotMetadata['consistency'] = params.consistency;
-  let atomic = params.atomic;
-
-  if (distinctBlocks.length > 1) {
-    consistency = 'MULTIPLE_BLOCKS';
-    atomic = false;
-    notes.push(
-      `Related reads observed different blocks (${distinctBlocks.map((n) => n.toString()).join(', ')}). ` +
-        'The snapshot is NON-ATOMIC: the preview and the state read did not describe the same moment.',
-    );
-  } else if (consistency === 'SINGLE_BLOCK' && distinctBlocks.length === 1) {
-    notes.push(
-      `All reads were pinned to block ${distinctBlocks[0]!.toString()}. A pinned block makes the ` +
-        'reads internally consistent, but does NOT make the preview a guarantee of later sponsorship.',
-    );
-  }
-
-  notes.push(
-    'Sponsor quota and pause state can change between this preflight and any later submission. ' +
-      'A preview is a simulation of one block, not a reservation.',
-  );
-
-  return {
-    atomic,
-    consistency,
-    chainId: params.chainId,
-    chainIdSource: params.chainIdSource,
-    blockNumber: params.block.number,
-    blockHash: params.block.hash,
-    blockTimestamp: params.block.timestamp,
-    distinctBlocks,
-    reads: params.reads,
-    missingBlockMetadata: params.missingBlockMetadata,
-    notes,
-  };
-}
-
-/** Map an arbitrary thrown error onto a transport-level reason code. */
-function reasonCodeForTransportError(error: unknown): PreflightReasonCode {
-  if (isReadOnlyRpcError(error)) {
-    switch (error.kind) {
-      case 'RATE_LIMITED':
-        return 'RATE_LIMITED';
-      case 'TIMEOUT':
-        return 'TIMEOUT';
-      case 'MALFORMED':
-        return 'DECODE_ERROR';
-      case 'FORBIDDEN_METHOD':
-        return 'RPC_UNAVAILABLE';
-      default:
-        return 'RPC_UNAVAILABLE';
-    }
-  }
-  return 'RPC_UNAVAILABLE';
-}
-
-/* Rendering (shared by the CLI, so output has exactly one source) */
-
-/**
- * Render a result as human-readable text.
- *
- * Lives beside the service, not in the CLI, so the CLI cannot drift into being a
- * second interpretation of the decision.
- */
-export function renderPreflightText(result: PreflightResult): string {
-  const lines: string[] = [];
-
-  lines.push(`Outcome:      ${result.outcome}`);
-  lines.push(`Reason code:  ${result.reasonCode}`);
-  lines.push(`Reason:       ${result.reason}`);
-  lines.push('');
-  lines.push('Sponsor:');
-  lines.push(`  role:        ${result.sponsor.role}`);
-  lines.push(`  address:     ${result.sponsor.address}`);
-  lines.push(`  identified:  ${result.sponsor.identifiedRole ?? 'unrecognised'}`);
-  lines.push(`  verified:    ${result.sponsor.roleVerified ? 'YES' : 'NO'}`);
-  lines.push(`  paused:      ${result.sponsor.paused === null ? 'UNREAD' : String(result.sponsor.paused)}`);
-  lines.push(
-    `  granted:     ${result.sponsor.senderGranted === null ? 'UNREAD' : String(result.sponsor.senderGranted)}`,
-  );
-  lines.push(
-    `  budget:      ${
-      result.sponsor.senderRemainingBudgetPros === null
-        ? 'UNREAD'
-        : `${result.sponsor.senderRemainingBudgetPros} PROS`
-    }`,
-  );
-  lines.push(
-    `  gas cap:     ${
-      result.sponsor.maxGasPriceWei === null ? 'UNREAD' : `${result.sponsor.maxGasPriceWei.toString()} wei`
-    }`,
-  );
-  lines.push(
-    `  reserve:     ${
-      result.sponsor.previewReserveWei === null ? 'N/A' : `${result.sponsor.previewReserveWei.toString()} wei`
-    }`,
-  );
-  lines.push('');
-  lines.push('Snapshot:');
-  lines.push(`  consistency: ${result.snapshot.consistency}`);
-  lines.push(`  atomic:      ${result.snapshot.atomic ? 'YES' : 'NO'}`);
-  lines.push(`  chainId:     ${result.snapshot.chainId === null ? 'UNKNOWN' : result.snapshot.chainId.toString()} (${result.snapshot.chainIdSource})`);
-  lines.push(`  block:       ${result.snapshot.blockNumber === null ? 'UNKNOWN' : result.snapshot.blockNumber.toString()}`);
-  lines.push(
-    `  blocks seen: ${result.snapshot.distinctBlocks.length === 0 ? 'none' : result.snapshot.distinctBlocks.map((n) => n.toString()).join(', ')}`,
-  );
-  lines.push(`  reads:       ${result.snapshot.reads.length}`);
-  lines.push('');
-  lines.push('Stages:');
-  for (const stage of result.stages) {
-    lines.push(`  [${stage.status.padEnd(7)}] ${stage.stage.padEnd(16)} ${stage.detail}`);
-  }
-
-  if (result.diagnostics.length > 0) {
-    lines.push('');
-    lines.push('Diagnostics:');
-    for (const diagnostic of result.diagnostics) {
-      lines.push(`  ${diagnostic.stage}/${diagnostic.code}: ${diagnostic.message}`);
-    }
-  }
-
-  if (result.snapshot.notes.length > 0) {
-    lines.push('');
-    lines.push('Notes:');
-    for (const note of result.snapshot.notes) lines.push(`  - ${note}`);
-  }
-
-  lines.push('');
-  lines.push('Blockchain activity: signed=0 broadcast=0 deployed=0 willPay=0 quota consumed=0');
-  lines.push('Private keys read: NO');
-
-  return lines.join('\n');
-}
-
-/**
- * Serialize a result as JSON.
- *
- * `bigint` is rendered as a decimal string so the output is lossless and valid
- * JSON — `JSON.stringify` would throw on a raw bigint.
- */
-export function serializePreflightResult(result: PreflightResult): string {
-  return JSON.stringify(
-    result,
-    (_key, value: unknown) => (typeof value === 'bigint' ? value.toString() : value),
-    2,
-  );
 }
