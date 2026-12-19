@@ -14,7 +14,8 @@ spend anything. A preflight approval is not inclusion and not execution.
 Signing and broadcasting exist only as **separate, separately-invoked CLI
 commands** (`sign`, `submit`), which cannot be reached from a preflight. `sign`
 never broadcasts; `submit` never signs; and `submit` refuses to run without an
-explicit `--broadcast` flag. See [`EXECUTION_GUIDE.md`](EXECUTION_GUIDE.md).
+explicit `--broadcast` flag. See [`docs/SDK_USAGE.md`](docs/SDK_USAGE.md) §5 and
+§6 for the signing and submission boundary.
 
 ---
 
@@ -25,11 +26,11 @@ explicit `--broadcast` flag. See [`EXECUTION_GUIDE.md`](EXECUTION_GUIDE.md).
 | Item | State |
 | --- | --- |
 | Type-check / build | ✅ passing (`tsc --noEmit` and `tsc` both exit 0) |
-| Local regression suite | ✅ **1,678/1,678 passing, 0 fail** across **56 test files, 0 unreachable** |
+| Local regression suite | ⚠️ **removed in R20.1** — the 56 `src/**/*.test.ts` suites and the `npm test` script were dropped from the deployed tree; the earlier 1,678-test count is withdrawn |
 | Live Atlantic RPC validation | ✅ recorded live reads in [`evidence/final/`](evidence/final/) and [`evidence/kit-v0.20.0/`](evidence/kit-v0.20.0/) (see [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md)) |
 | Production signing path | ✅ implemented (`application/challenge-wallets/signer.ts`) — contract-payer path, offline |
 | Submission transport | ✅ implemented (`application/pharos-0x53/transports/rpc-submission-transport.ts`) — one write method, no auto-retry |
-| CLI / dashboard verdict source | ✅ both delegate to `runUnifiedPreflight` (parity pinned by `parity-r18.test.ts`) |
+| CLI / dashboard verdict source | ✅ both delegate to `runUnifiedPreflight` |
 | Dashboard live preflight | ✅ implemented, **opt-in** (`POST /api/preflight/live`) — read-only transport, no write method reachable |
 | Dashboard shows live observations | ✅ the values each run actually read, with block tag and exact decimal strings |
 | Hosted / multi-user deployment | ❌ not supported — local loopback operator console only |
@@ -151,9 +152,10 @@ was included and reverted while the sponsor still paid.
   read-only: its transport's method allowlist contains reads only, and it can
   reach no write method. It returns a verdict to the caller and stores nothing.
 
-These are enforced by the code and pinned by regression tests, not merely
-promised here. `src/web/live.test.ts` asserts the read-only property against the
-methods the route *actually issued*, not against a comment.
+These are enforced by the code itself, not merely promised here: the live route
+constructs its transport from `READ_ONLY_METHODS` in
+`src/application/read-only-rpc.ts`, and no write method appears in that
+allowlist.
 
 ---
 
@@ -174,7 +176,6 @@ No other runtime dependency is added: the package depends on `viem` only.
 ```bash
 npm ci             # clean install from package-lock.json (exact tree)
 npm run build      # tsc -> dist/
-npm test           # the frozen published-core test set
 npm run lint       # tsc --noEmit
 ```
 
@@ -182,19 +183,17 @@ npm run lint       # tsc --noEmit
 exactly the locked tree (verified in R14 from a directory containing only
 `package.json` + `package-lock.json` — 16 packages, `viem 2.58.10`). `npm install`
 is also supported and reuses the same lockfile. A clean `tsc` build is
-byte-identical across runs (612 emitted files, verified by hashing `dist/`
+byte-identical across runs (388 emitted files, verified by hashing `dist/`
 across two consecutive builds).
 
-`npm test` runs the frozen `test` script's eleven explicit entry points; those
-eleven side-load every other suite from `src/index.test.ts`, so the command
-executes the **whole** regression suite — all 56 test files, 1,678 tests, 0
-unreachable. The measured counts are recorded in
-[`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) §"Reproduction Commands".
-
-Note: `package.json` is integrity-pinned and its `test` script enumerates eleven
-explicit `dist` paths, so a new suite cannot be named there. New suites are
-registered by side-effect import in `src/index.test.ts`, which is one of those
-eleven entry points.
+There is no `npm test` script in this revision. The 56 `src/**/*.test.ts` suites
+and the frozen `test` script that named eleven `dist/*.test.js` entry points
+were removed in R20.1 together with the code they exercised; the earlier
+1,678-test count is **withdrawn** and is not asserted anywhere in this
+repository. Verification for this tree is the type-check, the build, the two
+runnable examples, the recorded-examples reproducibility check, the consumer
+install and import smoke, and `npm pack --dry-run` — all listed in
+[`REVIEWER_GUIDE.md`](REVIEWER_GUIDE.md).
 
 ### Web console
 
@@ -328,14 +327,13 @@ to decode, verify, hash and recover a sender.
 **Not distributed:** `dist/application/pharos-client.*` (a write-capable RPC
 client containing `eth_sendRawTransaction`) is excluded from the npm tarball by
 a `files` negation, together with `dist/application/middleware.*` (its only
-production importer, which is unreachable from the `exports` map) and every
-compiled `dist/**/*.test.*` artefact. All three remain in the repository so the
-frozen `test` script can still run them; only DISTRIBUTION is narrowed. With
-those exclusions the published package is closed: every relative import in every
-packed module resolves inside the tarball. The only write-capable module in the
-published package is the explicit `RpcSubmissionTransport`, which no read-only
-entry point reaches and which the CLI constructs only after the `--broadcast`
-gate.
+production importer, which is unreachable from the `exports` map) and any
+compiled `dist/**/*.test.*` artefact. Both modules are still compiled from
+tracked source; only DISTRIBUTION is narrowed. With those exclusions the
+published package is closed: every relative import in every packed module
+resolves inside the tarball. The only write-capable module in the published
+package is the explicit `RpcSubmissionTransport`, which no read-only entry point
+reaches and which the CLI constructs only after the `--broadcast` gate.
 
 **Type change — `averageFee`.** `IntelligenceMetric.averageFee`,
 `SponsorMonitor.getAverageFee()` and
@@ -412,8 +410,7 @@ The owner must still choose a license and a copyright holder line.
   organizer decision about the challenge keys that were exposed earlier in the
   project session; those keys are treated as compromised and no broadcast was
   performed with them. Full record and the exact decision needed:
-  [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) §"Boundary 2" and
-  [`ORGANIZER_UNBLOCKING_CHECKLIST.md`](ORGANIZER_UNBLOCKING_CHECKLIST.md).
+  [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) §"Boundary 2".
 - **Challenge 02 is executed, with one documented disagreement.** Tx
   `0x7b30dce599051cb7273015b42a2915a22f209c4899056ef872ff93fa0bb1221c` (block
   34,436,810, `status 0x0`): ChallengeSponsor approved `run(0)`, the target

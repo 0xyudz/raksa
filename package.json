@@ -19,7 +19,6 @@
     "LICENSE",
     "SECURITY.md",
     "CONTRIBUTING.md",
-    "EXECUTION_GUIDE.md",
     "SUBMISSION_PROOF.md",
     "CHANGELOG.md",
     "tsconfig.json"
@@ -57,7 +56,6 @@
   },
   "scripts": {
     "build": "tsc",
-    "test": "node --test dist/index.test.js dist/application/application.test.js dist/application/sponsor-service.test.js dist/application/pharos-client.test.js dist/application/native-sponsored-transaction/protocol.test.js dist/application/native-sponsored-transaction/validation.test.js dist/application/native-sponsored-transaction/encoding/rlp-primitives.test.js dist/application/native-sponsored-transaction/encoding/envelope.test.js dist/application/native-sponsored-transaction/digests.test.js dist/application/native-sponsored-transaction/recovery.test.js dist/application/native-sponsored-transaction/signing.test.js",
     "dev": "tsc --watch",
     "clean": "node scripts/clean.mjs",
     "lint": "tsc --noEmit"

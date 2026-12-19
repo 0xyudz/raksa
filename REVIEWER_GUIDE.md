@@ -24,13 +24,12 @@ transaction broadcast is required — every command is offline or read-only.
 
 ---
 
-## 1. Offline — install, type-check, build, test
+## 1. Offline — install, type-check, build
 
 ```bash
 npm ci                  # exact tree from package-lock.json
 npm run lint            # tsc --noEmit
 npm run build           # tsc -> dist/
-npm test                # the frozen published-core test set
 ```
 
 Expected on this revision:
@@ -39,13 +38,12 @@ Expected on this revision:
 | --- | --- |
 | `npm ci` | 16 packages, 0 vulnerabilities |
 | `npm run lint` | exit 0, no output |
-| `npm run build` | exit 0; `dist/` contains 612 emitted files |
-| `npm test` | **1,678 passing, 0 failing** across 56 test files, 0 unreachable |
+| `npm run build` | exit 0; `dist/` contains 388 emitted files |
 
-`npm test` runs the frozen `test` script's eleven explicit entry points; those
-eleven side-load every other suite from `src/index.test.ts`, so the whole
-regression suite runs. The `test` script and the `exports` map are
-integrity-pinned and are not modified by this revision.
+There is no `npm test` step in this revision. The 56 `src/**/*.test.ts` suites
+and the frozen `test` script that named eleven `dist/*.test.js` entry points were
+removed in R20.1, so the earlier 1,678-test count is **withdrawn**; do not read
+its absence as a passing suite. The `exports` map is unchanged.
 
 ---
 
@@ -179,24 +177,23 @@ unless you intend to modify the evidence tree.
 ## 6. Package installation and public API import
 
 ```bash
-npm pack --dry-run --json          # 431 entries, no src/ reports/ .env node_modules
+npm pack --dry-run --json          # 430 entries, no src/ reports/ .env node_modules
 npm pack                           # writes raksa-0.1.0.tgz
 ```
 
 The tarball contains `dist/`, `docs/` (5 files), `examples/`, `evidence/`,
 `public/` and the root documents; it excludes `dist/application/pharos-client.*`
-(8 artefacts, a write-capable RPC client), `dist/application/middleware.*`
-(4 artefacts) and every compiled `dist/**/*.test.*` artefact.
-`npm pack --dry-run` is 431 entries and the published dependency graph is
+(8 artefacts, a write-capable RPC client) and `dist/application/middleware.*`
+(4 artefacts).
+`npm pack --dry-run` is 430 entries and the published dependency graph is
 closed: 0 unresolved relative imports and 0 missing transitive dependencies
 across every packed module.
 
 One documentation nuance, unchanged from earlier revisions: `package.json`
-`files` lists named root documents, so `REVIEWER_GUIDE.md` and the historical
-root guides are **not** inside the tarball, even though the packed
-`README.md` and `docs/README.md` link to them. In a git checkout every link
-resolves; in an unpacked tarball those particular links do not. Nothing in the
-published API depends on them.
+`files` lists named root documents, so `REVIEWER_GUIDE.md` is **not** inside the
+tarball, even though the packed `README.md` and `docs/README.md` link to it. In a
+git checkout every link resolves; in an unpacked tarball that particular link
+does not. Nothing in the published API depends on it.
 
 Install it into a scratch directory and import every published specifier:
 
@@ -224,12 +221,16 @@ by design.
 
 | Step | Proves | Does **not** prove |
 | --- | --- | --- |
-| §1 `npm test` | the local regression suite passes on this tree | anything about the chain, or that the product is fit for hosted use |
 | §2 examples | the pipeline refuses to approve without a pinned snapshot, and policy rejection is local | live sponsor behaviour |
 | §3 CLI preflight | the recorded signed bytes decode, round-trip, recover the sender, and reach `APPROVED` against **one pinned block** | live sponsor acceptance at submission time, inclusion, or who paid |
 | §4 CLI receipt | who was debited, recomputed from balances, logs and budget | whether the sponsor will accept a future transaction |
 | §5 scripts | the Challenge 02 result is independently re-derivable from chain state | the kit's two unexecuted invariants (`directChargedToSender`, `directBudgetUntouched`) |
 | §6 pack + import | the published package is closed and importable | runtime behaviour against a real chain |
+
+There is no regression-suite step in this revision: the 56 test suites and the
+`npm test` script were removed in R20.1. The type-check and the build are the
+only automated checks left on this tree, and neither executes the pipeline
+end-to-end — §2 and §3 do.
 
 A preflight `APPROVED` is a verdict about one block snapshot. It is not live
 sponsor acceptance, not inclusion, and not proof of who paid. Conversely,
@@ -259,7 +260,7 @@ likely to look for:
 
 ---
 
-## 9. Release-candidate gate (R20.0)
+## 9. Release-candidate gate (R20.1)
 
 Measured on this revision from a clean tree:
 
@@ -267,21 +268,25 @@ Measured on this revision from a clean tree:
 | --- | --- |
 | `npm ci` | 16 packages, 0 vulnerabilities |
 | `npm run lint` (`tsc --noEmit`) | exit 0 |
-| `npm run build` (`tsc`) | exit 0; 612 emitted files |
-| `npm test` | 1,678 / 1,678 passing, 56 test files, 0 unreachable |
-| `npm pack --dry-run` | 431 entries; no `src/`, `reports/`, `.env`, `node_modules`; 0 middleware / pharos-client / `*.test.*` artefacts |
-| Extracted tarball | 431 files; imports every published specifier (45/18/29/52/34) |
+| `npm run build` (`tsc`) | exit 0; 388 emitted files |
+| `npm pack --dry-run` | 430 entries; no `src/`, `reports/`, `.env`, `node_modules`; 0 middleware / pharos-client / `*.test.*` artefacts |
+| Extracted tarball | 430 files; imports every published specifier (45/18/29/52/34) |
 | Dependency closure | 0 unresolved relative imports, 0 missing transitive dependencies |
-| Broadcast boundary tests | 10/10 (`CLOSE-1…5`, `BCAST-1…4`, `SMOKE-1`) |
-| Secret scan | 0 findings across 224 tracked files and every revision in history; `.env` never tracked |
+| Secret scan | 0 findings across 162 tracked files and every revision in history; `.env` never tracked |
 | Working tree | clean at commit |
 
-Compare with R19.4: the same 612 emitted files, the same 380 packed `dist/`
-files, the same export counts, and the same 1,678 tests. The pack is smaller
-(473 → 431 entries) because the 42 historical `docs/` files are no longer in the
-tarball, and the `dist/` digest changed because eight source headers were
-reworded to stop citing paths that no longer exist — no executable behaviour
-changed. No test was weakened and no invariant was relaxed.
+**No `npm test` row.** The 56 `src/**/*.test.ts` suites and the `test` script
+were removed in R20.1; the 1,678-test figure measured in R19.4 and R20.0 is
+withdrawn and is no longer asserted. The broadcast-boundary assertions
+(`CLOSE-1…5`, `BCAST-1…4`, `SMOKE-1`) were part of
+`src/distribution-boundary.test.ts` and went with it — the property they checked
+is still enforced by the code, but it is no longer machine-checked on this tree.
+
+Compare with R20.0: the same export counts. `dist/` now emits 388 files instead
+of 612 because the 224 compiled `dist/**/*.test.*` artefacts are gone, and the
+pack is 430 entries instead of 431 because `EXECUTION_GUIDE.md` left `files`.
+No executable behaviour changed; no invariant was relaxed, but the automated
+coverage that enforced it is no longer present.
 
 ---
 
@@ -290,6 +295,7 @@ changed. No test was weakened and no invariant was relaxed.
 See [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) §"Owner decisions" and
 [`README.md`](README.md) §"Remaining blockers". No decision has been taken on
 the owner's behalf: license and copyright holder, public GitHub repository and
-remote, push permission, npm publication, disposition of historical documents,
-removal of the deprecated legacy codec exports, handling of the previously
-exposed Challenge 01 keys, hosted deployment, and real-wallet A2–A10 testing.
+remote, push permission, npm publication, removal of the deprecated legacy codec
+exports, handling of the previously exposed Challenge 01 keys, hosted
+deployment, and real-wallet A2–A10 testing. (The disposition of the historical
+documents was decided by the owner: removed in R20.0 and R20.1.)

@@ -4177,7 +4177,7 @@
         '<td><strong>R18.1</strong><div class="xsmall muted">evidence/final/ &middot; tracked</div></td>' +
         '<td>Three <span class="mono">0x53</span> sponsored transactions signed, preflighted, broadcast and confirmed by receipt after the owner explicitly authorized reuse of wallets A/B/C and selected &ldquo;broadcast A, B, and C&rdquo;.</td>' +
         '<td>A <span class="mono">0x4310&hellip;c61d</span> block 34,421,069 <span class="mono">0x1</span> &middot; B <span class="mono">0xb9df&hellip;b24d</span> block 34,421,113 <span class="mono">0x1</span> &middot; C <span class="mono">0xb3b0&hellip;7f35</span> block 34,421,140 <span class="mono">0x0</span></td>' +
-        '<td>Supersedes the zero-transaction state for these three broadcasts. Same hashes also appear in <code>FINAL_SUMMARY.md</code> and in the generated recorded-broadcast asset this page reads.</td>' +
+        '<td>Supersedes the zero-transaction state for these three broadcasts. Same hashes also appear in the tracked evidence under <code>evidence/final/</code> and in the generated recorded-broadcast asset this page reads.</td>' +
         '</tr>' +
         '<tr>' +
         '<td><strong>STEP2</strong><div class="xsmall muted">evidence/step2/ &middot; tracked</div></td>' +

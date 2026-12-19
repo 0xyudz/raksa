@@ -44,8 +44,8 @@
  *   node scripts/build-recorded-examples.mjs --check    # verify, write nothing
  *
  * `--check` exits 0 when the tracked asset is byte-identical to a fresh
- * regeneration and 1 otherwise. `src/guard-r15-1-recorded-examples.test.ts`
- * runs it, so drift between the evidence and the shipped asset fails the build.
+ * regeneration and 1 otherwise. CI runs it as its own step, so drift between the
+ * evidence and the shipped asset fails the workflow.
  *
  * The output is deterministic: UTF-8, LF line endings, one trailing newline,
  * two-space JSON indentation. Running it twice produces identical bytes.
@@ -72,8 +72,8 @@ const EXAMPLE_PROSE = [
     id: 'run1',
     title: 'run(1) — approved preflight',
     call: 'run(1)',
-    /* Checksummed form of the envelope's `to`. Pinned against the decoded
-     * envelope by `guard-r15-1-recorded-examples.test.ts`. */
+    /* Checksummed form of the envelope's `to`. Verified against the decoded
+     * envelope. */
     target: '0x8C8bd92385A2945b1C9Dc3e6E33b4b24E09c0983',
     selector: '0xa444f5e9',
     purpose:

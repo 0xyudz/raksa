@@ -12,8 +12,8 @@
  * a caller-supplied sender address and never emits APPROVED.
  *
  * Read-only: no signing, broadcasting, `willPay` invocation, or quota
- * consumption is performed or reachable here. `src/index.ts` is integrity-pinned
- * and does not re-export this module; import it by path.
+ * consumption is performed or reachable here. `src/index.ts` does not re-export
+ * this module; import it through the `raksa/preflight` specifier.
  */
 // The service: one implementation, no duplicates.
 export type {

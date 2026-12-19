@@ -81,7 +81,7 @@ globalThis.RAKSA_DOCS = Object.freeze([
     slug: 'quick-start',
     title: 'Quick start',
     group: 'Getting started',
-    summary: 'Build the package, run the test suite, start the local console, and evaluate your first signed envelope.',
+    summary: 'Build the package, start the local console, and evaluate your first signed envelope.',
     body: `
 <h2 id="requirements">Requirements</h2>
 <ul>
@@ -90,11 +90,10 @@ globalThis.RAKSA_DOCS = Object.freeze([
 <li>The console is a local, single-user tool. It binds to loopback and has no authentication.</li>
 </ul>
 
-<h2 id="build-and-test">Build, lint and test</h2>
+<h2 id="build-and-test">Build and lint</h2>
 <div class="code-block"><div class="code-head"><span>bash</span></div><pre><code>npm install        # install declared dependencies from the lockfile
 npm run build      # tsc -> dist/
 npm run lint       # tsc --noEmit
-npm test           # node --test suite
 </code></pre></div>
 <p><code>npm run build</code> compiles <code>src/</code> into <code>dist/</code>. The web server runs from <code>dist/web/server.js</code>; static assets are served directly from <code>public/</code>.</p>
 
@@ -183,7 +182,6 @@ node examples/custom-policy/index.mjs
 <div class="code-block"><div class="code-head"><span>bash</span></div><pre><code>npm install
 npm run build
 npm run lint
-npm test
 </code></pre></div>
 <p><code>npm run clean</code> removes <code>dist/</code> using <code>rm -rf</code> (POSIX shells). <code>npm run dev</code> runs <code>tsc --watch</code>.</p>
 
@@ -201,7 +199,7 @@ npm test
 </tbody></table></div>
 
 <div class="notice notice-warn"><div><strong>Deprecated: the Phase 2A codec in the root barrel.</strong> <code>raksa</code> still exports <code>SponsoredTransactionBuilder</code>, <code>encodeSignedSponsoredTransaction</code>, <code>decodeSponsoredTransaction</code>, <code>calculateSponsoredTransactionHash</code>, <code>validateSponsoredTransaction</code> and <code>createSponsoredTransactionBuilder</code>. They are <strong>not canonical</strong>: the encoder concatenates hex fields with no RLP framing, the decoder ignores the payload and returns a placeholder, and the hash is not <code>keccak256(TX_TYPE ‖ rlp(14 fields))</code>. They are kept only so existing imports keep compiling, and they are not repaired. Build and encode with <code>raksa/native-sponsored</code>; decode, verify, hash and recover a sender with <code>raksa/pharos-0x53</code>.</div></div>
-<p>The write-capable RPC client <code>dist/application/pharos-client.*</code> is not distributed: it is excluded from the npm tarball by a <code>files</code> negation, together with <code>dist/application/middleware.*</code> (its only production importer) and all compiled <code>*.test.*</code> artefacts. They remain in the repository so the test suite can run; only distribution is narrowed. The only write-capable module in the published package is the explicit <code>RpcSubmissionTransport</code>: no read-only entry point reaches it, and the CLI constructs it only after the <code>--broadcast</code> gate.</p>
+<p>The write-capable RPC client <code>dist/application/pharos-client.*</code> is not distributed: it is excluded from the npm tarball by a <code>files</code> negation, together with <code>dist/application/middleware.*</code> (its only production importer). Both are still compiled from tracked source; only distribution is narrowed. The only write-capable module in the published package is the explicit <code>RpcSubmissionTransport</code>: no read-only entry point reaches it, and the CLI constructs it only after the <code>--broadcast</code> gate.</p>
 <p><strong>Type change: <code>averageFee</code> is <code>bigint | 'UNKNOWN'</code>.</strong> <code>IntelligenceMetric.averageFee</code>, <code>SponsorMonitor.getAverageFee()</code> and <code>IntelligenceSystem.getGlobalMetrics().averageFeePerTransaction</code> report <code>'UNKNOWN'</code> when no fee observation exists; <code>0n</code> is reserved for an observed zero. Narrow on <code>'UNKNOWN'</code> before doing arithmetic.</p>
 
 <h2 id="environment">Environment variables</h2>
@@ -221,7 +219,6 @@ npm test
 <h2 id="layout">Repository layout</h2>
 <div class="code-block"><div class="code-head"><span>text</span></div><pre><code>src/
   index.ts                    root SDK barrel
-  index.test.ts               test entry that side-loads the remaining suites
   transaction-builder.ts      legacy Phase 2A codec (NON-CANONICAL, deprecated)
   policy.ts, guard.ts, lens.ts, intelligence.ts, types.ts, network.ts
   application/
@@ -230,7 +227,7 @@ npm test
     native-sponsored-transaction/  protocol, encoding, signing, recovery
     challenge-sponsor-reader.ts    read-only sponsor state reads
     read-only-rpc.ts          read-method allowlist and read-only transport
-  web/                        HTTP server, config, validation, evidence, server tests
+  web/                        HTTP server, config, validation, evidence
 public/                       static console (index.html, styles.css, app.js, docs-content.js, recorded-examples.js)
 examples/                     runnable offline examples
 evidence/                     recorded signed envelopes and preflight outputs
@@ -1306,7 +1303,7 @@ const result = body.result;
 <li><strong>No inclusion guarantee.</strong> An <code>APPROVED</code> live preflight describes one pinned block. State may change, and a transaction can still revert after inclusion (as the recorded Challenge 02 did).</li>
 <li><strong>No registry, deployment service, or monitoring.</strong> The Deployments page is an information center; <code>/api/health</code> is local-process health only.</li>
 <li><strong>No browser signing or broadcasting.</strong> By design, not as a missing feature.</li>
-<li><strong>Not a security certification.</strong> The repository contains regression tests for the invariants above; that is not an external audit or certification.</li>
+<li><strong>Not a security certification.</strong> The invariants above are enforced by the code paths described; they are not an external audit or certification.</li>
 </ul>
 `,
   },

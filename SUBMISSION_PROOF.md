@@ -112,8 +112,8 @@ How those links are produced, and what they deliberately refuse to do:
   client carries **no explorer host and no transaction list of its own**: the
   four hashes still come only from the generated
   [`public/recorded-examples.js`](public/recorded-examples.js) asset, which is
-  regenerated from tracked evidence and pinned by
-  `src/guard-r15-1-recorded-examples.test.ts`.
+  regenerated from tracked evidence by
+  `scripts/build-recorded-examples.mjs --check`.
 - **Fail-closed.** A missing, empty, short, non-hex or non-string hash yields no
   anchor at all; so does a configured explorer that is missing, malformed or not
   `https`. The recorded preflight-decision table (the two Challenge 01 read-only
@@ -241,9 +241,10 @@ Official vectors from `pharos-challenge-kit/challenges/01-identity-and-call-isol
 **No receipt exists for either vector.** Both were declined by the live sponsor's
 own read-only view; neither was broadcast. Broadcasting them requires an
 organizer decision about the challenge keys that were exposed earlier in the
-project session (treated as compromised). See
-[`ORGANIZER_UNBLOCKING_CHECKLIST.md`](ORGANIZER_UNBLOCKING_CHECKLIST.md). This
-boundary is deliberately *not* turned into a receipt.
+project session (treated as compromised); see
+[`evidence/kit-v0.20.0/missing-evidence-and-costs.json`](evidence/kit-v0.20.0/missing-evidence-and-costs.json)
+for the recorded blocker. This boundary is deliberately *not* turned into a
+receipt.
 
 ### Control — Account B clean control (ON-CHAIN)
 
@@ -313,10 +314,10 @@ guide's rule.
 | Boundary 1 — on-chain | Challenge 02 `run(0)` receipt + A budget at blocks 34,436,792 / 34,436,810 | [`evidence/final/onchain-transactions-verification.json`](evidence/final/onchain-transactions-verification.json), [`evidence/step2/challenge02-receipt.json`](evidence/step2/challenge02-receipt.json), [`evidence/final/challenge02-budget-at-stated-blocks.json`](evidence/final/challenge02-budget-at-stated-blocks.json) |
 | Boundary 2 — reproducible preflight decision | Challenge 01 vectors: inputs, decision, reason, block | [`evidence/final/challenge01-vectors-checkpayment-preview.json`](evidence/final/challenge01-vectors-checkpayment-preview.json), [`evidence/kit-v0.20.0/challenge01-dryrun.json`](evidence/kit-v0.20.0/challenge01-dryrun.json) |
 | One successful control from B | B `run(1)` tx `0xb9dfb9b8…`, `status 0x1` | [`evidence/final/onchain-transactions-verification.json`](evidence/final/onchain-transactions-verification.json) |
-| Source | The whole repository | tracked (`git ls-files`, 224 files) |
+| Source | The whole repository | tracked (`git ls-files`, 162 files) |
 | `SUBMISSION_PROOF.md` | This file | tracked at the repository root |
 | Evidence files | `evidence/final/`, `evidence/kit-v0.20.0/`, `evidence/step2/` | tracked (27 files) |
-| No private keys | Secret scan clean across 224 tracked files and every revision in history; `.env` never tracked | local gitignored scanner (`reports/_r153/secret-scan.mjs`); result recorded in §"Secret-scan result" |
+| No private keys | Secret scan clean across 162 tracked files and every revision in history; `.env` never tracked | local gitignored scanner (`reports/_r153/secret-scan.mjs`); result recorded in §"Secret-scan result" |
 
 ---
 
@@ -451,14 +452,19 @@ key is needed for any command in this section.
 npm ci
 npm run lint          # tsc --noEmit
 npm run build         # tsc → dist/
-npm test              # 1,678 tests, 56 test files
 node examples/basic-preflight/index.mjs     # → INCONCLUSIVE / SNAPSHOT_UNAVAILABLE
 node examples/custom-policy/index.mjs       # → REJECTED / POLICY_REJECTED, 0 chain reads
 node scripts/build-recorded-examples.mjs --check   # recorded-examples.js is up to date
 ```
 
-Expected: `npm test` reports **1,678 passing, 0 failing** (7 top-level suites; 56
-test files loaded, 0 unreachable).
+Expected: `npm run lint` and `npm run build` both exit 0; the first example
+reports `INCONCLUSIVE` / `SNAPSHOT_UNAVAILABLE` with 0 chain reads; the second
+reports `REJECTED` / `POLICY_REJECTED` with 0 chain reads; the check prints
+`recorded-examples.js is up to date`.
+
+There is no `npm test` step in this revision: the 56 `src/**/*.test.ts` suites
+and the `test` script were removed in R20.1, and the earlier 1,678-test count is
+**withdrawn**. Do not read its absence as a passing suite.
 
 ### 2. Read-only — preflight a recorded envelope with the CLI
 
@@ -642,17 +648,17 @@ mean a reviewer can see it. Every essential submission artifact is tracked:
 | Runnable examples | `examples/basic-preflight/`, `examples/custom-policy/` | ✅ | ✅ |
 | CI | `.github/workflows/ci.yml` | ✅ | ✅ |
 
-Total tracked files: **224** (`git ls-files`; 267 before R20.0 removed the 42
-historical `docs/` planning files and `DEMO_SCRIPT.md`).
+Total tracked files: **162** (`git ls-files`; 224 before R20.1 removed the six
+root historical guides and the 56 `src/**/*.test.ts` suites; 267 before R20.0
+removed the 42 historical `docs/` planning files and `DEMO_SCRIPT.md`).
 `dist/` is build output and is not tracked; `npm run build` regenerates it from
-`src/` (612 emitted files, reproducible across builds). `npm pack
---dry-run` = **431 entries**, and contains no `src/`, `reports/`, `.env` or
+`src/` (388 emitted files, reproducible across builds). `npm pack
+--dry-run` = **430 entries**, and contains no `src/`, `reports/`, `.env` or
 `node_modules`. It also excludes `dist/application/pharos-client.*` (8
-artefacts; a write-capable RPC client), `dist/application/middleware.*` (4
-artefacts; its only production importer, unreachable from the exports map) and
-every compiled `dist/**/*.test.*` artefact (220 files). All three remain in the
-repository so the frozen `test` script can still run them; only distribution is
-narrowed. With those exclusions the published package is closed: **0 unresolved
+artefacts; a write-capable RPC client) and `dist/application/middleware.*` (4
+artefacts; its only production importer, unreachable from the exports map). Both
+are still compiled from tracked source; only distribution is narrowed. With
+those exclusions the published package is closed: **0 unresolved
 relative imports** and **0 missing transitive dependencies** across every packed
 module. See [`CHANGELOG.md`](CHANGELOG.md) R19.2 and R19.3.
 
@@ -667,7 +673,7 @@ establishes is re-derivable from the tracked tree.
 ### Secret-scan result
 
 A secret scan over the working tree and **every Git revision in history** found **0
-findings** across 224 tracked files; `.env` was never tracked and never appears
+findings** across 162 tracked files; `.env` was never tracked and never appears
 in history. The scanner is `reports/_r153/secret-scan.mjs` (local, gitignored;
 re-runnable on your own copy). No private key, `.env` value, token, or
 credential appears in this file or in any tracked evidence artifact. The only
@@ -690,13 +696,13 @@ The mistyped form appears **nowhere** in the tracked tree and nowhere under
 `reports/`; the correct address appears in **54 tracked files** when matched
 case-insensitively (including `src/network.ts`, `evidence/final/api-config.json`,
 `evidence/step2/` and `public/recorded-examples.js`). Lowercase and EIP-55
-checksum forms are both valid encodings of the same address. Two tracked files
-still carry a mixed-case variant that strict EIP-55 validators reject: a
-historical entry in `CHANGELOG.md` and a test constant in
-`src/application/preflight/capabilities/simulation.test.ts`. Both are left as-is
-(same address, no behavioural effect); this file was corrected. This was a
-**reporting typo**, not a configuration error. No configuration was changed and
-no historical evidence was modified.
+checksum forms are both valid encodings of the same address. One tracked file
+still carries a mixed-case variant that strict EIP-55 validators reject: a
+historical entry in `CHANGELOG.md` (one nibble, `E` where the canonical form has
+`e`). Lowercase occurrences elsewhere are valid encodings of the same address.
+The variant is left as-is (same address, no behavioural effect); this file was
+corrected. This was a **reporting typo**, not a configuration error. No
+configuration was changed and no historical evidence was modified.
 
 The full mistyped address is deliberately not reproduced here: an automated
 grep over this repository for the official address should find only the correct
@@ -747,9 +753,9 @@ wallet surface against a real browser extension. Its status:
 | A9 — Simple Mode draft | unsigned draft never displays `APPROVED` | **NOT VERIFIED** |
 | A10 — silent restore on reload | `eth_accounts` restore without a prompt | **NOT VERIFIED** |
 
-**Method list** (the only wallet methods the console may call; statically
-asserted absent of any signing/sending method by test `PE-WALLET-0` in
-`src/web/web.test.ts`, and the source of truth in `public/app.js`):
+**Method list** (the only wallet methods the console may call; verified by
+reading every `walletRpc(...)` and `provider.request(...)` call in
+`public/app.js`, which is the source of truth):
 `eth_accounts`, `eth_requestAccounts`, `eth_chainId`, `eth_getBalance`,
 `wallet_revokePermissions`. Everything that signs or submits
 (`eth_sendTransaction`, `eth_sendRawTransaction`, `eth_signTransaction`,

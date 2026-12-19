@@ -32,36 +32,31 @@ outright.
 
 ---
 
-## Build and test
+## Build
 
 ```bash
 npm install        # dependencies are already declared and pinned
 npm run build      # tsc -> dist/
-npm test           # the frozen published-core test set
 npm run lint       # tsc --noEmit
 ```
 
-`package.json` is integrity-pinned: its `test` script enumerates explicit paths
-and must not be edited, and dependencies must not be changed without approval.
+Dependencies must not be changed without explicit project-owner approval.
 
-Because of that constraint, **new test files are registered by side-effect import
-from `src/index.test.ts`**:
+### There is no test suite in this revision
 
-```ts
-// src/index.test.ts
-import './guard-r14-pkg.test.js';
-```
-
-That is the established mechanism for every post-freeze suite. Do not add a test
-file that no one imports; it will silently never run.
+R20.1 removed all 56 `src/**/*.test.ts` suites together with the `test` script
+in `package.json`, so `npm test` no longer exists. If you add behaviour, add
+tests back with it: create `src/**/*.test.ts`, add a `test` script that names
+the compiled entry points explicitly, and register any further suite by
+side-effect import from a single aggregating file so it cannot be silently
+skipped. The invariant below still applies to whatever suite exists.
 
 ### Full regression run
 
-The frozen `test` script covers the published core. The full suite is a superset
-of all `dist/**/*.test.js` except the aggregating `dist/index.test.js`. The exact
-command and measured unique counts are recorded in
-[`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) §"Reproduction Commands". When you
-change behaviour, run the full suite, not only `npm test`.
+There is nothing to run on this tree. When a suite is restored, the exact
+command and its measured counts belong in
+[`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md) §"Reproduction Commands", and the
+counts currently printed there are withdrawn rather than stale.
 
 ---
 
@@ -84,6 +79,9 @@ change behaviour, run the full suite, not only `npm test`.
 
 ## Tests
 
+No test suite is tracked in this revision (see §"There is no test suite in this
+revision"). These rules apply to any suite you add back:
+
 - Add a regression test for every fixed defect, named for the behaviour, with a
   comment explaining why the *specific* failure mattered.
 - Add integration tests across the complete pipeline for new end-to-end paths.
@@ -105,9 +103,8 @@ change behaviour, run the full suite, not only `npm test`.
   refusal. Do not restate what the code already says.
 - Keep public exports curated. A deep import is not a supported API; the
   `exports` map is.
-- If you add a root export, update the pinned barrel surface test
-  (`src/guard-r12-3f-1.test.ts`) in the same change, or the build will fail for
-  the right reason.
+- If you add a root export, update the `exports` map and the pinned barrel
+  surface test (if a suite exists) in the same change.
 
 ---
 

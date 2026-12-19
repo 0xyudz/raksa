@@ -20,30 +20,20 @@ local operator tool; see [`../README.md`](../README.md) for current status and
 | [`PREFLIGHT_DECISIONS.md`](PREFLIGHT_DECISIONS.md) | Outcomes, statuses, reason codes and decision semantics. |
 | [`SDK_USAGE.md`](SDK_USAGE.md) | Supported imports and offline SDK recipes. |
 
-## Historical records (tracked for provenance, not current status)
+## Historical records
 
-These files are kept so the project's audit trail remains inspectable. They are
-not current documentation and are not rewritten into current specifications;
-where a stale claim could mislead, a dated banner or correction note was added.
-The `docs/` planning trees were removed in R20.0; the root historical guides
-remain.
+Removed in R20.0 and R20.1 so the public repository carries only current
+documentation:
 
-- Root historical guides and summaries:
-  - [`EXECUTION_GUIDE.md`](../EXECUTION_GUIDE.md) — historical CLI execution
-    guide, updated with a banner to match the executed record.
-  - [`QUICK_START.md`](../QUICK_START.md) — Indonesian historical quick start.
-  - [`ORGANIZER_UNBLOCKING_CHECKLIST.md`](../ORGANIZER_UNBLOCKING_CHECKLIST.md)
-    — historical organizer questions, both since resolved.
-  - [`GAP_ANALYSIS_RESOLUTION.md`](../GAP_ANALYSIS_RESOLUTION.md) — historical
-    R16.0/R17.2 gap log.
-  - [`FINAL_SUMMARY.md`](../FINAL_SUMMARY.md) — historical R16.0 → R18.1
-    delivery summary.
-  - [`PHASE_2A_SUMMARY.md`](../PHASE_2A_SUMMARY.md) — historical Phase 2A
-    completion summary.
-- Design and analysis archives: removed in R20.0. The `docs/discovery/`,
-  `docs/phase-1/`, `docs/phase-2/` and `docs/phase-2c/` trees were dropped from
-  the deployed tree so the public repository carries only current documentation.
-  Their content remains in git history; `CHANGELOG.md` records the decision.
+- **R20.0** — the `docs/discovery/`, `docs/phase-1/`, `docs/phase-2/` and
+  `docs/phase-2c/` planning trees (42 files).
+- **R20.1** — the six banner-labelled root historical guides:
+  `EXECUTION_GUIDE.md`, `QUICK_START.md`, `ORGANIZER_UNBLOCKING_CHECKLIST.md`,
+  `GAP_ANALYSIS_RESOLUTION.md`, `FINAL_SUMMARY.md` and `PHASE_2A_SUMMARY.md`.
+
+None of those files was served by the web console (`public/` is the only static
+root) and none was read by any tracked document that remains. Their content is
+still readable in git history, and `CHANGELOG.md` records both decisions.
 
 ## Local-only working notes (not tracked)
 
@@ -57,11 +47,9 @@ by a tracked reference under `evidence/`, `docs/` or `SUBMISSION_PROOF.md`.
 
 ## Disposition
 
-The owner approved removal of the `docs/discovery/`, `docs/phase-1/`,
-`docs/phase-2/` and `docs/phase-2c/` historical trees in R20.0, so the public
-repository carries only current documentation. The root historical guides and
-summaries listed above were kept: they are banner-labelled and referenced from
-`README.md`. `CHANGELOG.md`, `SUBMISSION_PROOF.md` and tracked `evidence/` were
-preserved untouched.
+The owner approved removal of the historical planning trees (R20.0) and the six
+banner-labelled root historical guides (R20.1), so the public repository carries
+only current documentation. `CHANGELOG.md`, `SUBMISSION_PROOF.md` and tracked
+`evidence/` were preserved untouched.
 
 Never remove or rewrite evidence artifacts automatically.

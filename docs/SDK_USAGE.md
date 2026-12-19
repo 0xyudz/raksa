@@ -260,8 +260,7 @@ uses (`runUnifiedPreflight`) and returns the engine's own `outcome` / `reasonCod
 / twelve named checks — it is not coerced into the offline display vocabulary.
 
 The live path can read but never write: its transport's method allowlist contains
-reads only. `src/web/live.test.ts` asserts that against the methods the route
-*actually issued*, not against this paragraph.
+reads only (`READ_ONLY_METHODS` in `src/application/read-only-rpc.ts`).
 
 ---
 

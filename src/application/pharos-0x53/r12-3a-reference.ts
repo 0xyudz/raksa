@@ -1,7 +1,9 @@
 /**
  * Independent reference implementation of the Pharos 0x53 serialization,
- * hashing, and sender-recovery rules. Used only as an oracle by
- * `r12-3a-differential.test.ts`.
+ * hashing, and sender-recovery rules. It was the oracle for the R12.3a
+ * differential suite, which was removed in R20.1 together with every other
+ * test suite; the module is kept as a standalone cross-check for anyone who
+ * wants to re-derive the rules independently.
  *
  * It imports no RAKSA module; its only imports are `@noble/hashes` and
  * `@noble/curves`. It has its own RLP encoder/decoder, digest construction,
@@ -10,8 +12,8 @@
  * `proposals/sponsored_transaction.md`) and the RLP specification.
  *
  * Validation-only artifact: not exported from `pharos-0x53/index.ts`, not
- * imported by production code, and not a protocol capability. No network, no
- * keys, no signing, no chain access.
+ * imported by production code or by any other tracked module, and not a
+ * protocol capability. No network, no keys, no signing, no chain access.
  */
 
 import { keccak_256 } from '@noble/hashes/sha3';

@@ -287,9 +287,9 @@ export const WEB_RATE_LIMIT_WINDOW_MS = 60_000;
 /**
  * Requests allowed per client per window.
  *
- * Deliberately generous: the bundled UI and the regression suite together make
- * a few dozen requests from loopback, and this is a local single-user tool.
- * The limit exists to stop a runaway loop, not to ration normal use.
+ * Deliberately generous: the bundled UI and a local reviewer make a few dozen
+ * requests from loopback, and this is a local single-user tool. The limit exists
+ * to stop a runaway loop, not to ration normal use.
  */
 export const WEB_RATE_LIMIT_MAX_REQUESTS = 600;
 

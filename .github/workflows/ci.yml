@@ -3,10 +3,13 @@ name: CI
 # RAKSA — continuous verification.
 #
 # Every step here is one of the local gates a contributor is expected to run
-# before committing (`npm ci`, `npm run lint`, `npm run build`, `npm test`).
-# Nothing in this workflow signs, broadcasts, or touches a network endpoint:
-# the test suite is fully offline (RPC transports are injected fakes), so CI
-# needs no secrets and no Atlantic connectivity.
+# before committing (`npm ci`, `npm run lint`, `npm run build`).
+# Nothing in this workflow signs, broadcasts, or touches a network endpoint, so
+# CI needs no secrets and no Atlantic connectivity.
+#
+# R20.1 removed the 56 test suites and the `npm test` script, so there is no
+# test step here. `npm ci` + `npm run lint` + `npm run build` prove the tree
+# compiles; they do not execute the pipeline.
 #
 # The Node version is read from `.nvmrc` so the workflow and the documented
 # version cannot drift apart.
@@ -21,7 +24,7 @@ permissions:
 
 jobs:
   verify:
-    name: lint · build · test (Node ${{ matrix.node }})
+    name: lint · build (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -45,9 +48,6 @@ jobs:
 
       - name: Build
         run: npm run build
-
-      - name: Test
-        run: npm test
 
       - name: Recorded-examples asset is reproducible
         run: node scripts/build-recorded-examples.mjs --check

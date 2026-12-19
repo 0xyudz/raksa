@@ -7,6 +7,82 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 versioning promise is made). Versions are `0.1.0` until the project owner
 decides on a release and a license.
 
+## [Unreleased] — R20.1 (remove the remaining non-deployed markdown and the test suites)
+
+The owner approved removing the six banner-labelled root historical guides and
+all 56 `src/**/*.test.ts` suites, so the public repository carries only the
+documents the submission needs and the code the product ships. No protocol, CLI,
+web or evidence behaviour changed; `BUILD_INFO.revision` stays `R18.3` and the
+`exports` map is unchanged.
+
+### Removed
+
+- **Six root historical guides** (58.9 KB, 1,126 lines) — `EXECUTION_GUIDE.md`,
+  `QUICK_START.md`, `ORGANIZER_UNBLOCKING_CHECKLIST.md`,
+  `GAP_ANALYSIS_RESOLUTION.md`, `FINAL_SUMMARY.md`, `PHASE_2A_SUMMARY.md`. They
+  were banner-labelled historical records, never served by the web console and
+  read by no surviving document. `EXECUTION_GUIDE.md` was also the only one of
+  the six listed in `package.json` `files`. Content remains in git history.
+- **56 test suites** — every `src/**/*.test.ts` (1.62 MB). These were already
+  absent from the npm tarball (`files` negated `!dist/**/*.test.*`) and were
+  never served by the web console, so nothing deployed changed.
+
+### Changed
+
+- **`package.json`** — `EXECUTION_GUIDE.md` dropped from `files`; the frozen
+  `test` script removed because it named eleven `dist/*.test.js` entry points
+  that no longer exist. The `!dist/**/*.test.*` negation is kept as a guard in
+  case a suite is added again. `exports`, `license` (`UNLICENSED`), `main`,
+  `types` and every other script are unchanged.
+- **`README.md`** — the two dangling links (`EXECUTION_GUIDE.md`,
+  `ORGANIZER_UNBLOCKING_CHECKLIST.md`) now point at `docs/SDK_USAGE.md` §5–§6 and
+  `SUBMISSION_PROOF.md` §"Boundary 2".
+- **`docs/README.md`** — the historical-records section now records both
+  removals (R20.0 trees, R20.1 root guides) instead of listing files that are
+  gone.
+- **`SUBMISSION_PROOF.md`** — the Challenge 01 blocker now cites the tracked
+  `evidence/kit-v0.20.0/missing-evidence-and-costs.json` rather than the removed
+  checklist. Every evidence figure, transaction hash and boundary statement is
+  unchanged.
+- **`public/app.js`** — one console table cell cited `FINAL_SUMMARY.md`; it now
+  cites `evidence/final/`, which is where those three hashes are tracked.
+- **`.github/workflows/ci.yml`** — the `npm test` step removed with the suites;
+  the workflow still runs `npm ci`, `npm run lint`, `npm run build`, the
+  recorded-examples check and `npm pack --dry-run`.
+- **`REVIEWER_GUIDE.md`** — §1 is build-only, §6 records the 430-entry pack, §7
+  drops the regression-suite row, and §9 is the R20.1 gate with an explicit
+  "no `npm test` row" note. The withdrawn broadcast-boundary assertions
+  (`CLOSE-1…5`, `BCAST-1…4`, `SMOKE-1`) are recorded as no longer
+  machine-checked.
+- **`CONTRIBUTING.md`** — new §"There is no test suite in this revision"; the
+  test-registration instructions are now conditional on a suite being restored.
+- **`public/docs-content.js`** — the web Documentation articles dropped every
+  `npm test` command, the `index.test.ts` layout line, the test-suite summary
+  wording and the "regression tests" certification line.
+- **Comment-only edits** — `docs/SDK_USAGE.md`, `src/web/config.ts`,
+  `scripts/build-recorded-examples.mjs`, `src/application/preflight/index.ts`
+  and `src/application/pharos-0x53/r12-3a-reference.ts` cited deleted test files
+  or frozen-script reasoning; each now states the code-level fact instead. No
+  executable line changed in any of them.
+
+### Provenance note
+
+Earlier entries in this changelog name files that R20.0 and R20.1 removed. Those
+entries are kept verbatim as the record of what was true at the time; they are
+not rewritten. Outside this changelog, the only surviving mention of a specific
+deleted test file is in `REVIEWER_GUIDE.md` §9, which names
+`src/distribution-boundary.test.ts` precisely to record that its assertions are
+no longer machine-checked. Every other mention is a glob or a withdrawal notice.
+
+### Consequences, stated plainly
+
+`npm test` no longer exists, so the previously published counts — 1,678 tests
+across 56 files — are **withdrawn** and no longer asserted anywhere in this
+repository. `dist/` now emits 388 files instead of 612. Verification for this
+revision is therefore `tsc --noEmit`, `tsc`, the two runnable examples, the
+recorded-examples reproducibility check, the consumer install and import smoke
+(45/18/29/52/34 = 178 exports), and `npm pack --dry-run`.
+
 ## [Unreleased] — R20.0 (public tree trimmed to deployed content)
 
 The owner approved removing the historical planning trees and the demo script
