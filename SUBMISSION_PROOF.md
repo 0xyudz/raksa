@@ -314,10 +314,10 @@ guide's rule.
 | Boundary 1 — on-chain | Challenge 02 `run(0)` receipt + A budget at blocks 34,436,792 / 34,436,810 | [`evidence/final/onchain-transactions-verification.json`](evidence/final/onchain-transactions-verification.json), [`evidence/step2/challenge02-receipt.json`](evidence/step2/challenge02-receipt.json), [`evidence/final/challenge02-budget-at-stated-blocks.json`](evidence/final/challenge02-budget-at-stated-blocks.json) |
 | Boundary 2 — reproducible preflight decision | Challenge 01 vectors: inputs, decision, reason, block | [`evidence/final/challenge01-vectors-checkpayment-preview.json`](evidence/final/challenge01-vectors-checkpayment-preview.json), [`evidence/kit-v0.20.0/challenge01-dryrun.json`](evidence/kit-v0.20.0/challenge01-dryrun.json) |
 | One successful control from B | B `run(1)` tx `0xb9dfb9b8…`, `status 0x1` | [`evidence/final/onchain-transactions-verification.json`](evidence/final/onchain-transactions-verification.json) |
-| Source | The whole repository | tracked (`git ls-files`, 162 files) |
+| Source | The whole repository | tracked (`git ls-files`, 165 files) |
 | `SUBMISSION_PROOF.md` | This file | tracked at the repository root |
 | Evidence files | `evidence/final/`, `evidence/kit-v0.20.0/`, `evidence/step2/` | tracked (27 files) |
-| No private keys | Secret scan clean across 162 tracked files and every revision in history; `.env` never tracked | local gitignored scanner (`reports/_r153/secret-scan.mjs`); result recorded in §"Secret-scan result" |
+| No private keys | Secret scan clean across 165 tracked files and every revision in history; `.env` never tracked | local gitignored scanner (`reports/_r153/secret-scan.mjs`); result recorded in §"Secret-scan result" |
 
 ---
 
@@ -665,16 +665,18 @@ mean a reviewer can see it. Every essential submission artifact is tracked:
 | On-chain evidence | `evidence/final/*.json` (11 files) | ✅ | ✅ receipts, balances, addresses only |
 | Kit verification evidence | `evidence/kit-v0.20.0/*.json` (7 files) | ✅ | ✅ |
 | Step 2 artifacts | `evidence/step2/*` (9 files) | ✅ | ✅ signed bytes only, **no private keys** |
+| Console screenshots | `docs/screenshots/*.png` (3 files) | ✅ | ✅ local loopback captures, no key material |
 | Source code | `src/**`, `public/**`, `examples/**`, `scripts/**` | ✅ | ✅ |
 | Runnable examples | `examples/basic-preflight/`, `examples/custom-policy/` | ✅ | ✅ |
 | CI | `.github/workflows/ci.yml` | ✅ | ✅ |
 
-Total tracked files: **162** (`git ls-files`; 224 before R20.1 removed the six
+Total tracked files: **165** (`git ls-files`; 162 before the three console
+screenshots were added to `docs/screenshots/`; 224 before R20.1 removed the six
 root historical guides and the 56 `src/**/*.test.ts` suites; 267 before R20.0
 removed the 42 historical `docs/` planning files and `DEMO_SCRIPT.md`).
 `dist/` is build output and is not tracked; `npm run build` regenerates it from
 `src/` (388 emitted files, reproducible across builds). `npm pack
---dry-run` = **430 entries**, and contains no `src/`, `reports/`, `.env` or
+--dry-run` = **433 entries**, and contains no `src/`, `reports/`, `.env` or
 `node_modules`. It also excludes `dist/application/pharos-client.*` (8
 artefacts; a write-capable RPC client) and `dist/application/middleware.*` (4
 artefacts; its only production importer, unreachable from the exports map). Both
@@ -694,7 +696,7 @@ establishes is re-derivable from the tracked tree.
 ### Secret-scan result
 
 A secret scan over the working tree and **every Git revision in history** found **0
-findings** across 162 tracked files; `.env` was never tracked and never appears
+findings** across 165 tracked files; `.env` was never tracked and never appears
 in history. The scanner is `reports/_r153/secret-scan.mjs` (local, gitignored;
 re-runnable on your own copy). No private key, `.env` value, token, or
 credential appears in this file or in any tracked evidence artifact. The only

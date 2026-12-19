@@ -177,15 +177,16 @@ unless you intend to modify the evidence tree.
 ## 6. Package installation and public API import
 
 ```bash
-npm pack --dry-run --json          # 430 entries, no src/ reports/ .env node_modules
+npm pack --dry-run --json          # 433 entries, no src/ reports/ .env node_modules
 npm pack                           # writes raksa-0.1.0.tgz
 ```
 
-The tarball contains `dist/`, `docs/` (5 files), `examples/`, `evidence/`,
+The tarball contains `dist/`, `docs/` (8 files: 5 documents plus 3 console
+screenshots under `docs/screenshots/`), `examples/`, `evidence/`,
 `public/` and the root documents; it excludes `dist/application/pharos-client.*`
 (8 artefacts, a write-capable RPC client) and `dist/application/middleware.*`
 (4 artefacts).
-`npm pack --dry-run` is 430 entries and the published dependency graph is
+`npm pack --dry-run` is 433 entries and the published dependency graph is
 closed: 0 unresolved relative imports and 0 missing transitive dependencies
 across every packed module.
 
@@ -269,10 +270,10 @@ Measured on this revision from a clean tree:
 | `npm ci` | 16 packages, 0 vulnerabilities |
 | `npm run lint` (`tsc --noEmit`) | exit 0 |
 | `npm run build` (`tsc`) | exit 0; 388 emitted files |
-| `npm pack --dry-run` | 430 entries; no `src/`, `reports/`, `.env`, `node_modules`; 0 middleware / pharos-client / `*.test.*` artefacts |
-| Extracted tarball | 430 files; imports every published specifier (45/18/29/52/34) |
+| `npm pack --dry-run` | 433 entries; no `src/`, `reports/`, `.env`, `node_modules`; 0 middleware / pharos-client / `*.test.*` artefacts |
+| Extracted tarball | 433 files; imports every published specifier (45/18/29/52/34) |
 | Dependency closure | 0 unresolved relative imports, 0 missing transitive dependencies |
-| Secret scan | 0 findings across 162 tracked files and every revision in history; `.env` never tracked |
+| Secret scan | 0 findings across 165 tracked files and every revision in history; `.env` never tracked |
 | Working tree | clean at commit |
 
 **No `npm test` row.** The 56 `src/**/*.test.ts` suites and the `test` script
@@ -285,6 +286,9 @@ is still enforced by the code, but it is no longer machine-checked on this tree.
 Compare with R20.0: the same export counts. `dist/` now emits 388 files instead
 of 612 because the 224 compiled `dist/**/*.test.*` artefacts are gone, and the
 pack is 430 entries instead of 431 because `EXECUTION_GUIDE.md` left `files`.
+Those R20.1 figures are historical; the current pack is **433** entries after
+the three console screenshots under `docs/screenshots/` were added (tracked
+files 162 → 165, no code change).
 No executable behaviour changed; no invariant was relaxed, but the automated
 coverage that enforced it is no longer present.
 

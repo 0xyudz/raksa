@@ -7,6 +7,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 versioning promise is made). Versions are `0.1.0` until the project owner
 decides on a release and a license.
 
+## [Unreleased] - documentation: console screenshots and final submission docs
+
+Documentation-only follow-up to the submission documentation commit. No source,
+API, SDK, cryptographic, wallet or evidence change.
+
+### Added
+
+- **`docs/screenshots/`** - three local captures of the console running from
+  this checkout on a loopback-only server (`http://127.0.0.1:4173`, live
+  preflight disabled): `dashboard.png`, `preflight-check.png`,
+  `transaction-studio.png`. They are documentation aids, not chain evidence and
+  not a hosted deployment.
+- **`README.md` §2** - a "Console screenshots (local capture)" subsection with
+  the three images and a caption stating the captures are local, loopback-only,
+  and that the wallet shown is a read-only browser-extension connection.
+
+### Changed
+
+- **Counts reconciled after the three files were added:** tracked files
+  `162 -> 165`, `npm pack --dry-run` `430 -> 433` entries, packed `docs/`
+  `5 -> 8` files. Updated in `SUBMISSION_PROOF.md` and `REVIEWER_GUIDE.md`; the
+  historical R20.1 figures in `REVIEWER_GUIDE.md` are kept and labelled
+  historical.
+
 ## [Unreleased] — R20.1 (remove the remaining non-deployed markdown and the test suites)
 
 The owner approved removing the six banner-labelled root historical guides and

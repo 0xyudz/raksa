@@ -8,7 +8,7 @@ local operator tool; see [`../README.md`](../README.md) for current status and
 
 | Document | Purpose |
 | --- | --- |
-| [`README.md`](../README.md) | Product overview, architecture, quickstart, Pharos compatibility, evidence, security and Track 2 mapping. |
+| [`README.md`](../README.md) | Product overview, architecture, quickstart, Pharos compatibility, evidence, security and Track 2 mapping. Includes three local console screenshots under [`screenshots/`](screenshots/). |
 | [`SUBMISSION_PROOF.md`](../SUBMISSION_PROOF.md) | Boundary record, fee attribution, kit invariants, owner decisions, tracked evidence map and historical snapshot notes. |
 | [`REVIEWER_GUIDE.md`](../REVIEWER_GUIDE.md) | Ordered, tracked-files-only reproduction guide: offline install, type-check and build, read-only CLI checks, package install and import, what each step proves. |
 | [`SECURITY.md`](../SECURITY.md) | Threat model, enforced guarantees, limitations and reporting. |
@@ -19,6 +19,7 @@ local operator tool; see [`../README.md`](../README.md) for current status and
 | [`PHAROS_ATLANTIC.md`](PHAROS_ATLANTIC.md) | Chain facts, sponsor roles, read surface and verification scope. |
 | [`PREFLIGHT_DECISIONS.md`](PREFLIGHT_DECISIONS.md) | Outcomes, statuses, reason codes and decision semantics. |
 | [`SDK_USAGE.md`](SDK_USAGE.md) | Supported imports and offline SDK recipes. |
+| [`screenshots/`](screenshots/) | Three local console captures used by `README.md`: `dashboard.png`, `preflight-check.png`, `transaction-studio.png`. Loopback-only, live preflight disabled, no key material. |
 
 ## Historical records
 

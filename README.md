@@ -111,6 +111,37 @@ To exercise the browser console's live read-only path, start the server with
 `RAKSA_LIVE_PREFLIGHT=1` (see [Quickstart](#8-quickstart)). All other console
 pages work without network access.
 
+### Console screenshots (local capture)
+
+These are captures of the console running locally from this checkout at
+`http://127.0.0.1:4173` on a loopback-only server, **not** a hosted deployment.
+The wallet shown is a read-only browser-extension connection to a local account;
+no signing, submission or broadcast is involved, and the console displays no key
+material. Live verification is disabled in these captures (`RAKSA_LIVE_PREFLIGHT`
+not set), which is the default posture.
+
+**Dashboard — `#/dashboard`**
+
+[![Dashboard: wallet read-only panel, signed-envelope workspace, system status and evidence overview](docs/screenshots/dashboard.png)](docs/screenshots/dashboard.png)
+
+**Preflight Check — `#/preflight`**
+
+[![Preflight Check: Simple Mode with connected read-only wallet, recipient and amount fields, and draft result area](docs/screenshots/preflight-check.png)](docs/screenshots/preflight-check.png)
+
+**Transaction Studio — `#/studio`**
+
+[![Transaction Studio: the two recorded test vectors, run(1) APPROVED and run(0) INCONCLUSIVE / GAS_UNVERIFIABLE](docs/screenshots/transaction-studio.png)](docs/screenshots/transaction-studio.png)
+
+The screenshots are documentation aids only. They are not evidence of chain
+state, not a sponsorship guarantee, and not a substitute for the tracked
+evidence in [`evidence/`](evidence/) and [`SUBMISSION_PROOF.md`](SUBMISSION_PROOF.md).
+
+The connected wallet visible in the Dashboard and Preflight Check captures is a
+single local capture of the read-only EIP-1193 surface. It is **not** a
+verification of the A1–A10 wallet scenario matrix, which remains **NOT
+VERIFIED**; no real-wallet PASS is claimed (see
+[Limitations and non-goals](#12-limitations-and-non-goals)).
+
 ---
 
 ## 3. The problem
